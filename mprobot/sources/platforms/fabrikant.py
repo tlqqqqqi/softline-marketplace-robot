@@ -36,6 +36,7 @@ from mprobot.sources.http import RateLimiter, SourceHttpClient, retrying_get_cap
 from mprobot.sources.platforms._shared import (
     MSK,
     after_page,
+    budget_spent,
     clean,
     money,
     next_word,
@@ -172,11 +173,13 @@ class FabrikantSource(BaseSource):
                 payload = await self._search(self.queries[index], page)
                 done += 1
                 n += 1
-                nxt = after_page(index, page, _total_pages(payload), done, len(self.queries))
+                nxt = after_page(index, page, _total_pages(payload))
                 yield SourcePage(payload=payload, page_number=n, next_cursor=nxt or next_word(index, len(self.queries)),
                                  url=SEARCH_URL)
                 if nxt is None:
                     break
+                if budget_spent(done):
+                    return  # cap hit mid-word: the cursor keeps this word at its next page
                 page = nxt["page"]
             page = 1
 

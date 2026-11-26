@@ -181,7 +181,12 @@ async def test_pages_bounded_per_word_and_resume_from_cursor():
         pages = [p async for p in _src(client, queries=("лицензии", "Kaspersky")).iter_pages({"i": 0, "page": 3})]
     numbers = [(json.loads(c.request.content)[1]["query"], json.loads(c.request.content)[1]["page_number"])
                for c in post.calls]
-    assert numbers[:5] == [("лицензии", str(n)) for n in range(3, 8)]
-    assert numbers[5:] == [("Kaspersky", str(n)) for n in range(1, 6)]
-    assert pages[3].next_cursor == {"i": 0, "page": 7} and pages[4].next_cursor == {"i": 1, "page": 1}
-    assert pages[-1].next_cursor == {"i": 0, "page": 1}
+    # cap hit mid-keyword: the run ends and the cursor keeps the keyword at its next page
+    assert numbers == [("лицензии", str(n)) for n in range(3, 8)]
+    assert pages[3].next_cursor == {"i": 0, "page": 7} and pages[-1].next_cursor == {"i": 0, "page": 8}
+    async with httpx.AsyncClient() as client:
+        resumed = [p async for p in _src(client, queries=("лицензии", "Kaspersky")).iter_pages(pages[-1].next_cursor)]
+    again = [(json.loads(c.request.content)[1]["query"], json.loads(c.request.content)[1]["page_number"])
+             for c in post.calls[5:]]
+    assert again == [("лицензии", str(n)) for n in range(8, 13)]
+    assert resumed[-1].next_cursor == {"i": 0, "page": 13}

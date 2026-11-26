@@ -163,7 +163,24 @@ async def test_offset_pages_bounded_per_word_and_resume():
     async with httpx.AsyncClient() as client:
         pages = [p async for p in _src(client, queries=("лицензия", "Kaspersky")).iter_pages({"i": 0, "page": 2})]
     got = [(c.request.url.params["filters[search]"], c.request.url.params["offset"]) for c in route.calls]
-    assert got[:5] == [("лицензия", str(100 * n)) for n in range(1, 6)]
-    assert got[5:] == [("Kaspersky", str(100 * n)) for n in range(0, 5)]
-    assert pages[0].next_cursor == {"i": 0, "page": 3} and pages[4].next_cursor == {"i": 1, "page": 1}
-    assert pages[-1].next_cursor == {"i": 0, "page": 1}
+    # cap hit mid-keyword: the run ends and the cursor keeps the keyword at its next page
+    assert got == [("лицензия", str(100 * n)) for n in range(1, 6)]
+    assert pages[0].next_cursor == {"i": 0, "page": 3} and pages[-1].next_cursor == {"i": 0, "page": 7}
+    async with httpx.AsyncClient() as client:
+        resumed = [p async for p in _src(client, queries=("лицензия", "Kaspersky")).iter_pages(pages[-1].next_cursor)]
+    again = [(c.request.url.params["filters[search]"], c.request.url.params["offset"]) for c in route.calls[5:]]
+    assert again == [("лицензия", str(100 * n)) for n in range(6, 11)]
+    assert resumed[-1].next_cursor == {"i": 0, "page": 12}
+
+
+@respx.mock
+async def test_exhausted_word_advances_to_next_keyword():
+    body = json.loads((FIX / "listing-licenzia.json").read_bytes())
+    body["meta"]["total"] = 250  # three pages
+    route = respx.get(LISTING_URL).mock(return_value=httpx.Response(200, json=body))
+    async with httpx.AsyncClient() as client:
+        pages = [p async for p in _src(client, queries=("лицензия", "Kaspersky")).iter_pages({})]
+    got = [(c.request.url.params["filters[search]"], c.request.url.params["offset"]) for c in route.calls]
+    assert got == [("лицензия", "0"), ("лицензия", "100"), ("лицензия", "200"),
+                   ("Kaspersky", "0"), ("Kaspersky", "100"), ("Kaspersky", "200")]
+    assert pages[2].next_cursor == {"i": 1, "page": 1} and pages[-1].next_cursor == {"i": 0, "page": 1}

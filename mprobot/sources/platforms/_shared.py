@@ -67,12 +67,14 @@ def start_of(cursor: object, n_queries: int) -> tuple[int, int]:
     return i, max(page, 1)
 
 
-def after_page(i: int, page: int, total_pages: int, done: int, n_queries: int,
-               budget: int = MAX_PAGES_PER_WORD) -> dict[str, int] | None:
-    """Cursor after fetching `page` of word `i` (`done` pages of it fetched this run); None = word finished."""
-    if page < total_pages and done < budget:
-        return {"i": i, "page": page + 1}
-    return None
+def after_page(i: int, page: int, total_pages: int) -> dict[str, int] | None:
+    """Cursor after fetching `page` of word `i`; None = word exhausted (advance with next_word)."""
+    return {"i": i, "page": page + 1} if page < total_pages else None
+
+
+def budget_spent(done: int, budget: int = MAX_PAGES_PER_WORD) -> bool:
+    """True once `done` pages of the current word were fetched this run: end the run, resume next time."""
+    return done >= budget
 
 
 def next_word(i: int, n_queries: int) -> dict[str, int]:

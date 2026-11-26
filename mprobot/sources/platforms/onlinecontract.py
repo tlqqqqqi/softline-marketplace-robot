@@ -35,6 +35,7 @@ from mprobot.sources.http import RateLimiter, SourceHttpClient, retrying_get_cap
 from mprobot.sources.platforms._shared import (
     after_page,
     aware,
+    budget_spent,
     clean,
     money,
     next_word,
@@ -108,11 +109,13 @@ class OnlinecontractSource(BaseSource):
                 payload = await self._get(LISTING_URL, params=params)
                 done += 1
                 n += 1
-                nxt = after_page(index, page, _total_pages(payload), done, len(self.queries))
+                nxt = after_page(index, page, _total_pages(payload))
                 yield SourcePage(payload=payload, page_number=n,
                                  next_cursor=nxt or next_word(index, len(self.queries)), url=LISTING_URL)
                 if nxt is None:
                     break
+                if budget_spent(done):
+                    return  # cap hit mid-word: the cursor keeps this word at its next page
                 page = nxt["page"]
             page = 1
 
