@@ -13,6 +13,8 @@ from sqlalchemy import select
 
 from mprobot.db.models import Deal, KpFile, Lot, Platform, Quote
 
+SERVER_SECRET = "relay-echo-secret-key-123"  # server reply text that must never be stored or logged
+
 
 @dataclass
 class Received:
@@ -32,6 +34,7 @@ class FakeSmtp:
     inbox: list[Received] = field(default_factory=list)
     commands: list[str] = field(default_factory=list)
     reject_data: bool = False
+    quit_reply: str = "221 bye"  # e.g. "421 ..." to fail the teardown after DATA was accepted
 
 
 async def _serve(state: FakeSmtp, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -67,12 +70,12 @@ async def _serve(state: FakeSmtp, reader: asyncio.StreamReader, writer: asyncio.
                     break
                 chunks.append(chunk[1:] if chunk.startswith(b"..") else chunk)
             if state.reject_data:
-                reply("554 rejected")
+                reply(f"554 5.7.1 {SERVER_SECRET}")
             else:
                 state.inbox.append(Received(mail_from, rcpts, b"".join(chunks)))
                 reply("250 queued")
         elif verb == "QUIT":
-            reply("221 bye")
+            reply(state.quit_reply)
             await writer.drain()
             break
         elif verb in ("RSET", "NOOP"):

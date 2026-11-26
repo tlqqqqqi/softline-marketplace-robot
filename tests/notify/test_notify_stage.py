@@ -87,7 +87,7 @@ async def test_failure_is_persisted_and_retried_then_given_up(session_factory, s
     worker = _worker(session_factory, _settings())
     await worker.run_step(stages.STEP_BY_NAME["notify"])
     [row] = await _rows(session_factory)
-    assert (row.status, row.attempts) == ("failed", 1) and "bad gw" in row.last_error
+    assert (row.status, row.attempts) == ("failed", 1) and row.last_error == "HTTP 502"
     assert (await _lot(session_factory, lot_id)).stage == stages.KP_READY  # waits for the next tick
     await worker.run_step(stages.STEP_BY_NAME["notify"])
     [row] = await _rows(session_factory)

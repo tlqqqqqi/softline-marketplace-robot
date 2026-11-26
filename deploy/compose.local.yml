@@ -4,7 +4,8 @@
 #   open http://127.0.0.1:8088 (app), http://127.0.0.1:8025 (mailpit: every e-mail lands here)
 #   docker compose -f deploy/compose.local.yml down -v   # stop and wipe the stand DB
 # Host ports avoid the dev stack (5433) and ports busy on the owner's Mac (5000, 7000).
-# Mail goes to mailpit in catcher mode (local host, no SMTP password): the real Resend key is never passed in.
+# Mail goes to mailpit (SMTP_MODE=catcher): the real Resend key is never passed in.
+# Telegram is off unless LOCAL_TELEGRAM=1 is set for the `docker compose` call.
 # Only the keys below are passed into containers; .env is never copied into the image.
 # DAILY_MAIL_HOUR_MSK=0 makes the daily digest fire on the next worker tick (mail test).
 name: mprobot-local
@@ -16,13 +17,16 @@ x-app-env: &app-env
   GOV_PROXY_URL: ${GOV_PROXY_URL:-}
   RU_PROXY_URL: ${RU_PROXY_URL:-}
   EGRESS_PROXY_URL: ${EGRESS_PROXY_URL:-}
+  SMTP_MODE: catcher  # the only clear-text mode; never inherit a relay from .env
   SMTP_HOST: mailpit
   SMTP_PORT: "1025"
+  SMTP_PASSWORD: ""
   MAIL_FROM: robot@mprobot.local
   RECIPIENT: ${LOCAL_RECIPIENT:-manager@mprobot.local}
   DAILY_MAIL_HOUR_MSK: ${DAILY_MAIL_HOUR_MSK:-9}
-  TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
-  TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+  # Telegram stays off on the local stand; LOCAL_TELEGRAM=1 (any non-empty value) passes the .env bot through
+  TELEGRAM_BOT_TOKEN: ${LOCAL_TELEGRAM:+${TELEGRAM_BOT_TOKEN:-}}
+  TELEGRAM_CHAT_ID: ${LOCAL_TELEGRAM:+${TELEGRAM_CHAT_ID:-}}
   WEB_LOGIN: ${WEB_LOGIN:-}
   WEB_PASSWORD: ${WEB_PASSWORD:-}
   WEB_SESSION_SECRET: ${WEB_SESSION_SECRET:-local-stand-secret}

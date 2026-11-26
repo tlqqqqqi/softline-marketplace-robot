@@ -1,6 +1,7 @@
 """Telegram Bot API sendMessage via httpx, mocked with respx."""
 
 import json
+import logging
 
 import httpx
 import pytest
@@ -27,10 +28,40 @@ async def test_send_posts_chat_id_and_text_and_returns_message_id():
 
 
 @respx.mock
-async def test_api_error_raises_with_description():
-    respx.post(URL).mock(return_value=httpx.Response(400, json={"ok": False, "description": "chat not found"}))
-    with pytest.raises(telegram.TelegramError, match="chat not found"):
+async def test_api_error_reports_status_and_error_code_only():
+    respx.post(URL).mock(return_value=httpx.Response(
+        400, json={"ok": False, "error_code": 400, "description": "chat not found, token 123:abc"}))
+    with pytest.raises(telegram.TelegramError) as info:
         await telegram.send_message(_settings(), "x")
+    assert str(info.value) == "HTTP 400, error_code 400"
+
+
+@respx.mock
+async def test_transport_error_never_carries_the_url():
+    respx.post(URL).mock(side_effect=httpx.ConnectError("boom https://api.telegram.org/bot123:abc/sendMessage"))
+    with pytest.raises(telegram.TelegramError) as info:
+        await telegram.send_message(_settings(), "x")
+    assert "123:abc" not in str(info.value) and info.value.__cause__ is None
+
+
+@respx.mock
+async def test_after_worker_logging_setup_no_log_record_carries_the_token(caplog):
+    from mprobot.worker import quiet_http_loggers
+
+    quiet_http_loggers()
+    respx.post(URL).mock(return_value=httpx.Response(200, json={"ok": True, "result": {"message_id": 1}}))
+    with caplog.at_level(logging.DEBUG):
+        await telegram.send_message(_settings(), "x")
+    assert all("123:abc" not in r.getMessage() for r in caplog.records)
+
+
+def test_redact_filter_masks_bot_tokens_in_any_record():
+    from mprobot.worker import TokenRedactFilter
+
+    record = logging.LogRecord("httpx", logging.INFO, __file__, 1,
+                               "HTTP Request: POST %s", ("https://api.telegram.org/bot123:abc-_Z/sendMessage",), None)
+    assert TokenRedactFilter().filter(record)
+    assert "123:abc" not in record.getMessage() and "/bot***/sendMessage" in record.getMessage()
 
 
 async def test_disabled_when_not_configured():

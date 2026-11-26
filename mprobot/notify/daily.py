@@ -1,8 +1,10 @@
 """Daily e-mail digest: one per recipient per MSK date, at or after `daily_mail_hour_msk`.
 
 The worker calls `run_daily` every tick; the idempotency key `email:<recipient>:<MSK date>` makes every call after
-the first successful one a no-op for that date. "New deals" are deals with met >= fit_threshold created in the window
-since the previous sent digest to the same recipient (its payload `until`), or the last 24 h for the first one.
+the first successful one a no-op for that date. "New deals" are deals eligible now (met >= fit_threshold, not
+dismissed, deadline not passed) whose id is not in `payload.deal_ids` of any digest already sent to that recipient
+(tracked on the existing notifications rows, no extra table). КП files are read only from relative paths that
+resolve under DATA_DIR. The claim commits before the send (see `deliver`).
 Attached: the Excel export (injectable `excel_builder(session, settings) -> bytes`) and the КП files (docx, pdf) of
 the latest quote revision of each new deal, within ATTACH_BUDGET bytes.
 """
@@ -14,14 +16,15 @@ import logging
 import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from mprobot.config import Settings
 from mprobot.db.models import Deal, KpFile, Lot, Notification, Quote
 from mprobot.notify import deliver
-from mprobot.notify.mail import DOCX_MIME, XLSX_MIME, Attachment, mail_enabled, send_mail
+from mprobot.notify.mail import DOCX_MIME, XLSX_MIME, Attachment, MailError, mail_enabled, send_mail
 from mprobot.notify.stage import deal_url, money
 
 logger = logging.getLogger("mprobot.notify.daily")
@@ -74,25 +77,41 @@ def default_excel_builder() -> ExcelBuilder:
     return _lane_export
 
 
-async def _window_start(session: AsyncSession, recipient: str, now: datetime) -> datetime:
-    last = (await session.execute(
+async def included_deal_ids(session: AsyncSession, recipient: str) -> set[int]:
+    """Deal ids already listed in a sent digest to this recipient (`notifications.payload.deal_ids`)."""
+    payloads = (await session.execute(
         select(Notification.payload).where(
             Notification.channel == "email", Notification.event == EVENT_DAILY,
             Notification.recipient == recipient, Notification.status == "sent",
-        ).order_by(Notification.sent_at.desc()).limit(1)
-    )).scalar_one_or_none()
-    if last and last.get("until"):
-        return datetime.fromisoformat(last["until"])
-    return now - timedelta(hours=24)
+        )
+    )).scalars().all()
+    return {int(i) for p in payloads for i in (p or {}).get("deal_ids", [])}
 
 
-async def new_deals(session: AsyncSession, settings: Settings, since: datetime, until: datetime):
-    return (await session.execute(
+async def new_deals(session: AsyncSession, settings: Settings, recipient: str, now: datetime):
+    """Eligible now (met >= fit_threshold, not dismissed, deadline not passed) and not yet sent to `recipient`.
+
+    No time window: a deal that commits late or qualifies after a re-score is still picked up by the next digest.
+    """
+    seen = await included_deal_ids(session, recipient)
+    query = (
         select(Lot, Deal).join(Deal, Deal.lot_id == Lot.id)
-        .where(Deal.created_at > since, Deal.created_at <= until, Deal.met >= settings.fit_threshold,
-               Deal.status != "dismissed")
+        .where(Deal.met >= settings.fit_threshold, Deal.status != "dismissed",
+               or_(Lot.kp_deadline.is_(None), Lot.kp_deadline > now))
         .order_by(Deal.met.desc(), Deal.priority.desc().nulls_last(), Deal.id)
-    )).all()
+    )
+    if seen:
+        query = query.where(Deal.id.not_in(seen))
+    return (await session.execute(query)).all()
+
+
+def stored_file(settings: Settings, rel: str) -> Path | None:
+    """`rel` resolved under data_dir; None for an absolute path or one escaping it (`..`, symlinks)."""
+    if not rel or Path(rel).is_absolute():
+        return None
+    root = Path(settings.data_dir).resolve()
+    target = (root / rel).resolve()
+    return target if target.is_relative_to(root) else None
 
 
 def _safe(text: str) -> str:
@@ -112,7 +131,11 @@ async def kp_attachments(session: AsyncSession, settings: Settings, pairs) -> tu
         )).scalars().all()
         for f in files:
             name = f"KP-{_safe(lot.platform)}-{_safe(lot.external_id)}-r{rev}.{f.kind}"
-            path = settings.data_dir / f.path
+            path = stored_file(settings, f.path)
+            if path is None:
+                logger.warning("kp file %s of deal %s is outside the data dir, not attached", f.id, deal.id)
+                skipped.append(f"{name} (файл недоступен)")
+                continue
             try:
                 content = path.read_bytes()
             except OSError:
@@ -145,26 +168,29 @@ def render_body(settings: Settings, day, pairs, skipped: list[str]) -> str:
 
 async def _send_one(sf: async_sessionmaker, settings: Settings, recipient: str, now: datetime,
                     builder: ExcelBuilder) -> bool:
-    async with sf() as session, session.begin():
-        row = await deliver.claim(session, channel="email", key=deliver.email_key(recipient, now.date()),
-                                  recipient=recipient, event=EVENT_DAILY)
-        if row is None:
-            return False
-        try:
-            since = await _window_start(session, recipient, now)
-            pairs = await new_deals(session, settings, since, now)
+    claim = await deliver.claim(sf, channel="email", key=deliver.email_key(recipient, now.date()),
+                                recipient=recipient, event=EVENT_DAILY, now=now)
+    if claim.outcome != deliver.GO:
+        return False
+    try:
+        async with sf() as session:
+            pairs = await new_deals(session, settings, recipient, now)
             excel = await builder(session, settings)
             kp, skipped = await kp_attachments(session, settings, pairs)
-            attachments = [Attachment(f"sdelki-{now:%Y-%m-%d}.xlsx", excel, XLSX_MIME), *kp]
-            subject = f"Робот маркетплейсов ПО: сводка за {now:%d.%m.%Y}, новых сделок {len(pairs)}"
-            await send_mail(settings, [recipient], subject, render_body(settings, now, pairs, skipped), attachments)
-        except Exception as exc:  # noqa: BLE001 - recorded on the row, retried next tick
-            deliver.mark_failed(row, exc)
-            logger.warning("daily mail to %s failed (attempt %s): %s", recipient, row.attempts, exc)
-            return False
-        deliver.mark_sent(row, until=now.isoformat(), deal_ids=[d.id for _, d in pairs],
-                          attachments=[a.filename for a in attachments])
-        return True
+        attachments = [Attachment(f"sdelki-{now:%Y-%m-%d}.xlsx", excel, XLSX_MIME), *kp]
+        subject = f"Робот маркетплейсов ПО: сводка за {now:%d.%m.%Y}, новых сделок {len(pairs)}"
+        await send_mail(settings, [recipient], subject, render_body(settings, now, pairs, skipped), attachments)
+    except MailError as exc:  # operation + SMTP code only
+        await deliver.finish_failed(sf, claim, str(exc))
+        logger.warning("daily mail to %s failed (attempt %s): %s", recipient, claim.attempt, exc)
+        return False
+    except Exception as exc:  # noqa: BLE001 - building the digest failed: recorded, retried next tick
+        await deliver.finish_failed(sf, claim, f"build failed: {type(exc).__name__}")
+        logger.exception("daily mail to %s: building the digest failed (attempt %s)", recipient, claim.attempt)
+        return False
+    await deliver.finish_sent(sf, claim, until=now.isoformat(), deal_ids=[d.id for _, d in pairs],
+                              attachments=[a.filename for a in attachments])
+    return True
 
 
 async def run_daily(sf: async_sessionmaker, settings: Settings, now: datetime | None = None,

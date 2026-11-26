@@ -19,6 +19,12 @@ COPY mprobot ./mprobot
 COPY migrations ./migrations
 COPY certs ./certs
 COPY alembic.ini ./
-RUN uv sync --frozen --no-dev && mkdir -p /data
+RUN uv sync --frozen --no-dev \
+    && groupadd --system --gid 10001 mprobot \
+    && useradd --system --uid 10001 --gid mprobot --home-dir /app --no-create-home --shell /usr/sbin/nologin mprobot \
+    && mkdir -p /data && chown mprobot:mprobot /data && chmod 0750 /data
+
+# a fresh named volume mounted at /data copies this ownership; /app stays root-owned and read-only for the app
+USER 10001:10001
 
 CMD ["uvicorn", "mprobot.web.app:app", "--host", "0.0.0.0", "--port", "8000"]

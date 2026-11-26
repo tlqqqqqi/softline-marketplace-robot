@@ -1,8 +1,10 @@
 """Stage `notify` (kp_ready -> notified): Telegram on a new 5/5 deal.
 
 Registered as `mprobot.notify.stage:handle`. A deal below 5/5, a dismissed deal, a passed КП deadline or Telegram
-switched off pass straight to `notified`. A failed send is recorded on the notification row and the lot stays in
-`kp_ready`, so the next worker tick retries; after MAX_ATTEMPTS the lot moves on and the row stays `failed`.
+switched off pass straight to `notified`. The delivery claim commits in its own transaction before the send
+(see `deliver`). A failed send is recorded on the notification row and the lot stays in `kp_ready`, so the next
+worker tick retries; after MAX_ATTEMPTS the lot moves on and the row stays `failed`. While an attempt is in flight
+(or crashed less than `deliver.LEASE` ago) the lot waits.
 """
 
 from __future__ import annotations
@@ -68,21 +70,24 @@ async def handle(session: AsyncSession, lot: Lot, settings: Settings) -> None:
     if not telegram.enabled(settings) or not should_announce(lot, deal, datetime.now(UTC)):
         lot.stage = stages.NOTIFIED
         return
-    row = await deliver.claim(
-        session, channel="telegram", key=deliver.telegram_key(settings.telegram_chat_id, deal.id, EVENT_QUALIFIED),
+    sf = deliver.factory_for(session)
+    claim = await deliver.claim(
+        sf, channel="telegram", key=deliver.telegram_key(settings.telegram_chat_id, deal.id, EVENT_QUALIFIED),
         recipient=settings.telegram_chat_id, event=EVENT_QUALIFIED, deal_id=deal.id,
         payload={"lot_hash": lot.content_hash},
     )
-    if row is None:  # already sent (or given up earlier)
+    if claim.outcome == deliver.BUSY:  # another attempt is in flight (or crashed moments ago): wait a tick
+        return
+    if claim.outcome != deliver.GO:  # already sent, or given up earlier
         lot.stage = stages.NOTIFIED
         return
     try:
         message_id = await telegram.send_message(settings, render(lot, deal, settings))
     except telegram.TelegramError as exc:
-        deliver.mark_failed(row, exc)
-        logger.warning("telegram for deal %s failed (attempt %s): %s", deal.id, row.attempts, exc)
-        if deliver.exhausted(row):
+        await deliver.finish_failed(sf, claim, str(exc))
+        logger.warning("telegram for deal %s failed (attempt %s): %s", deal.id, claim.attempt, exc)
+        if deliver.exhausted(claim):
             lot.stage = stages.NOTIFIED
         return
-    deliver.mark_sent(row, message_id=message_id)
+    await deliver.finish_sent(sf, claim, message_id=message_id)
     lot.stage = stages.NOTIFIED

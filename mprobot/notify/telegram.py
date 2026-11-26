@@ -1,4 +1,8 @@
-"""Telegram Bot API sendMessage over httpx (through EGRESS_PROXY_URL when set). Off when not configured."""
+"""Telegram Bot API sendMessage over httpx (through EGRESS_PROXY_URL when set). Off when not configured.
+
+The request URL carries the bot token: errors carry only the exception type, HTTP status and the API's numeric
+error code, and the worker silences httpx/httpcore request logging (`mprobot.worker.quiet_http_loggers`).
+"""
 
 from __future__ import annotations
 
@@ -45,6 +49,10 @@ async def send_message(settings: Settings, text: str, *, client: httpx.AsyncClie
         data = resp.json()
     except ValueError:
         data = {}
+    if not isinstance(data, dict):
+        data = {}
     if resp.status_code != 200 or not data.get("ok"):
-        raise TelegramError(f"HTTP {resp.status_code}: {data.get('description') or resp.text[:200]}")
+        # status and numeric error code only: the API's description text is never logged or stored
+        code = data.get("error_code")
+        raise TelegramError(f"HTTP {resp.status_code}" + (f", error_code {int(code)}" if isinstance(code, int) else ""))
     return int(data["result"]["message_id"])

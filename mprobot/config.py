@@ -67,6 +67,8 @@ class Settings(BaseSettings):
     smtp_port: int = 465
     smtp_user: str = "resend"
     smtp_password: SecretStr = SecretStr("")  # Resend API key
+    # catcher = plain SMTP to a local mail catcher (mailpit); auto = 465 implicit TLS, else STARTTLS required
+    smtp_mode: Literal["auto", "catcher", "ssl", "starttls"] = "auto"
     mail_from: str = ""
     recipient: str = ""  # RECIPIENT: report e-mail recipient(s), comma-separated; empty = e-mail off
     daily_mail_hour_msk: int = 9

@@ -1,14 +1,18 @@
 """SMTP delivery with attachments (stdlib smtplib in a worker thread).
 
-Two modes, chosen from the existing settings without a new key:
-- catcher: `smtp_host` is local (localhost, 127.0.0.1, ::1, mailpit) and `smtp_password` is empty -> plain SMTP,
-  no TLS, no AUTH (mailpit on :1025 for the local stand and tests). The sender falls back to CATCHER_FROM.
-- relay: anything else (Resend). Port 465 -> implicit TLS, other ports -> STARTTLS; login with smtp_user/password.
+`smtp_mode` picks the transport, never a guess from the host:
+- catcher: plain SMTP, no TLS, no AUTH, to a local mail catcher (mailpit on :1025 for the local stand and tests).
+  The only mode that sends in clear text. The sender falls back to CATCHER_FROM.
+- auto (default): port 465 -> implicit TLS, any other port -> STARTTLS, which is required (a server that does not
+  offer it fails the send). ssl / starttls force one of the two. TLS always verifies the certificate and host name.
+Success is the server's acceptance of DATA; an error on QUIT/teardown after that is logged and ignored.
+Errors name the SMTP operation and the numeric reply code only: server reply text is never stored or logged.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import smtplib
 import ssl
 from collections.abc import Iterable, Sequence
@@ -18,7 +22,8 @@ from email.utils import formatdate, make_msgid
 
 from mprobot.config import Settings
 
-CATCHER_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "mailpit"})
+logger = logging.getLogger("mprobot.notify.mail")
+
 CATCHER_FROM = "mprobot@localhost"
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -37,7 +42,7 @@ class Attachment:
 
 
 def is_catcher(settings: Settings) -> bool:
-    return settings.smtp_host.strip().lower() in CATCHER_HOSTS and not settings.smtp_password.get_secret_value()
+    return settings.smtp_mode == "catcher"
 
 
 def mail_enabled(settings: Settings) -> bool:
@@ -65,35 +70,70 @@ def build_message(settings: Settings, to: Sequence[str], subject: str, body: str
     return msg
 
 
+def _implicit_tls(settings: Settings) -> bool:
+    if settings.smtp_mode == "ssl":
+        return True
+    if settings.smtp_mode == "starttls":
+        return False
+    return settings.smtp_port == 465
+
+
+def _error(op: str, exc: BaseException) -> MailError:
+    code = getattr(exc, "smtp_code", None)
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        codes = sorted({c for c, _ in exc.recipients.values()})
+        return MailError(f"smtp {op} failed: recipients refused, codes {codes}")
+    if code is not None:
+        return MailError(f"smtp {op} failed: code {code}")
+    return MailError(f"smtp {op} failed: {type(exc).__name__}")
+
+
 def _send_sync(settings: Settings, msg: EmailMessage, to: Sequence[str]) -> None:
     host, port = settings.smtp_host, settings.smtp_port
-    if is_catcher(settings):
-        with smtplib.SMTP(host, port, timeout=TIMEOUT_SECONDS) as smtp:
-            smtp.send_message(msg, from_addr=sender(settings), to_addrs=list(to))
-        return
-    context = ssl.create_default_context()
-    password = settings.smtp_password.get_secret_value()
-    if port == 465:
-        conn = smtplib.SMTP_SSL(host, port, timeout=TIMEOUT_SECONDS, context=context)
-    else:
-        conn = smtplib.SMTP(host, port, timeout=TIMEOUT_SECONDS)
-    with conn as smtp:
-        if port != 465:
-            smtp.starttls(context=context)
-        if password:
-            smtp.login(settings.smtp_user, password)
+    catcher = is_catcher(settings)
+    context = None if catcher else ssl.create_default_context()  # CERT_REQUIRED + check_hostname
+    op = "connect"
+    smtp = None
+    try:
+        if not catcher and _implicit_tls(settings):
+            smtp = smtplib.SMTP_SSL(host, port, timeout=TIMEOUT_SECONDS, context=context)
+        else:
+            smtp = smtplib.SMTP(host, port, timeout=TIMEOUT_SECONDS)
+        if not catcher:
+            if not _implicit_tls(settings):
+                op = "starttls"
+                smtp.ehlo()
+                smtp.starttls(context=context)  # SMTPNotSupportedError when not offered: no clear-text fallback
+            password = settings.smtp_password.get_secret_value()
+            if password:
+                op = "auth"
+                smtp.login(settings.smtp_user, password)
+        op = "data"
         refused = smtp.send_message(msg, from_addr=sender(settings), to_addrs=list(to))
+    except (smtplib.SMTPException, OSError) as exc:
+        if smtp is not None:
+            _close(smtp)
+        raise _error(op, exc) from None
+    _close(smtp, quit_=True)
     if refused:
-        raise MailError(f"recipients refused: {sorted(refused)}")
+        logger.warning("smtp: %s of %s recipients refused", len(refused), len(to))
+
+
+def _close(smtp: smtplib.SMTP, *, quit_: bool = False) -> None:
+    """Teardown never decides the outcome: DATA was already accepted (or the send already failed)."""
+    if quit_:
+        try:
+            smtp.quit()
+        except (smtplib.SMTPException, OSError) as exc:
+            logger.warning("smtp quit after accepted data failed: %s", _error("quit", exc))
+    try:
+        smtp.close()
+    except OSError:
+        pass
 
 
 async def send_mail(settings: Settings, to: Sequence[str] | str, subject: str, body: str,
                     attachments: Iterable[Attachment] = ()) -> None:
     rcpts = [to] if isinstance(to, str) else list(to)
     msg = build_message(settings, rcpts, subject, body, list(attachments))
-    try:
-        await asyncio.to_thread(_send_sync, settings, msg, rcpts)
-    except MailError:
-        raise
-    except (smtplib.SMTPException, OSError) as exc:
-        raise MailError(f"{type(exc).__name__}: {exc}") from exc
+    await asyncio.to_thread(_send_sync, settings, msg, rcpts)
