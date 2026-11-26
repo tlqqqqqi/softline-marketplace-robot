@@ -22,6 +22,8 @@ describe("Сделки", () => {
     expect(r.getByText("23 625 ₽")).toBeInTheDocument();
     expect(r.getByText("Тестовая площадка (fixture)")).toBeInTheDocument();
     expect(r.getByText(/Постоплата 7 р.д./)).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Причина" })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Оплата" })).toBeNull();
     const second = (await screen.findByText(/Dr.Web/)).closest("tr");
     expect(within(second).getByText("проверить")).toBeInTheDocument();
   });

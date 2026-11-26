@@ -5,11 +5,14 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import logging
 import os
 import secrets
 import time
 
 from fastapi import HTTPException, Request
+
+log = logging.getLogger(__name__)
 
 COOKIE = "mprobot_session"
 SESSION_SECONDS = 7 * 24 * 3600
@@ -40,39 +43,64 @@ def env_credentials(settings) -> tuple[str, str]:
     return login, password
 
 
+def credential_version(secret: bytes, login: str, password: str) -> str:
+    """Binds a session to the configured credentials: a new WEB_LOGIN/WEB_PASSWORD ends old sessions."""
+    return hmac.new(secret, f"{login}\0{password}".encode(), hashlib.sha256).hexdigest()[:16]
+
+
 def session_secret(settings) -> bytes:
+    global _warned_no_secret
     value = settings.web_session_secret.get_secret_value() or os.environ.get("WEB_SESSION_SECRET", "")
-    # no configured secret: a per-process one (sessions end on restart)
-    return value.encode() if value else _PROCESS_SECRET
+    if value:
+        return value.encode()
+    if not _warned_no_secret:
+        _warned_no_secret = True
+        log.warning("WEB_SESSION_SECRET is empty: using a per-process secret, sessions end on restart")
+    return _PROCESS_SECRET
 
 
 _PROCESS_SECRET = secrets.token_bytes(32)
+_warned_no_secret = False
 
 
 def _sign(secret: bytes, payload: str) -> str:
     return hmac.new(secret, payload.encode(), hashlib.sha256).hexdigest()
 
 
-def make_token(secret: bytes, login: str, now: float | None = None) -> str:
+def make_token(secret: bytes, login: str, version: str = "", now: float | None = None) -> str:
     expires = int((now or time.time()) + SESSION_SECONDS)
-    payload = f"{login}.{expires}"
+    payload = f"{login}.{version}.{expires}"
     return f"{payload}.{_sign(secret, payload)}"
 
 
-def read_token(secret: bytes, token: str | None) -> str | None:
+def read_session(secret: bytes, token: str | None) -> tuple[str, str] | None:
+    """(login, credential version) of a valid, unexpired token; None for anything else, never an error."""
     if not token:
         return None
     try:
-        login, expires, sig = token.rsplit(".", 2)
-        if int(expires) < time.time():
+        login, version, expires, sig = token.rsplit(".", 3)
+        if not expires.isascii() or int(expires) < time.time():
             return None
-    except ValueError:
+        expected = _sign(secret, f"{login}.{version}.{expires}")
+        if not hmac.compare_digest(sig.encode("utf-8", "replace"), expected.encode()):
+            return None
+    except (ValueError, TypeError, UnicodeError):
         return None
-    return login if hmac.compare_digest(sig, _sign(secret, f"{login}.{expires}")) else None
+    return login, version
+
+
+def read_token(secret: bytes, token: str | None) -> str | None:
+    session = read_session(secret, token)
+    return session[0] if session else None
 
 
 def require_user(request: Request) -> str:
-    login = read_token(session_secret(request.app.state.settings), request.cookies.get(COOKIE))
-    if login is None:
+    settings = request.app.state.settings
+    secret = session_secret(settings)
+    session = read_session(secret, request.cookies.get(COOKIE))
+    env_login, env_password = env_credentials(settings)
+    if (session is None or not env_login or session[0] != env_login
+            or not hmac.compare_digest(session[1].encode("utf-8", "replace"),
+                                    credential_version(secret, env_login, env_password).encode())):
         raise HTTPException(status_code=401, detail="нужен вход")
-    return login
+    return session[0]

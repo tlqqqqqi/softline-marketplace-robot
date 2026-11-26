@@ -36,7 +36,7 @@ export function Stats() {
         </Section>
         <Section title="Ценность">
           <dl className="kv">
-            <dt>НМЦ подходящих сделок</dt><dd>{money(s.value_nmc)}</dd>
+            <dt>НМЦ подходящих сделок, без НДС</dt><dd>{money(s.value_nmc)}{s.value_nmc_vat_unknown > 0 && <span className="muted"> (без {n(s.value_nmc_vat_unknown)} с неизвестным НДС)</span>}</dd>
             <dt>Оценка маржи</dt><dd>{money(s.value_margin)}</dd>
             <dt>Вызовов LLM</dt><dd>{n(s.llm_calls)}</dd>
             <dt>Стоимость LLM</dt><dd>${Number(s.llm_cost_usd).toFixed(2)}</dd>

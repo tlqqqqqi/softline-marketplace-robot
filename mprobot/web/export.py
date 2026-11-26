@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 from decimal import Decimal
+from urllib.parse import urlsplit
 
 from openpyxl import Workbook
 from openpyxl.styles import Font
@@ -19,6 +20,25 @@ DEAL_HEADER = ["Приоритет", "Соответствие", "Площадк
                "Срок подачи КП (UTC)", "Маржа (оценка)", "Запас до НМЦ", "Причина", "Проверка менеджером",
                "Статус КП", "КП", "Ссылка"]
 LINK = Font(color="0563C1", underline="single")
+FORMULA_LEAD = ("=", "+", "-", "@", "\t", "\r")  # a cell starting with one of these may run as a formula
+
+
+def _safe_url(url: str | None) -> str | None:
+    """Only http(s) targets become hyperlinks (no javascript:, file:, data: ...)."""
+    if not url:
+        return None
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:
+        return None
+    return url.strip() if parts.scheme.lower() in ("http", "https") and parts.netloc else None
+
+
+def _as_text(cell) -> None:
+    """Untrusted text is stored as a string cell, never a formula; quotePrefix keeps it text in Excel too."""
+    if isinstance(cell.value, str) and cell.value.startswith(FORMULA_LEAD):
+        cell.data_type = "s"
+        cell.quotePrefix = True
 
 
 def _num(v: Decimal | None):
@@ -36,10 +56,13 @@ def _sheet(wb: Workbook, title: str, header: list[str], rows: list[list], links:
         c.font = Font(bold=True)
     for i, row in enumerate(rows, start=2):
         ws.append(row)
+        for cell in ws[i]:
+            _as_text(cell)
         for col, targets in links.items():
-            if targets[i - 2]:
+            target = _safe_url(targets[i - 2])
+            if target:
                 cell = ws.cell(i, col + 1)
-                cell.hyperlink = targets[i - 2]
+                cell.hyperlink = target
                 cell.font = LINK
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = f"A1:{get_column_letter(len(header))}{max(1, len(rows) + 1)}"

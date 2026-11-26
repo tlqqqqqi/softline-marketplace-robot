@@ -165,13 +165,18 @@ async def _items(session: AsyncSession, lot_id: int) -> list[S.ItemOut]:
     return out
 
 
+def nmc_ex_vat(nmc: Decimal | None, with_vat: bool | None) -> Decimal | None:
+    """НМЦ on the ex-VAT basis; None when the НМЦ or its VAT basis is unknown."""
+    if nmc is None or with_vat is None:
+        return None
+    return (nmc / (1 + VAT_RATE)).quantize(Decimal("0.01")) if with_vat else nmc
+
+
 def _margin(deal: Deal, lot: Lot) -> S.MarginOut:
     discount = None
     if deal.offer_ex_vat and deal.cost_ex_vat is not None:
         discount = ((1 - deal.cost_ex_vat / deal.offer_ex_vat) * 100).quantize(Decimal("0.01"))
-    nmc_ex = None
-    if lot.nmc is not None and lot.nmc_with_vat is not None:
-        nmc_ex = (lot.nmc / (1 + VAT_RATE)).quantize(Decimal("0.01")) if lot.nmc_with_vat else lot.nmc
+    nmc_ex = nmc_ex_vat(lot.nmc, lot.nmc_with_vat)
     margin_pct = None
     if deal.margin is not None and deal.offer_ex_vat:
         margin_pct = (deal.margin / deal.offer_ex_vat * 100).quantize(Decimal("0.01"))
@@ -222,10 +227,12 @@ async def stats(session: AsyncSession, fit_threshold: int, days: int = 30) -> S.
     five = await session.scalar(select(func.count()).select_from(live).where(live.c.met == 5))
     kp = await session.scalar(
         select(func.count(func.distinct(Quote.deal_id))).join(KpFile, KpFile.quote_id == Quote.id))
-    value_nmc, value_margin = (await session.execute(
-        select(func.coalesce(func.sum(Lot.nmc), 0), func.coalesce(func.sum(Deal.margin), 0))
-        .join(Lot, Lot.id == Deal.lot_id)
-        .where(Lot.stage != "excluded", func.coalesce(Deal.met, 0) >= fit_threshold))).one()
+    pipeline = (await session.execute(
+        select(Lot.nmc, Lot.nmc_with_vat, Deal.margin).join(Lot, Lot.id == Deal.lot_id)
+        .where(Lot.stage != "excluded", func.coalesce(Deal.met, 0) >= fit_threshold))).all()
+    value_nmc = sum((v for nmc, vat, _ in pipeline if (v := nmc_ex_vat(nmc, vat)) is not None), Decimal(0))
+    vat_unknown = sum(1 for nmc, vat, _ in pipeline if nmc is not None and vat is None)
+    value_margin = sum((m for *_, m in pipeline if m is not None), Decimal(0))
 
     runs = {r.platform: r for r in (await session.execute(
         select(Run.platform, func.count(Run.id).label("runs"), func.coalesce(func.sum(Run.found), 0).label("found"),
@@ -248,7 +255,7 @@ async def stats(session: AsyncSession, fit_threshold: int, days: int = 30) -> S.
     return S.Stats(
         since=since, funnel=S.FunnelOut(scanned=scanned, software=software, qualified=qualified, five_of_five=five,
                                         kp=kp),
-        per_platform=per, value_nmc=Decimal(value_nmc), value_margin=Decimal(value_margin),
+        per_platform=per, value_nmc=value_nmc, value_nmc_vat_unknown=vat_unknown, value_margin=value_margin,
         platforms_active=active, hours_saved_per_week=active * HOURS_PER_PLATFORM_WEEK,
         llm_calls=calls, llm_cost_usd=Decimal(cost),
     )

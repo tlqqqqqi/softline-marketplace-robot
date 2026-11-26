@@ -26,7 +26,7 @@ export function Deals() {
       const items = data.items.filter((d) => !needle || [d.title, d.customer_name, d.region, d.platform_title].join(" ").toLowerCase().includes(needle));
       if (!items.length) return <div className="state">{needle ? "Ничего не найдено. Измените запрос." : "Подходящих сделок нет. Ослабьте фильтр соответствия."}</div>;
       return <table className="table stack">
-        <thead><tr><th>Соотв.</th><th>Сделка</th><th className="num">НМЦ</th><th>До дедлайна</th><th>Оплата</th><th>Площадка</th><th className="num">Маржа</th></tr></thead>
+        <thead><tr><th>Соотв.</th><th>Сделка</th><th className="num">НМЦ</th><th>До дедлайна</th><th>Причина</th><th>Площадка</th><th className="num">Маржа</th></tr></thead>
         <tbody>{items.map((d) => <tr key={d.id}>
           <td data-label="Соотв."><FitBadge met={d.met} /></td>
           <td data-label="Сделка">
@@ -36,7 +36,7 @@ export function Deals() {
           </td>
           <td data-label="НМЦ" className="num">{money(d.nmc, d.currency)}</td>
           <td data-label="До дедлайна" className={"t-" + urgency(d.hours_left)}>{countdown(d.hours_left)}</td>
-          <td data-label="Оплата" className="reason">{d.reason ?? "не раскрыто"}</td>
+          <td data-label="Причина" className="reason">{d.reason ?? "не раскрыто"}</td>
           <td data-label="Площадка">{d.platform_title}</td>
           <td data-label="Маржа" className="num">{money(d.margin)}</td>
         </tr>)}</tbody>

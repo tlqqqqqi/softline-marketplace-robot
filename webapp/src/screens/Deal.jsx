@@ -2,7 +2,7 @@ import React from "react";
 import { Link, useParams } from "react-router";
 import { api } from "../app/api.js";
 import { UNKNOWN, countdown, kb, money, mskTime, pct, qty, urgency } from "../app/format.js";
-import { Chip, FitBadge, Loadable, Section, StateChip, useLoad } from "../app/ui.jsx";
+import { Chip, ExtLink, FitBadge, Loadable, Section, StateChip, useLoad } from "../app/ui.jsx";
 
 const SOURCE = { listing: "карточка в списке", card: "карточка лота", attachment: "документ", llm: "извлечено ИИ", manual: "вручную" };
 
@@ -11,7 +11,7 @@ function Evidence({ ev }) {
   return <blockquote className="evidence">
     <span>{ev.quote}</span>
     <span className="muted"> - {SOURCE[ev.source] || ev.source}{ev.captured_at ? ", " + mskTime(ev.captured_at) : ""}</span>
-    {ev.url && <> <a href={ev.url} target="_blank" rel="noreferrer">Источник</a></>}
+    {ev.url && <> <ExtLink href={ev.url}>Источник</ExtLink></>}
   </blockquote>;
 }
 
@@ -32,7 +32,7 @@ function Facts({ d }) {
       </React.Fragment>;
     })}
       <dt>Только МСП</dt><dd>{d.msp_only === null ? <span className="muted">{UNKNOWN}</span> : d.msp_only ? "да" : "нет"}</dd>
-      <dt>Документы</dt><dd>{d.docs.length ? d.docs.map((x) => <div key={x.url}><a href={x.url} target="_blank" rel="noreferrer">{x.name}</a></div>) : <span className="muted">нет</span>}</dd>
+      <dt>Документы</dt><dd>{d.docs.length ? d.docs.map((x) => <div key={x.url}><ExtLink href={x.url}>{x.name}</ExtLink></div>) : <span className="muted">нет</span>}</dd>
     </dl>
   </Section>;
 }
@@ -49,10 +49,10 @@ function Checks({ title, list }) {
   </Section>;
 }
 
-function Items({ d, prices, setPrices, onSave, saving }) {
+function Items({ d, prices, setPrices, onSave, canSave }) {
   const lines = d.quote ? d.quote.lines : [];
   const lineFor = (item) => lines.find((l) => l.lot_item_id === item.id) || lines.find((l) => l.position === item.position);
-  return <Section title="Позиции" aside={d.quote && <button className="btn btn-primary btn-s" onClick={onSave} disabled={saving}>Сохранить цены</button>}>
+  return <Section title="Позиции" aside={d.quote && <button className="btn btn-primary btn-s" onClick={onSave} disabled={!canSave}>Сохранить цены</button>}>
     <table className="table stack">
       <thead><tr><th>#</th><th>Запрошено</th><th className="num">Кол-во</th><th>Предложение магазина</th><th className="num">Уверенность</th><th className="num">Цена за ед.</th></tr></thead>
       <tbody>{d.items.map((it) => {
@@ -63,7 +63,7 @@ function Items({ d, prices, setPrices, onSave, saving }) {
           <td data-label="Запрошено">{it.name}{it.okpd2 && <div className="muted">ОКПД2 {it.okpd2}</div>}</td>
           <td data-label="Кол-во" className="num">{qty(it.qty)} {it.unit ?? ""}</td>
           <td data-label="Предложение магазина">{m && m.offer_id ? <>
-            {m.url ? <a href={m.url} target="_blank" rel="noreferrer">{m.catalog_name}</a> : m.catalog_name}
+            <ExtLink href={m.url}>{m.catalog_name}</ExtLink>
             <div className="muted"><span>{m.sku}</span> · {m.vendor ?? ""} · {money(m.price)}</div>
             {m.reason && <div className="muted">{m.reason}</div>}
             {m.needs_check && <Chip>проверить</Chip>}
@@ -95,9 +95,10 @@ function Margin({ m }) {
 
 const QSTATUS = { draft: "черновик", issued: "выпущено", stale: "устарело", superseded: "заменено" };
 
-function Kp({ quote, onBuild, busy }) {
-  return <Section title="КП" aside={<button className="btn btn-s" onClick={onBuild} disabled={busy}>{quote ? "Пересобрать КП" : "Сформировать КП"}</button>}>
-    {!quote ? <p className="muted">КП ещё не сформировано.</p> : <>
+function Kp({ quote, pending, onBuild, busy }) {
+  return <Section title="КП" aside={<button className="btn btn-s" onClick={onBuild} disabled={busy || pending}>{quote ? "Пересобрать КП" : "Сформировать КП"}</button>}>
+    {pending && <p role="status"><Chip kind="unknown">КП формируется</Chip></p>}
+    {!quote ? !pending && <p className="muted">КП ещё не сформировано.</p> : <>
       <p>Ревизия {quote.revision} · {QSTATUS[quote.status]} · {quote.source === "auto" ? "автоматически" : "менеджер"} · {mskTime(quote.created_at)}</p>
       <dl className="kv">
         <dt>Итого без НДС</dt><dd>{money(quote.total_ex_vat)}</dd>
@@ -110,22 +111,66 @@ function Kp({ quote, onBuild, busy }) {
   </Section>;
 }
 
-export function Deal() {
+const normPrice = (v) => String(v).replace(",", ".").trim();
+
+// Lines whose price the manager actually changed to a valid amount.
+function priceEdits(quote, prices) {
+  if (!quote) return [];
+  return quote.lines.filter((l) => prices[l.position] !== undefined).map((l) => ({ l, v: normPrice(prices[l.position]) }))
+    .filter(({ l, v }) => v !== "" && Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) !== Number(l.unit_price))
+    .map(({ l, v }) => ({ position: l.position, unit_price: v }));
+}
+
+// POST /kp and price edits only queue a rebuild (kp_status "pending"): poll the deal until the worker is done.
+function usePollWhilePending(id, state, pollMs, limit, setErr) {
+  const pending = state.data?.kp_status === "pending";
+  const setData = state.setData;
+  React.useEffect(() => {
+    if (!pending) return undefined;
+    let live = true, tries = 0, timer;
+    const step = async () => {
+      tries += 1;
+      try {
+        const fresh = await api.deal(id);
+        if (!live) return;
+        if (fresh.kp_status !== "pending") {
+          setData(fresh);
+          if (fresh.kp_status === "failed") setErr("Не удалось сформировать КП. Попробуйте ещё раз");
+          return;
+        }
+      } catch { if (!live) return; }
+      if (tries >= limit) { setErr("КП ещё формируется. Обновите страницу позже"); return; }
+      timer = setTimeout(step, pollMs);
+    };
+    timer = setTimeout(step, pollMs);
+    return () => { live = false; clearTimeout(timer); };
+  }, [pending, id, pollMs, limit]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+export function Deal({ pollMs = 3000, pollLimit = 40 }) {
   const { id } = useParams();
   const state = useLoad(() => api.deal(id), [id]);
   const [prices, setPrices] = React.useState({});
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState(null);
+  usePollWhilePending(id, state, pollMs, pollLimit, setErr);
 
   async function act(fn) {
     setBusy(true); setErr(null);
-    try { const quote = await fn(); state.setData({ ...state.data, quote, kp_status: "ready" }); setPrices({}); }
+    try { await fn(); }
     catch { setErr("Не удалось выполнить. Попробуйте ещё раз"); }
     finally { setBusy(false); }
   }
-  const save = () => act(() => api.editPrices(id, state.data.quote.lines
-    .filter((l) => prices[l.position] !== undefined)
-    .map((l) => ({ position: l.position, unit_price: String(prices[l.position]).replace(",", ".").trim() }))));
+  const edits = priceEdits(state.data?.quote, prices);
+  const save = () => edits.length && act(async () => {
+    const quote = await api.editPrices(id, edits);
+    state.setData({ ...state.data, quote, kp_status: "pending" });
+    setPrices({});
+  });
+  const build = () => act(async () => {
+    const res = await api.buildKp(id);
+    state.setData({ ...state.data, kp_status: res?.kp_status || "pending" });
+  });
 
   return <Loadable state={state}>{(d) => <>
     <p><Link to="/">Сделки</Link></p>
@@ -136,7 +181,7 @@ export function Deal() {
     <p className="meta">
       <span>{d.platform_title}</span>
       <span className={"t-" + urgency(d.hours_left)}>Дедлайн {mskTime(d.kp_deadline)} МСК, осталось {countdown(d.hours_left)}</span>
-      <a href={d.url} target="_blank" rel="noreferrer">Открыть на площадке</a>
+      <ExtLink href={d.url}>Открыть на площадке</ExtLink>
       {d.review_required && <Chip>нужна проверка менеджера</Chip>}
     </p>
     {d.reason && <p className="reason">{d.reason}</p>}
@@ -148,10 +193,10 @@ export function Deal() {
         <Checks title="Жёсткие фильтры" list={d.hard_checks} />
       </div>
       <div className="col">
-        <Kp quote={d.quote} busy={busy} onBuild={() => act(() => api.buildKp(id))} />
+        <Kp quote={d.quote} pending={d.kp_status === "pending"} busy={busy} onBuild={build} />
         <Margin m={d.margin_detail} />
       </div>
     </div>
-    <Items d={d} prices={prices} setPrices={setPrices} onSave={save} saving={busy} />
+    <Items d={d} prices={prices} setPrices={setPrices} onSave={save} canSave={!busy && edits.length > 0} />
   </>}</Loadable>;
 }
