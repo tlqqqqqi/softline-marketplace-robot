@@ -4,10 +4,12 @@ Every check is three-valued: pass / fail / unknown. Unknown is never guessed int
 
 Hard filters (any fail -> excluded; any unknown -> manager review, no automatic КП):
 - H1 software: the LLM verdict (`is_software`) when known; else software words in the title or
-  item names, or a software ОКПД2 -> pass; ОКПД2 given on every item, none software and no words
-  -> fail; otherwise unknown.
+  item names, or a software ОКПД2 -> pass; a VALID ОКПД2 on every item, none software and no words
+  -> fail; otherwise unknown. Codes are stripped and must match NN[.NN[.NN[.NNN]]]; placeholders
+  (00...) and junk count as absent.
 - H2 НМЦ <= cap (settings, inclusive), RUB or currency not stated; other currency -> unknown.
-- H3 КП only: the LLM `kp_only` when known; else a КП/котировки procedure name -> pass; else unknown.
+- H3 КП only: only extracted evidence (`kp_only` from classify or read_docs) decides; a procedure
+  name such as «Запрос котировок» alone stays unknown (it may still ask for more than a КП).
 - H4 not МСП-only: the lot field, else the LLM `msp_only`; else unknown.
 - H5 deadline strictly later than now + buffer (settings, 24 h).
 
@@ -18,9 +20,12 @@ Criteria (met = count of pass):
 - C4 time: >= 48 h to the deadline and delivery term (if stated) >= 2 days -> pass; shorter -> fail;
   deadline unknown -> unknown.
 - C5 catalogue fit: every item matched with confidence >= 0.8 and not flagged for check, priced
-  (not on request), qty known, and the offer total within НМЦ on the same VAT basis. A conclusive
-  «not in catalogue» or an offer above НМЦ -> fail. On-request prices -> unknown + flag «ручная цена».
-  НМЦ VAT basis unknown: offer with VAT <= НМЦ -> pass, offer ex VAT > НМЦ -> fail, else unknown.
+  (price > 0, not on request), qty > 0, and the offer total within НМЦ on the same VAT basis. A
+  conclusive «not in catalogue» or an offer above НМЦ -> fail. On-request prices -> unknown + flag
+  «ручная цена»; unpriceable lines -> unknown + «проверка SKU»; store VAT not stated -> flag
+  «проверка НДС» (review, no automatic КП). НМЦ VAT basis unknown: offer with VAT <= НМЦ -> pass,
+  offer ex VAT > НМЦ -> fail, else unknown. Store price basis unknown: the comparison runs under
+  both readings (VAT included / on top) and decides only when they agree. НМЦ not in RUB -> unknown.
 
 Priority (0..1, 4 dp) = w_c * met/5 + w_m * margin_score + w_u * urgency, weights 0.5/0.35/0.15:
 - margin_score = clamp(margin ex VAT / target_margin, 0, 1), target 30 000 ₽; unknown margin = 0;
@@ -38,7 +43,7 @@ from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from mprobot.core.margin import MarginResult, Offer, PricedLine, compute_margin, price_line
+from mprobot.core.margin import MarginResult, Offer, PricedLine, compute_margin, price_line, vendor_key
 from mprobot.core.queries import okpd2_is_software, text_mentions_software
 from mprobot.core.rule_config import RuleConfig
 
@@ -47,9 +52,27 @@ HARD_CODES = ("H1", "H2", "H3", "H4", "H5")
 CRITERIA_CODES = ("C1", "C2", "C3", "C4", "C5")
 FLAG_MANUAL_PRICE = "ручная цена"
 FLAG_SKU_CHECK = "проверка SKU"
+FLAG_VAT_CHECK = "проверка НДС"
 
-_KP_PROCEDURE = re.compile(r"коммерческ|(?<![\w])КП(?![\w])|котиров|запрос\w*\s+цен|ценов\w*\s+предложени", re.I)
 _RUB = {None, "RUB", "RUR"}
+_OKPD2 = re.compile(r"^\d{2}(\.\d{1,2}){0,2}(\.\d{1,3})?$")
+PAYMENT_TYPES = frozenset({"prepay", "postpay", "mixed"})
+CONTRACT_FORMATS = frozenset({"invoice_only", "supplier_template", "customer_template"})
+TZ_COMPLEXITIES = frozenset({"simple", "complex", "none"})
+
+
+def okpd2_norm(code: Any) -> str | None:
+    """A valid ОКПД2 code (stripped) or None for absent, placeholder or junk values."""
+    if not isinstance(code, str):
+        return None
+    code = code.strip().rstrip(".")
+    if not _OKPD2.match(code) or code.startswith("00"):
+        return None
+    return code
+
+
+def _rub(currency: str | None) -> bool:
+    return (currency.strip().upper() if currency and currency.strip() else None) in _RUB
 
 
 # ---------------------------------------------------------------- formatting
@@ -131,16 +154,23 @@ def _str(v: Any) -> str | None:
     return None if v in ("", "unknown", "null") else v
 
 
+def _enum(v: Any, allowed: frozenset[str]) -> str | None:
+    v = _str(v)
+    return v if v in allowed else None
+
+
 def _int(v: Any) -> int | None:
+    """A non-negative whole number, else None (counts of days)."""
+    out: int | None = None
     if isinstance(v, bool) or v is None:
         return None
     if isinstance(v, int):
-        return v
-    if isinstance(v, float) and v.is_integer():
-        return int(v)
-    if isinstance(v, str) and v.strip().isdigit():
-        return int(v.strip())
-    return None
+        out = v
+    elif isinstance(v, float) and v.is_integer():
+        out = int(v)
+    elif isinstance(v, str) and v.strip().isdigit():
+        out = int(v.strip())
+    return out if out is not None and out >= 0 else None
 
 
 def _bool(v: Any) -> bool | None:
@@ -169,10 +199,10 @@ class Facts:
         return cls(
             is_software=_bool(r.get("is_software")),
             vendor=vendor.strip() if isinstance(vendor, str) and vendor.strip() else None,
-            payment_type=_str(r.get("payment_type")), payment_days=_int(r.get("payment_days")),
-            contract_format=_str(r.get("contract_format")), msp_only=_bool(r.get("msp_only")),
+            payment_type=_enum(r.get("payment_type"), PAYMENT_TYPES), payment_days=_int(r.get("payment_days")),
+            contract_format=_enum(r.get("contract_format"), CONTRACT_FORMATS), msp_only=_bool(r.get("msp_only")),
             kp_only=_bool(r.get("kp_only")), kp_validity_min_days=_int(r.get("kp_validity_min_days")),
-            tz_complexity=_str(r.get("tz_complexity")), delivery_days=_int(r.get("delivery_days")),
+            tz_complexity=_enum(r.get("tz_complexity"), TZ_COMPLEXITIES), delivery_days=_int(r.get("delivery_days")),
         )
 
     @classmethod
@@ -230,7 +260,7 @@ def hard_filters(lot: LotView, facts: Facts | None, now: datetime, cfg: RuleConf
     # H1
     title = "Программное обеспечение"
     names = [lot.title, *(i.name for i in lot.items)]
-    codes = [i.okpd2 for i in lot.items if i.okpd2]
+    codes = [c for i in lot.items if (c := okpd2_norm(i.okpd2))]
     soft_code = next((c for c in codes if okpd2_is_software(c)), None)
     if f.is_software is not None:
         out["H1"] = Check("H1", title, PASS if f.is_software else FAIL,
@@ -242,14 +272,13 @@ def hard_filters(lot: LotView, facts: Facts | None, now: datetime, cfg: RuleConf
     elif lot.items and len(codes) == len(lot.items):
         out["H1"] = Check("H1", title, FAIL, f"не ПО: ОКПД2 {', '.join(sorted(set(codes)))}, признаков ПО нет")
     else:
-        out["H1"] = Check("H1", title, UNKNOWN, "признаков ПО в названии нет, ОКПД2 не указан")
+        out["H1"] = Check("H1", title, UNKNOWN, "признаков ПО в названии нет, ОКПД2 не указан или некорректен")
 
     # H2
     title = f"НМЦ до {fmt_rub(cfg.nmc_cap)}"
-    cur = lot.currency.upper() if lot.currency else None
     if lot.nmc is None:
         out["H2"] = Check("H2", title, UNKNOWN, "НМЦ не раскрыта")
-    elif cur not in _RUB:
+    elif not _rub(lot.currency):
         out["H2"] = Check("H2", title, UNKNOWN, f"НМЦ в валюте {lot.currency}", ev.get("nmc"))
     elif lot.nmc > cfg.nmc_cap:
         out["H2"] = Check("H2", title, FAIL, f"НМЦ {fmt_rub(lot.nmc)} выше лимита {fmt_rub(cfg.nmc_cap)}",
@@ -263,10 +292,9 @@ def hard_filters(lot: LotView, facts: Facts | None, now: datetime, cfg: RuleConf
     if f.kp_only is not None:
         out["H3"] = Check("H3", title, PASS if f.kp_only else FAIL,
                           "достаточно КП" if f.kp_only else "нужны документы сверх КП (конкурсная процедура)")
-    elif lot.procedure_type and _KP_PROCEDURE.search(lot.procedure_type):
-        out["H3"] = Check("H3", title, PASS, f"процедура: {lot.procedure_type}", ev.get("procedure_type"))
     else:
-        out["H3"] = Check("H3", title, UNKNOWN, "не ясно, достаточно ли одного КП", ev.get("procedure_type"))
+        proc = f" (процедура: {lot.procedure_type})" if lot.procedure_type else ""
+        out["H3"] = Check("H3", title, UNKNOWN, f"не ясно, достаточно ли одного КП{proc}", ev.get("procedure_type"))
 
     # H4
     title = "Не только для МСП"
@@ -295,15 +323,27 @@ def hard_filters(lot: LotView, facts: Facts | None, now: datetime, cfg: RuleConf
 
 # ---------------------------------------------------------------- margin over the matched items
 
-def build_margin(lot: LotView, items: Sequence[ItemMatch], cfg: RuleConfig) -> MarginResult:
+def _priceable(it: ItemMatch) -> bool:
+    return it.offer is not None and it.offer.priced and it.qty is not None and it.qty > 0
+
+
+def build_margin(lot: LotView, items: Sequence[ItemMatch], cfg: RuleConfig,
+                 vendor_vat: Mapping[str, Decimal] | None = None) -> MarginResult:
+    """Lines for the priceable items; a non-RUB НМЦ is not compared (no headroom)."""
+    vv = {k: Decimal(v) for raw, v in (vendor_vat or {}).items() if (k := vendor_key(raw)) is not None}
     lines: list[PricedLine] = []
+    alt: list[PricedLine] = []
     complete = bool(items)
     for it in items:
-        if it.offer is not None and it.offer.priced and it.qty is not None:
-            lines.append(price_line(it.qty, it.offer, cfg.discount_for(it.offer.vendor)))
-        else:
+        offer, qty = it.offer, it.qty
+        if offer is None or qty is None or not _priceable(it):
             complete = False
-    return compute_margin(lines, complete=complete, nmc=lot.nmc, nmc_with_vat=lot.nmc_with_vat)
+            continue
+        disc = cfg.discount_for(offer.vendor)
+        lines.append(price_line(qty, offer, disc, vv))
+        alt.append(price_line(qty, offer, disc, vv, includes=False))
+    nmc = lot.nmc if _rub(lot.currency) else None
+    return compute_margin(lines, complete=complete, nmc=nmc, nmc_with_vat=lot.nmc_with_vat, alt_lines=alt)
 
 
 # ---------------------------------------------------------------- criteria
@@ -356,6 +396,20 @@ def _c4(lot: LotView, f: Facts, now: datetime, cfg: RuleConfig) -> Check:
     return Check("C4", title, PASS, f"до дедлайна {_hours_text(left)}{tail}", ev)
 
 
+def _nmc_verdict(ex: Decimal, with_vat: Decimal, nmc: Decimal, nmc_with_vat: bool | None) -> tuple[str, str]:
+    """C5 state and phrase for one reading of the offer totals."""
+    if nmc_with_vat is None:
+        if with_vat <= nmc:
+            return PASS, f"{fmt_rub(with_vat)} с НДС в пределах НМЦ"
+        if ex > nmc:
+            return FAIL, f"предложение {fmt_rub(ex)} без НДС выше НМЦ {fmt_rub(nmc)}"
+        return UNKNOWN, "НДС в НМЦ не раскрыт, сравнить нельзя"
+    total, basis = (with_vat, "с НДС") if nmc_with_vat else (ex, "без НДС")
+    if total <= nmc:
+        return PASS, f"{fmt_rub(total)} {basis} в пределах НМЦ"
+    return FAIL, f"предложение {fmt_rub(total)} {basis} выше НМЦ {fmt_rub(nmc)}"
+
+
 def _c5(lot: LotView, items: Sequence[ItemMatch], margin: MarginResult, cfg: RuleConfig) -> Check:
     title = "Есть в каталоге"
     if not items:
@@ -373,11 +427,12 @@ def _c5(lot: LotView, items: Sequence[ItemMatch], margin: MarginResult, cfg: Rul
             check += 1
         elif it.offer.on_request:
             manual += 1
-        elif it.offer.price is None:
+        elif it.offer.price is None or it.offer.price <= 0:
             unpriced += 1
-        elif it.qty is None:
+        elif it.qty is None or it.qty <= 0:
             no_qty += 1
-    flags = tuple(f for f, n in ((FLAG_MANUAL_PRICE, manual), (FLAG_SKU_CHECK, check)) if n)
+    flags = tuple(f for f, n in ((FLAG_MANUAL_PRICE, manual), (FLAG_SKU_CHECK, check + unpriced + no_qty),
+                                 (FLAG_VAT_CHECK, int(margin.vat_inferred))) if n)
     if missing:
         return Check("C5", title, FAIL, f"нет в каталоге: {missing} поз.", flags=flags)
     parts = []
@@ -389,24 +444,22 @@ def _c5(lot: LotView, items: Sequence[ItemMatch], margin: MarginResult, cfg: Rul
         parts.append(f"нет цены в каталоге: {unpriced} поз.")
     if no_qty:
         parts.append(f"количество не указано: {no_qty} поз.")
-    if parts:
-        return Check("C5", title, UNKNOWN, ", ".join(parts), flags=flags)
+    if parts or not margin.complete or not margin.scenarios:
+        return Check("C5", title, UNKNOWN, ", ".join(parts) or "предложение не рассчитано", flags=flags)
 
-    ex, with_vat, nmc = margin.offer_ex_vat, margin.offer_with_vat, lot.nmc
-    assert ex is not None and with_vat is not None  # every item priced above
+    nmc, ev = lot.nmc, lot.evidence.get("nmc")
     if nmc is None:
-        return Check("C5", title, UNKNOWN, "НМЦ не раскрыта, сравнить с предложением нельзя")
-    ev = lot.evidence.get("nmc")
-    if lot.nmc_with_vat is None:
-        if with_vat <= nmc:
-            return Check("C5", title, PASS, f"все позиции в каталоге, {fmt_rub(with_vat)} с НДС в пределах НМЦ", ev)
-        if ex > nmc:
-            return Check("C5", title, FAIL, f"предложение {fmt_rub(ex)} без НДС выше НМЦ {fmt_rub(nmc)}", ev)
-        return Check("C5", title, UNKNOWN, "НДС в НМЦ не раскрыт, сравнить нельзя", ev)
-    offer_total, basis = (with_vat, "с НДС") if lot.nmc_with_vat else (ex, "без НДС")
-    if offer_total <= nmc:
-        return Check("C5", title, PASS, f"все позиции в каталоге, {fmt_rub(offer_total)} {basis} в пределах НМЦ", ev)
-    return Check("C5", title, FAIL, f"предложение {fmt_rub(offer_total)} {basis} выше НМЦ {fmt_rub(nmc)}", ev)
+        return Check("C5", title, UNKNOWN, "НМЦ не раскрыта, сравнить с предложением нельзя", flags=flags)
+    if not _rub(lot.currency):
+        return Check("C5", title, UNKNOWN, f"НМЦ в валюте {lot.currency}, сравнить нельзя", ev, flags)
+    verdicts = [_nmc_verdict(ex, with_vat, nmc, lot.nmc_with_vat) for ex, with_vat in margin.scenarios]
+    states = {state for state, _ in verdicts}
+    if len(states) > 1:
+        return Check("C5", title, UNKNOWN, "НДС в цене каталога не указан, сравнить с НМЦ нельзя", ev, flags)
+    state, phrase = verdicts[0]
+    if state == PASS:
+        phrase = f"все позиции в каталоге, {phrase}"
+    return Check("C5", title, state, phrase, ev, flags)
 
 
 def criteria(lot: LotView, facts: Facts | None, items: Sequence[ItemMatch], now: datetime, cfg: RuleConfig,
@@ -482,9 +535,10 @@ class ScoreResult:
 
 
 def evaluate(lot: LotView, facts: Facts | None, items: Sequence[ItemMatch], now: datetime,
-             cfg: RuleConfig) -> ScoreResult:
+             cfg: RuleConfig, vendor_vat: Mapping[str, Decimal] | None = None) -> ScoreResult:
+    """`vendor_vat`: vendor-level VAT stated by the catalog (`margin.vendor_vat_from_rows`)."""
     hard = hard_filters(lot, facts, now, cfg)
-    margin = build_margin(lot, items, cfg)
+    margin = build_margin(lot, items, cfg, vendor_vat)
     crit = criteria(lot, facts, items, now, cfg, margin)
     met = sum(1 for c in crit.values() if c.state == PASS)
     left = hours_left(lot.kp_deadline, now)

@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 
 from mprobot.config import Settings
 from mprobot.core import stages
-from mprobot.core.margin import Offer, compute_margin, price_line, vat_fraction
+from mprobot.core.margin import Offer, compute_margin, price_line, vat_fraction, vendor_vat_from_rows
 from mprobot.core.models import LotCandidate
 from mprobot.core.models import LotItem as CandItem
 from mprobot.core.prefilter import prefilter
@@ -73,6 +73,17 @@ GOOD_FACTS = Facts(is_software=True, payment_type="prepay", contract_format="inv
     ("H1", dict(title="Поставка бумаги", items=(("Бумага А4", D("1"), None),)), None, "unknown"),
     ("H1", dict(title="Лицензия на вывоз отходов"), Facts(is_software=False), "fail"),
     ("H1", dict(title="Поставка", items=()), Facts(is_software=True), "pass"),
+    # ОКПД2 normalised: whitespace stripped, placeholders and junk count as absent
+    ("H1", dict(title="Поставка", items=(("Изделие", D("1"), " 58.29.31.000 "),)), None, "pass"),
+    ("H1", dict(title="Поставка", items=(("Изделие", D("1"), "58.29"),)), None, "pass"),
+    ("H1", dict(title="Поставка бумаги", items=(("Бумага", D("1"), "00.00.00.000"),)), None, "unknown"),
+    ("H1", dict(title="Поставка бумаги", items=(("Бумага", D("1"), "-"),)), None, "unknown"),
+    ("H1", dict(title="Поставка бумаги", items=(("Бумага", D("1"), "17.12.14.ABC"),)), None, "unknown"),
+    ("H1", dict(title="Поставка бумаги", items=(("Бумага", D("1"), "   "),)), None, "unknown"),
+    ("H1", dict(title="Поставка бумаги", items=(("Бумага", D("1"), "17.12.14"), ("Скрепки", D("1"), "н/д"))),
+     None, "unknown"),
+    ("H1", dict(title="Поставка бумаги", items=(("Бумага", D("1"), "17.12.14"), ("Скрепки", D("1"), "25.99.23"))),
+     None, "fail"),
     # H2 НМЦ cap, boundary inclusive
     ("H2", dict(nmc=None), None, "unknown"),
     ("H2", dict(nmc=D("1000000.00")), None, "pass"),
@@ -80,7 +91,11 @@ GOOD_FACTS = Facts(is_software=True, payment_type="prepay", contract_format="inv
     ("H2", dict(nmc=D("5000"), currency="USD"), None, "unknown"),
     ("H2", dict(nmc=D("5000"), currency=None), None, "pass"),
     # H3 КП only
-    ("H3", dict(procedure_type="Запрос коммерческих предложений"), None, "pass"),
+    # a procedure name alone never passes H3: a quotation request may still need more than a КП
+    ("H3", dict(procedure_type="Запрос коммерческих предложений"), None, "unknown"),
+    ("H3", dict(procedure_type="Запрос котировок"), None, "unknown"),
+    ("H3", dict(procedure_type="Запрос котировок в электронной форме"), Facts(kp_only=False), "fail"),
+    ("H3", dict(procedure_type="Запрос котировок"), Facts.from_analyses({}, {"kp_only": True}), "pass"),
     ("H3", dict(procedure_type="Аукцион"), None, "unknown"),
     ("H3", dict(procedure_type=None), Facts(kp_only=False), "fail"),
     ("H3", dict(procedure_type="Аукцион"), Facts(kp_only=True), "pass"),
@@ -187,8 +202,30 @@ def test_c4_time(deadline, delivery, state):
     ([item(none=True, needs_check=True)], {}, "unknown", None),
     ([item(matched=False)], {}, "unknown", None),  # not matched yet
     ([item(on_request=True, price=None)], {}, "unknown", "ручная цена"),
-    ([item(price=None)], {}, "unknown", None),
-    ([item(qty=None)], {}, "unknown", None),
+    ([item(price=None)], {}, "unknown", "проверка SKU"),
+    ([item(qty=None)], {}, "unknown", "проверка SKU"),
+    # priceability: positive qty and positive price, else unpriced (never an assertion error)
+    ([item(qty=D("0"))], {}, "unknown", "проверка SKU"),
+    ([item(qty=D("-2"))], {}, "unknown", "проверка SKU"),
+    ([item(price=D("0"))], {}, "unknown", "проверка SKU"),
+    ([item(price=D("-5"))], {}, "unknown", "проверка SKU"),
+    # НМЦ not in RUB: no comparison
+    ([item()], dict(currency="USD"), "unknown", None),
+    ([item()], dict(currency="rub"), "pass", None),
+    # store VAT not stated: the comparison still runs, but the VAT needs a check
+    ([item(vat=None)], {}, "pass", "проверка НДС"),
+    # store price basis not stated (22%): 1220 x 10 is 12 200 with VAT if included, 14 884 if on top
+    ([item(vat=D("0.22"), price=D("1220.00"), price_includes_vat=None)], dict(nmc=D("15000"), nmc_with_vat=True),
+     "pass", None),
+    ([item(vat=D("0.22"), price=D("1220.00"), price_includes_vat=None)], dict(nmc=D("13000"), nmc_with_vat=True),
+     "unknown", None),
+    ([item(vat=D("0.22"), price=D("1220.00"), price_includes_vat=None)], dict(nmc=D("11000"), nmc_with_vat=True),
+     "fail", None),
+    ([item(vat=D("0.22"), price=D("1220.00"), price_includes_vat=None)], dict(nmc=D("11000"), nmc_with_vat=False),
+     "unknown", None),
+    # exempt line: the basis does not matter
+    ([item(vat=D("0"), price=D("1000.00"), price_includes_vat=None)], dict(nmc=D("10000"), nmc_with_vat=True),
+     "pass", None),
     ([], {}, "unknown", None),
     ([item()], dict(nmc=D("9999.99")), "fail", None),
     ([item()], dict(nmc=D("10000.00")), "pass", None),
@@ -213,16 +250,37 @@ def test_c5_catalogue_fit(items, lot, state, flag):
 
 # ---------------------------------------------------------------- margin, VAT, rounding
 
+VENDOR_VAT = {"доктор веб": D("0")}
+
+
 @pytest.mark.parametrize("off,vat,inferred", [
     (offer(vat=D("0.22")), D("0.22"), False),
     (offer(vat=D("0")), D("0"), False),
-    (offer(vat=None, vendor="Доктор Веб"), D("0"), True),  # Russian vendor -> registry software
-    (offer(vat=None, vendor="Kaspersky"), D("0"), True),
-    (offer(vat=None, vendor="Altova"), D("0.22"), True),
+    (offer(vat=D("0.22"), vendor="Доктор Веб"), D("0.22"), False),  # the offer's own VAT wins
+    (offer(vat=None, vendor=" Доктор Веб "), D("0"), True),  # vendor-level VAT stated by the catalog
+    # a Cyrillic vendor name says nothing about VAT: most such rows in the catalog are 22%
+    (offer(vat=None, vendor="Группа Астра"), D("0.22"), True),
+    (offer(vat=None, vendor="Kaspersky"), D("0.22"), True),
     (offer(vat=None, vendor=None), D("0.22"), True),
 ])
 def test_vat_fraction(off, vat, inferred):
-    assert vat_fraction(off) == (vat, inferred)
+    assert vat_fraction(off, VENDOR_VAT) == (vat, inferred)
+
+
+def test_vat_fraction_without_vendor_map_defaults_to_22():
+    assert vat_fraction(offer(vat=None, vendor="Доктор Веб")) == (D("0.22"), True)
+
+
+@pytest.mark.parametrize("rows,expected", [
+    ([("Доктор Веб", D("0"))] * 9 + [("Доктор Веб", D("0.22"))], {"доктор веб": D("0")}),  # 90% agree
+    ([("A", D("0"))] * 8 + [("A", D("0.22"))] * 1 + [("A", D("0.1"))], {}),  # 80%: no vendor VAT
+    ([("A", D("0.22")), ("A", None), ("A", None)], {"a": D("0.22")}),  # only stated rows vote
+    ([("A", None), (None, D("0")), ("  ", D("0"))], {}),
+    ([("Группа Астра", 0.22), ("группа астра", "0.22")], {"группа астра": D("0.22")}),
+    ([("K", D("0.22"))] * 28 + [("K", D("0"))] * 24, {}),  # a real split vendor
+])
+def test_vendor_vat_from_rows(rows, expected):
+    assert vendor_vat_from_rows(rows) == expected
 
 
 @pytest.mark.parametrize("qty,off,disc,ex,vat,total,cost,margin", [
@@ -274,6 +332,73 @@ def test_headroom_vat_mix(nmc, with_vat, nmc_ex, headroom):
     m = compute_margin(lines, complete=True, nmc=nmc, nmc_with_vat=with_vat)
     assert m.nmc_ex_vat == (D(nmc_ex) if nmc_ex else None)
     assert m.headroom == (D(headroom) if headroom else None)
+
+
+@pytest.mark.parametrize("off,with_vat,headroom", [
+    # basis of a 22% store price not stated -> the offer ex VAT is not established -> headroom unknown
+    (offer(price=D("1220.00"), vat=D("0.22"), price_includes_vat=None), False, None),
+    (offer(price=D("1220.00"), vat=D("0.22"), price_includes_vat=None), True, None),
+    # exempt line: both bases give the same totals
+    (offer(price=D("1000.00"), vat=D("0"), price_includes_vat=None), False, "4000.00"),
+])
+def test_headroom_needs_an_established_basis(off, with_vat, headroom):
+    m = compute_margin([price_line(D("1"), off, D("15"))], complete=True, nmc=D("5000.00"), nmc_with_vat=with_vat)
+    assert m.headroom == (D(headroom) if headroom else None)
+
+
+def test_margin_json_carries_inferred_flags():
+    inferred = evaluate(view(), GOOD_FACTS, [item(vat=None, price_includes_vat=None)], NOW, CFG).margin.to_json()
+    assert inferred["vat_inferred"] is True and inferred["basis_inferred"] is True
+    stated = evaluate(view(), GOOD_FACTS, [item()], NOW, CFG).margin.to_json()
+    assert stated["vat_inferred"] is False and stated["basis_inferred"] is False
+
+
+def test_inferred_vat_goes_to_review_and_vendor_vat_clears_it():
+    result = evaluate(view(), GOOD_FACTS, [item(vat=None, vendor="Доктор Веб")], NOW, CFG)
+    assert "проверка НДС" in result.criteria["C5"].flags and result.review_required
+    # vendor-level VAT is still inferred for this offer: the check stays
+    known = evaluate(view(), GOOD_FACTS, [item(vat=None, vendor="Доктор Веб")], NOW, CFG,
+                     vendor_vat={"Доктор Веб": D("0")})
+    assert known.margin.lines[0].vat == D("0") and known.review_required
+    assert "проверка НДС" in known.criteria["C5"].flags
+
+
+@pytest.mark.parametrize("bad", [dict(qty=D("0")), dict(qty=D("-1")), dict(price=D("0")), dict(price=D("-3"))])
+def test_unpriceable_line_gives_no_totals_and_no_error(bad):
+    result = evaluate(view(), GOOD_FACTS, [item(), item(**bad)], NOW, CFG)
+    assert result.margin.offer_ex_vat is None and result.margin.margin is None and result.margin.headroom is None
+    assert result.criteria["C5"].state == "unknown" and "проверка SKU" in result.criteria["C5"].flags
+    with pytest.raises(ValueError):
+        price_line(bad.get("qty", D("1")), offer(price=bad.get("price", D("1"))), D("15"))
+
+
+def test_non_rub_nmc_has_no_headroom():
+    result = evaluate(view(currency="USD", nmc=D("5000")), GOOD_FACTS, [item()], NOW, CFG)
+    assert result.margin.headroom is None and result.margin.nmc_ex_vat is None
+    assert result.criteria["C5"].state == "unknown" and "USD" in result.criteria["C5"].why
+    assert result.margin.margin == D("1500.00")  # the store-side estimate stays
+
+
+@pytest.mark.parametrize("classify,read_docs,ptype,days", [
+    ({"payment_type": "cash", "payment_days": -3}, {"payment_type": "postpay", "payment_days": 5}, "postpay", 5),
+    ({"payment_type": "postpay", "payment_days": "10 дней"}, {"payment_days": 10}, "postpay", 10),
+    ({"payment_type": "Postpay", "payment_days": 7.0}, None, "postpay", 7),
+    ({"payment_days": -1}, None, None, None),
+    ({"payment_days": True}, None, None, None),
+    ({"payment_days": 2.5}, None, None, None),
+])
+def test_llm_facts_are_validated_before_merging(classify, read_docs, ptype, days):
+    f = Facts.from_analyses(classify, read_docs)
+    assert (f.payment_type, f.payment_days) == (ptype, days)
+
+
+@pytest.mark.parametrize("field,raw,expected", [
+    ("contract_format", "свой договор", None), ("contract_format", "supplier_template", "supplier_template"),
+    ("tz_complexity", "medium", None), ("tz_complexity", "complex", "complex"),
+    ("delivery_days", -2, None), ("kp_validity_min_days", 30, 30),
+])
+def test_llm_enums_and_counts_are_validated(field, raw, expected):
+    assert getattr(Facts.from_result({field: raw}), field) == expected
 
 
 def test_incomplete_offer_has_no_totals():
@@ -457,18 +582,74 @@ async def test_score_stage_on_request_offer_is_manual_price(db_session):
     assert deal.review_required and lot.stage == stages.REVIEW and deal.margin is None
 
 
-async def test_score_stage_hard_fail_excludes_and_drops_the_deal(db_session):
+async def _deal_with_quote(db_session, lot):
     from mprobot.core.stage_rules import score_stage
-    from mprobot.db.models import Deal
+    from mprobot.db.models import Deal, Quote
+
+    await score_stage(db_session, lot, Settings(_env_file=None), now=NOW)
+    deal = (await db_session.execute(select(Deal))).scalar_one()
+    db_session.add(Quote(deal_id=deal.id, revision=1, lot_hash="h1"))
+    await db_session.flush()
+    return deal
+
+
+async def test_score_stage_hard_fail_excludes_the_lot_and_keeps_deal_and_quotes(db_session):
+    from mprobot.core.stage_rules import score_stage
+    from mprobot.db.models import Deal, Quote
 
     lot = await _seed(db_session, classify=CLASSIFY_OK)
-    await score_stage(db_session, lot, Settings(_env_file=None), now=NOW)
+    await _deal_with_quote(db_session, lot)
     lot.stage = stages.MATCHED
     lot.msp_only = True
     await score_stage(db_session, lot, Settings(_env_file=None), now=NOW)
     await db_session.flush()
     assert lot.stage == stages.EXCLUDED and "МСП" in lot.excluded_reason
+    deal = (await db_session.execute(select(Deal))).scalar_one()
+    assert deal.met is None and deal.priority is None and not deal.review_required
+    assert "МСП" in deal.reason
+    assert (await db_session.execute(select(func.count()).select_from(Quote))).scalar_one() == 1
+
+
+async def test_score_stage_hard_fail_without_a_deal_creates_none(db_session):
+    from mprobot.core.stage_rules import score_stage
+    from mprobot.db.models import Deal
+
+    lot = await _seed(db_session, classify=CLASSIFY_OK, msp_only=True)
+    await score_stage(db_session, lot, Settings(_env_file=None), now=NOW)
+    await db_session.flush()
+    assert lot.stage == stages.EXCLUDED
     assert (await db_session.execute(select(func.count()).select_from(Deal))).scalar_one() == 0
+
+
+async def test_prefilter_stage_exclusion_keeps_an_existing_deal(db_session):
+    from mprobot.core.stage_rules import prefilter_stage
+    from mprobot.db.models import Deal, Quote
+
+    lot = await _seed(db_session, classify=CLASSIFY_OK)
+    await _deal_with_quote(db_session, lot)
+    lot.nmc = D("1200000.00")
+    await prefilter_stage(db_session, lot, Settings(_env_file=None), now=NOW)
+    await db_session.flush()
+    assert lot.stage == stages.EXCLUDED
+    deal = (await db_session.execute(select(Deal))).scalar_one()
+    assert deal.met is None and deal.priority is None and "выше лимита" in deal.reason
+    assert (await db_session.execute(select(func.count()).select_from(Quote))).scalar_one() == 1
+
+
+async def test_score_stage_uses_vendor_vat_stated_by_the_catalog(db_session):
+    from mprobot.core.stage_rules import score_stage
+    from mprobot.db.models import CatalogSku, Deal
+
+    lot = await _seed(db_session, classify=CLASSIFY_OK, offer_kw={"vat": None, "price_includes_vat": None})
+    db_session.add_all([CatalogSku(offer_id=f"K{i}", sku=f"K{i}", sku_norm=f"K{i}", vendor="«Лаборатория Касперского»",
+                                   name="KES", price=D("10"), vat=D("0")) for i in range(3)])
+    await db_session.flush()
+    await score_stage(db_session, lot, Settings(_env_file=None), now=NOW)
+    deal = (await db_session.execute(select(Deal))).scalar_one()
+    # vendor VAT 0 -> the basis does not matter, offer ex VAT = 10 000; the VAT is still inferred -> review
+    assert deal.offer_ex_vat == D("10000.00") and deal.headroom == D("190000.00")
+    assert deal.criteria["_margin"]["vat_inferred"] is True and "проверка НДС" in deal.criteria["C5"]["flags"]
+    assert lot.stage == stages.REVIEW and deal.review_required
 
 
 async def test_score_stage_ignores_analyses_of_an_older_lot_version(db_session):

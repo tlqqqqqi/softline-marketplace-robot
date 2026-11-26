@@ -7,7 +7,13 @@ the lot's CURRENT content hash (older ones are ignored), rule settings. It write
 - lots.hard_checks ({"H1": state, ..., "_why": {...}}) and lots.stage;
 - deals (one per lot, upserted): criteria {"C1": {state, title, why, evidence?, flags?}, ...,
   "_margin": margin detail}, met, offer_ex_vat, cost_ex_vat, margin, headroom, priority, reason,
-  review_required, lot_hash. A conclusive hard fail excludes the lot and drops its deal row.
+  review_required, lot_hash. A conclusive hard fail excludes the lot (stage + excluded_reason) and
+  KEEPS an existing deal row (its quotes and КП files hang off it by FK cascade): the deal is
+  neutralised (met, priority None, review_required False, reason = the exclusion). No deal is
+  created for a lot excluded before it had one. prefilter does the same when it excludes a lot that
+  already has a deal. Readers list deals only where lots.stage != 'excluded'.
+- vendor-level VAT for offers without VAT: from the catalog rows of the matched vendors
+  (`margin.vendor_vat_from_rows`), still flagged as inferred.
 Stage: review when a hard check is still unknown or C5 carries a flag (manual price, SKU check):
 the deal is shown, but no automatic КП. Otherwise scored.
 """
@@ -17,11 +23,11 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import delete, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.core import stages
-from mprobot.core.margin import Offer
+from mprobot.core.margin import Offer, vendor_vat_from_rows
 from mprobot.core.prefilter import prefilter
 from mprobot.core.rule_config import load_rule_config
 from mprobot.core.score import Facts, ItemMatch, LotView, evaluate, hard_checks_json
@@ -40,11 +46,35 @@ async def prefilter_stage(session: AsyncSession, lot: Lot, settings, now: dateti
     result = prefilter(LotView.from_row(lot, await _items(session, lot)), now, cfg)
     lot.hard_checks = result.hard_checks
     if result.excluded:
-        lot.excluded_reason = result.reason
-        lot.stage = stages.EXCLUDED
+        await _exclude(session, lot, result.reason, now)
     else:
         lot.excluded_reason = None
         lot.stage = stages.PREFILTERED
+
+
+async def _exclude(session: AsyncSession, lot: Lot, reason: str | None, now: datetime) -> None:
+    """Exclude the lot; an existing deal row stays (quotes, КП files) but is neutralised."""
+    deal = (await session.execute(select(Deal).where(Deal.lot_id == lot.id))).scalar_one_or_none()
+    if deal is not None:
+        deal.met = None
+        deal.priority = None
+        deal.review_required = False
+        deal.reason = f"исключено: {reason}"
+        deal.lot_hash = lot.content_hash
+        deal.updated_at = now
+    lot.excluded_reason = reason
+    lot.stage = stages.EXCLUDED
+
+
+async def _vendor_vat(session: AsyncSession, items: list[ItemMatch]) -> dict:
+    vendors = {it.offer.vendor for it in items if it.offer is not None and it.offer.vat is None and it.offer.vendor}
+    if not vendors:
+        return {}
+    keys = {v.strip().casefold() for v in vendors}
+    rows = (await session.execute(
+        select(CatalogSku.vendor, CatalogSku.vat).where(
+            func.lower(func.btrim(CatalogSku.vendor)).in_(keys), CatalogSku.vat.is_not(None)))).all()
+    return vendor_vat_from_rows((r.vendor, r.vat) for r in rows)
 
 
 async def _facts(session: AsyncSession, lot: Lot) -> Facts:
@@ -85,13 +115,12 @@ async def score_stage(session: AsyncSession, lot: Lot, settings, now: datetime |
     now = now or datetime.now(UTC)
     cfg = await load_rule_config(session, settings)
     items = await _items(session, lot)
-    result = evaluate(LotView.from_row(lot, items), await _facts(session, lot), await _matches(session, items),
-                      now, cfg)
+    matches = await _matches(session, items)
+    result = evaluate(LotView.from_row(lot, items), await _facts(session, lot), matches, now, cfg,
+                      vendor_vat=await _vendor_vat(session, matches))
     lot.hard_checks = hard_checks_json(result.hard)
     if result.excluded_reason:
-        await session.execute(delete(Deal).where(Deal.lot_id == lot.id))
-        lot.excluded_reason = result.excluded_reason
-        lot.stage = stages.EXCLUDED
+        await _exclude(session, lot, result.excluded_reason, now)
         return
 
     criteria = {code: check.to_json() for code, check in result.criteria.items()}

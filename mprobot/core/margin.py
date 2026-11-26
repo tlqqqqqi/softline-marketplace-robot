@@ -1,52 +1,74 @@
 """Margin and headroom («оценка»), Decimal only.
 
 Per line (one lot item priced at one store offer):
-- VAT fraction from the offer; when the store gives none: 0 for registry (Russian) software, else
-  0.22, and the line is flagged `vat_inferred`;
-- the store price includes VAT unless the offer says `price_includes_vat=False`; None counts as
-  included (store labels read «Цена включает НДС») and is flagged `basis_inferred`;
+- VAT fraction: the offer's own VAT; else the vendor-level VAT stated by the catalog (the caller
+  passes `vendor_vat`, see `vendor_vat_from_rows`); else 0.22. Any VAT not stated on the offer is
+  flagged `vat_inferred` (C5 then asks for «проверка НДС»). A vendor's name (Cyrillic or not) says
+  nothing about VAT: most Russian vendors' stated rows in the catalog are 22%.
+- the store price includes VAT when the offer says `price_includes_vat=True`, is ex VAT when False;
+  None is flagged `basis_inferred` and priced as included (the lower ex-VAT estimate), while the
+  other reading (VAT on top) is kept as an alternative scenario for the НМЦ comparison;
 - unit_ex_vat = price / (1 + vat) (or the price itself when VAT is on top), rounded;
 - line_ex_vat = unit_ex_vat * qty, line_vat = line_ex_vat * vat, line_total = ex + vat;
 - cost = line_ex_vat * (1 - discount% / 100) (vendor discount, settings), margin = ex - cost.
 Every money value is ROUND_HALF_UP to 2 dp at the line; totals are sums of the rounded lines, so
-they match a КП built from the same lines.
+they match a КП built from the same lines. A line needs qty > 0 and price > 0.
 
-Headroom = НМЦ ex VAT - offer ex VAT. НМЦ without VAT is used as is; НМЦ with VAT is brought to
-ex VAT by the offer's own VAT mix (nmc * offer_ex / offer_with_vat, i.e. / 1.22 for an all-22%
-offer, unchanged for an all-exempt one). Unknown basis, unknown НМЦ or an incomplete offer ->
-headroom None.
+Headroom = НМЦ ex VAT - offer ex VAT, only when both bases are established: НМЦ VAT flag known
+and every taxed line's store basis stated. НМЦ without VAT is used as is; НМЦ with VAT is brought
+to ex VAT by the offer's own VAT mix (nmc * offer_ex / offer_with_vat). Unknown basis, unknown or
+non-RUB НМЦ (the caller passes None) or an incomplete offer -> headroom None.
 """
 
 from __future__ import annotations
 
-import re
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import Any
 
 CENT = Decimal("0.01")
 STANDARD_VAT = Decimal("0.22")
 ZERO = Decimal("0")
-
-# Vendors with Latin store names that ship registry (VAT-exempt) software. Store vendor names in
-# Cyrillic are Russian vendors and count as registry software too.
-REGISTRY_VENDORS = frozenset(v.casefold() for v in (
-    "Kaspersky", "Dr.Web", "PRO32", "BaseALT", "Postgres Professional", "Positive Technologies", "UserGate",
-    "Content AI", "Ideco", "Astra", "Astra Linux", "Cyberprotect", "CryptoPro", "Yandex", "MyOffice", "R7-Office",
-    "ViPNet", "InfoTeCS", "Smart-Soft", "Entensys",
-))
-_CYRILLIC = re.compile(r"[А-Яа-яЁё]")
+VENDOR_VAT_MIN_SHARE = Decimal("0.9")
 
 
 def round2(value: Decimal) -> Decimal:
     return value.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
-def is_registry_vendor(vendor: str | None) -> bool:
-    if not vendor:
-        return False
-    name = vendor.strip()
-    return bool(_CYRILLIC.search(name)) or name.casefold() in REGISTRY_VENDORS
+def vendor_key(vendor: str | None) -> str | None:
+    if not isinstance(vendor, str) or not vendor.strip():
+        return None
+    return vendor.strip().casefold()
+
+
+def _vat(value: Any) -> Decimal | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        out = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+    return out if out.is_finite() and 0 <= out < 1 else None
+
+
+def vendor_vat_from_rows(rows: Iterable[tuple[Any, Any]],
+                         min_share: Decimal = VENDOR_VAT_MIN_SHARE) -> dict[str, Decimal]:
+    """{vendor key: VAT} from catalog (vendor, vat) rows: a vendor gets a VAT when its stated rows
+    agree on one value in at least `min_share` of cases. Rows without VAT do not vote."""
+    votes: dict[str, Counter] = {}
+    for vendor, raw in rows:
+        key, vat = vendor_key(vendor), _vat(raw)
+        if key is not None and vat is not None:
+            votes.setdefault(key, Counter())[vat.normalize()] += 1
+    out = {}
+    for key, counter in votes.items():
+        value, n = counter.most_common(1)[0]
+        if Decimal(n) / Decimal(sum(counter.values())) >= min_share:
+            out[key] = value
+    return out
 
 
 @dataclass(frozen=True)
@@ -64,14 +86,17 @@ class Offer:
 
     @property
     def priced(self) -> bool:
-        return not self.on_request and self.price is not None and self.price >= 0
+        return not self.on_request and self.price is not None and self.price > 0
 
 
-def vat_fraction(offer: Offer) -> tuple[Decimal, bool]:
-    """(VAT fraction, inferred?) for an offer."""
+def vat_fraction(offer: Offer, vendor_vat: Mapping[str, Decimal] | None = None) -> tuple[Decimal, bool]:
+    """(VAT fraction, inferred?) for an offer. `vendor_vat` keys are `vendor_key` values."""
     if offer.vat is not None:
         return offer.vat, False
-    return (ZERO if is_registry_vendor(offer.vendor) else STANDARD_VAT), True
+    key = vendor_key(offer.vendor)
+    if vendor_vat and key is not None and key in vendor_vat:
+        return Decimal(vendor_vat[key]), True
+    return STANDARD_VAT, True
 
 
 @dataclass(frozen=True)
@@ -88,12 +113,24 @@ class PricedLine:
     cost_ex_vat: Decimal
     margin: Decimal
 
+    @property
+    def basis_open(self) -> bool:
+        """The store basis is unstated and matters (a taxed line)."""
+        return self.basis_inferred and self.vat != 0
 
-def price_line(qty: Decimal, offer: Offer, discount_pct: Decimal) -> PricedLine:
+
+def price_line(qty: Decimal, offer: Offer, discount_pct: Decimal,
+               vendor_vat: Mapping[str, Decimal] | None = None, *, includes: bool | None = None) -> PricedLine:
+    """`includes` overrides an unstated store basis (None -> priced as VAT-included)."""
     if not offer.priced:
-        raise ValueError(f"offer {offer.offer_id} has no price (on request or unknown)")
-    vat, vat_inferred = vat_fraction(offer)
-    includes = offer.price_includes_vat is not False
+        raise ValueError(f"offer {offer.offer_id} has no positive price (on request or unknown)")
+    if qty is None or qty <= 0:
+        raise ValueError(f"offer {offer.offer_id}: quantity must be positive, got {qty}")
+    vat, vat_inferred = vat_fraction(offer, vendor_vat)
+    if offer.price_includes_vat is not None:
+        includes = offer.price_includes_vat
+    elif includes is None:
+        includes = True
     unit_ex = round2(offer.price / (1 + vat)) if includes else round2(offer.price)
     line_ex = round2(unit_ex * qty)
     line_vat = round2(line_ex * vat)
@@ -119,6 +156,10 @@ class MarginResult:
     headroom: Decimal | None
     vat_inferred: bool = False
     lines: tuple[PricedLine, ...] = ()
+    basis_inferred: bool = False  # some taxed line has no stated store basis
+    # plausible (offer ex VAT, offer with VAT) totals: one when the basis is stated, else the
+    # VAT-included reading first and the VAT-on-top reading second
+    scenarios: tuple[tuple[Decimal, Decimal], ...] = ()
 
     def to_json(self) -> dict:
         def s(v: Decimal | None) -> str | None:
@@ -130,6 +171,7 @@ class MarginResult:
             "offer_with_vat": s(self.offer_with_vat), "discount_pct": s(self.discount_pct),
             "cost_ex_vat": s(self.cost_ex_vat), "margin": s(self.margin), "margin_pct": s(self.margin_pct),
             "nmc_ex_vat": s(self.nmc_ex_vat), "headroom": s(self.headroom), "vat_inferred": self.vat_inferred,
+            "basis_inferred": self.basis_inferred,
         }
 
 
@@ -144,20 +186,31 @@ def nmc_ex_vat(nmc: Decimal | None, nmc_with_vat: bool | None, offer_ex: Decimal
     return round2(nmc * offer_ex / offer_with)
 
 
-def compute_margin(lines: Sequence[PricedLine], *, complete: bool, nmc: Decimal | None,
-                   nmc_with_vat: bool | None) -> MarginResult:
-    inferred = any(line.vat_inferred for line in lines)
-    if not complete or not lines:
-        return MarginResult(False, None, None, None, None, None, None, None, None, None, inferred, tuple(lines))
+def _totals(lines: Sequence[PricedLine]) -> tuple[Decimal, Decimal]:
     ex = sum((line.line_ex_vat for line in lines), ZERO)
-    vat = sum((line.line_vat for line in lines), ZERO)
+    return ex, ex + sum((line.line_vat for line in lines), ZERO)
+
+
+def compute_margin(lines: Sequence[PricedLine], *, complete: bool, nmc: Decimal | None,
+                   nmc_with_vat: bool | None, alt_lines: Sequence[PricedLine] | None = None) -> MarginResult:
+    """`alt_lines`: the same lines priced with VAT on top where the store basis is unstated."""
+    inferred = any(line.vat_inferred for line in lines)
+    basis_open = any(line.basis_open for line in lines)
+    if not complete or not lines:
+        return MarginResult(False, None, None, None, None, None, None, None, None, None, inferred, tuple(lines),
+                            basis_open)
+    ex, with_vat = _totals(lines)
+    vat = with_vat - ex
     cost = sum((line.cost_ex_vat for line in lines), ZERO)
     margin = ex - cost
-    nmc_ex = nmc_ex_vat(nmc, nmc_with_vat, ex, ex + vat)
+    scenarios = [(ex, with_vat)]
+    if basis_open and alt_lines:
+        scenarios.append(_totals(alt_lines))
+    nmc_ex = None if basis_open else nmc_ex_vat(nmc, nmc_with_vat, ex, with_vat)
     return MarginResult(
-        complete=True, offer_ex_vat=ex, vat_total=vat, offer_with_vat=ex + vat, cost_ex_vat=cost, margin=margin,
+        complete=True, offer_ex_vat=ex, vat_total=vat, offer_with_vat=with_vat, cost_ex_vat=cost, margin=margin,
         margin_pct=round2(margin * 100 / ex) if ex else None,
         discount_pct=round2((1 - cost / ex) * 100) if ex else None,
         nmc_ex_vat=nmc_ex, headroom=None if nmc_ex is None else nmc_ex - ex,
-        vat_inferred=inferred, lines=tuple(lines),
+        vat_inferred=inferred, lines=tuple(lines), basis_inferred=basis_open, scenarios=tuple(scenarios),
     )
