@@ -156,3 +156,99 @@ def test_the_worker_wires_the_kp_step_to_this_handler():
     from mprobot.worker import build_handlers
 
     assert build_handlers()["kp"] is kp_stage.handle
+
+
+# ---------------------------------------------------------------- pending КП job (W2)
+
+async def _seed_committed(session_factory, **kw):
+    async with session_factory() as s, s.begin():
+        return await seed(s, **kw)
+
+
+async def _deal(session_factory, deal_id):
+    async with session_factory() as s:
+        deal = await s.get(Deal, deal_id)
+        return deal, list((await s.execute(
+            select(Quote).where(Quote.deal_id == deal_id).order_by(Quote.revision))).scalars())
+
+
+async def _set(session_factory, deal_id, **values):
+    async with session_factory() as s, s.begin():
+        deal = await s.get(Deal, deal_id)
+        for k, v in values.items():
+            setattr(deal, k, v)
+
+
+async def test_a_requested_kp_without_any_quote_is_built_and_issued(session_factory, settings):
+    _lot, deal_id = await _seed_committed(session_factory, met=3, stage=stages.KP_READY)
+    await _set(session_factory, deal_id, kp_status="pending")
+
+    assert await kp_stage.build_pending(session_factory, settings) == {deal_id: "ready"}
+
+    deal, [quote] = await _deal(session_factory, deal_id)
+    assert deal.kp_status == "ready" and (quote.source, quote.status) == ("manager", "issued")
+    assert await kp_stage.build_pending(session_factory, settings) == {}  # nothing pending any more
+
+
+async def test_a_manager_price_edit_draft_is_issued_not_rebuilt(session_factory, settings):
+    from mprobot.kp.quote import create_quote, edit_prices
+
+    _lot, deal_id = await _seed_committed(session_factory, stage=stages.KP_READY)
+    async with session_factory() as s, s.begin():
+        q1 = await create_quote(s, deal_id, settings, source="auto")
+        await edit_prices(s, deal_id, {1: D("900.00")}, settings, base_revision=q1.revision)
+
+    await kp_stage.build_pending(session_factory, settings)
+
+    deal, quotes = await _deal(session_factory, deal_id)
+    assert [(q.revision, q.source, q.status) for q in quotes] == [(1, "auto", "superseded"), (2, "manager", "issued")]
+    assert deal.kp_status == "ready"
+
+
+async def test_an_unbuildable_pending_kp_fails_with_a_reason_and_the_job_goes_on(session_factory, settings):
+    _l1, bad = await _seed_committed(session_factory, stage=stages.KP_READY, priced=False, ext="A-1")
+    _l2, good = await _seed_committed(session_factory, met=4, stage=stages.KP_READY, ext="B-2")
+    await _set(session_factory, bad, kp_status="pending")
+    await _set(session_factory, good, kp_status="pending")
+
+    assert await kp_stage.build_pending(session_factory, settings) == {bad: "failed", good: "ready"}
+
+    deal, [quote] = await _deal(session_factory, bad)
+    assert deal.kp_status == "failed" and quote.status == "draft" and "не выпущено" in quote.note
+
+
+async def test_a_render_crash_is_recorded_as_failed(session_factory, settings, monkeypatch):
+    _lot, deal_id = await _seed_committed(session_factory, stage=stages.KP_READY)
+    await _set(session_factory, deal_id, kp_status="pending")
+
+    def boom(*_a, **_k):
+        raise OSError("disk full")
+    monkeypatch.setattr(render, "render_docx", boom)
+
+    assert await kp_stage.build_pending(session_factory, settings) == {deal_id: "failed"}
+    deal, [quote] = await _deal(session_factory, deal_id)
+    assert deal.kp_status == "failed" and "ошибка сборки: OSError" in quote.note
+
+
+async def test_a_pending_kp_of_an_excluded_lot_fails(session_factory, settings):
+    _lot, deal_id = await _seed_committed(session_factory, stage=stages.EXCLUDED)
+    await _set(session_factory, deal_id, kp_status="pending")
+    assert await kp_stage.build_pending(session_factory, settings) == {deal_id: "failed"}
+    deal, quotes = await _deal(session_factory, deal_id)
+    assert deal.kp_status == "failed" and quotes == []
+
+
+async def test_the_worker_tick_builds_pending_kp_and_survives_a_job_crash(session_factory, settings, monkeypatch):
+    from mprobot.worker import Worker
+
+    _lot, deal_id = await _seed_committed(session_factory, met=3, stage=stages.KP_READY)
+    await _set(session_factory, deal_id, kp_status="pending")
+    worker = Worker(settings, session_factory, handlers={}, descriptors={})
+    await worker.run_scheduled()
+    deal, _ = await _deal(session_factory, deal_id)
+    assert deal.kp_status == "ready"
+
+    async def crash(*_a, **_k):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(kp_stage, "build_pending", crash)
+    await worker.run_scheduled()  # logged, never raised

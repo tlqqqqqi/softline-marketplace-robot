@@ -13,7 +13,8 @@ A lane module or attribute that does not exist yet logs a WARNING and its lots w
 WORKER_STRICT_HANDLERS=1 that is fatal at start. A module that fails to import, or a handler that is not
 `async` with 3 positional params, is always fatal. `seed_platforms` also upserts the catalogue's inactive
 platforms via `mprobot.sources.inactive.upsert_inactive` when that module exists.
-Scheduled jobs (the daily e-mail digest) run at the end of every tick; they are idempotent per date.
+Scheduled jobs run at the end of every tick: pending КП builds (`kp.stage.build_pending`: API requests and
+price edits), then the daily e-mail digest (idempotent per date).
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from mprobot.core import stages
 from mprobot.core.runner import collect_platform, ensure_platform, record_failed_run
 from mprobot.db.models import Lot, Platform
 from mprobot.db.session import make_engine, make_session_factory
+from mprobot.kp import stage as kp_stage
 from mprobot.notify import daily
 from mprobot.sources.base import SourceDescriptor, TransportConfigError
 from mprobot.sources.http import build_client
@@ -247,6 +249,12 @@ class Worker:
         await self.run_scheduled()
 
     async def run_scheduled(self) -> None:
+        try:
+            built = await kp_stage.build_pending(self.sf, self.settings)
+            if built:
+                logger.info("pending КП: %s", built)
+        except Exception:  # noqa: BLE001 - a КП build problem never stops the tick
+            logger.exception("pending КП job failed")
         try:
             sent = await daily.run_daily(self.sf, self.settings, now=self.clock(), excel_builder=self.excel_builder)
             if sent:
