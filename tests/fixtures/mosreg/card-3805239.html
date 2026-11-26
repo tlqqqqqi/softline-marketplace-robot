@@ -1,0 +1,2033 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Электронный магазин Московской области</title>
+    <!-- Yandex.Metrika counter -->
+    <script src="/Scripts/yandex-metrika.js"></script>
+    <script src="https://api-maps.yandex.ru/2.1/?apikey=3996abd7-6a45-41b0-992c-254727446191&lang=ru_RU" type="text/javascript"></script>
+    <noscript><div><img src="https://mc.yandex.ru/watch/49875445" style="position:absolute; left:-9999px;" alt="" /></div></noscript>
+    <!-- /Yandex.Metrika counter -->
+    <link href="/Content/Redesign/css/animate.css" rel="stylesheet" />
+    <link href="/Content/Redesign/css/bootstrap.min.css" rel="stylesheet" />
+    <link href="/Content/Redesign/css/jquery.fullpage.css" rel="stylesheet" />
+    <link href="/Content/Redesign/css/jquery.mCustomScrollbar.css" rel="stylesheet" />
+    <link href="/Content/Redesign/css/jquery.fancybox.min.css" rel="stylesheet" />
+    <link href="/Content/Redesign/css/slick-theme.css" rel="stylesheet" />
+    <link href="/Content/Redesign/css/slick.css" rel="stylesheet" />
+    <link href="/Content/Redesign/precss/style.min.css?v=2.6" rel="stylesheet" />
+    <link href="/Content/Redesign/css/select2.css" rel="stylesheet" />
+    <link href="/Content/Redesign/css/datepicker.css" rel="stylesheet" />
+    <link href="/Content/custom.css" rel="stylesheet" />
+    <link href="/Content/Redesign/css/bootstrap-multiselect.css" rel="stylesheet" />
+    
+    <script type="text/template" id="wgtMessageBox">
+    <div class="wgtMessageBox__wrapper">
+        <div class="wgtMessageBox__title"><span></span></div>
+        <div class="wgtMessageBox__content">
+            <ul></ul>
+        </div>
+        <div class="wgtMessageBox__close" data-action="hideMessage">
+            <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" id="Capa_1" x="0px" y="0px" width="14px" height="14px" viewBox="0 0 357 357" style="enable-background:new 0 0 357 357;" xml:space="preserve">
+            <g>
+            <g>
+            <g id="close">
+            <polygon points="357,35.7 321.3,0 178.5,142.8 35.7,0 0,35.7 142.8,178.5 0,321.3 35.7,357 178.5,214.2 321.3,357 357,321.3     214.2,178.5   " data-original="#000000" class="active-path" data-old_color="#ffffff" fill="#ffffff"></polygon>
+              </g>
+            </g>
+          </g>
+        </svg>
+        </div>
+    </div>
+</script>
+<script type="text/template" id="loadingPanel">
+    <div class="widgetLoadingPanel">
+        <div class="widgetLoadingPanel__overlay"></div>
+        <div class="widgetLoadingPanel__spinner"></div>
+    </div>
+</script>
+
+<script type="text/template" id="wgtMessageBoxChoice">
+    <div class="wgtMessageBoxChoice__wrapper">
+        <div class="wgtMessageBoxChoice__content"></div>
+        <span class="btn-ok">Ок</span><span class="" data-action="hideMessageChoice">Отмена</span>
+    </div>
+</script>
+
+<script type="text/template" id="confirmModal">
+    <div class="modal fade simple-modal" id="confirmModalDiv" tabindex="-1" role="dialog" aria-labelledby="exampleModalCenterTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="exampleModalLongTitle">Подтвердите свой выбор</h5>
+                    <span class="closeButton" data-dismiss="modal">
+                        <svg height="22px" width="22px" version="1.1" id="Capa_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px"
+                             y="0px" viewBox="0 0 174.239 174.239" style="enable-background:new 0 0 174.239 174.239;" xml:space="preserve">
+                        <g>
+                        <path fill="#fff" d="M87.12,0C39.082,0,0,39.082,0,87.12s39.082,87.12,87.12,87.12s87.12-39.082,87.12-87.12S135.157,0,87.12,0z M87.12,159.305c-39.802,0-72.185-32.383-72.185-72.185S47.318,14.935,87.12,14.935s72.185,32.383,72.185,72.185S126.921,159.305,87.12,159.305z" />
+
+
+
+                        <path fill="#fff" d="M120.83,53.414c-2.917-2.917-7.647-2.917-10.559,0L87.12,76.568L63.969,53.414c-2.917-2.917-7.642-2.917-10.559,0s-2.917,7.642,0,10.559l23.151,23.153L53.409,110.28c-2.917,2.917-2.917,7.642,0,10.559c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.824-0.729,5.28-2.188L87.12,97.686l23.151,23.153c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.821-0.729,5.28-2.188c2.917-2.917,2.917-7.642,0-10.559L97.679,87.127l23.151-23.153C123.747,61.057,123.747,56.331,120.83,53.414z" />
+
+                </g>          
+              </svg>
+                    </span>
+                </div>
+                <div class="modal-body">
+                    <p><%= title %></p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn agree approve">Да</button>
+                    <button type="button" class="btn btn-secondary disagree decline" data-dismiss="modal">Нет</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</script>
+
+<script type="text/template" id="confirmModalWithComment">
+    <div class="box-modal text-center" id="confirmModal">
+        <div class="box-modal_close arcticmodal-close"><span class="icon-cancel"></span></div>
+        <div class="titleConfirm"><%= title %></div>
+        <div class="auxTitleConfirm"><%= auxtitle %></div>
+        <div class="btn-group">
+            <a href="" class="approve btn btn-grey inline">Да</a><div class="arcticmodal-close btn btn-grey inline">Нет</div>
+        </div>
+    </div>
+</script>
+
+
+<script type="text/template" id="confirmWithReasonModal">
+    <div class="modal fade simple-modal" id="confirmWithReasonModalDiv" tabindex="-1" role="dialog" aria-labelledby="exampleModalCenterTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="exampleModalLongTitle">Внесите данные</h5>
+                    <span class="closeButton" data-dismiss="modal">
+                        <svg height="22px" width="22px" version="1.1" id="Capa_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px"
+                             y="0px" viewBox="0 0 174.239 174.239" style="enable-background:new 0 0 174.239 174.239;" xml:space="preserve">
+                        <g>
+                        <path fill="#fff" d="M87.12,0C39.082,0,0,39.082,0,87.12s39.082,87.12,87.12,87.12s87.12-39.082,87.12-87.12S135.157,0,87.12,0z M87.12,159.305c-39.802,0-72.185-32.383-72.185-72.185S47.318,14.935,87.12,14.935s72.185,32.383,72.185,72.185S126.921,159.305,87.12,159.305z" />
+
+                        <path fill="#fff" d="M120.83,53.414c-2.917-2.917-7.647-2.917-10.559,0L87.12,76.568L63.969,53.414c-2.917-2.917-7.642-2.917-10.559,0s-2.917,7.642,0,10.559l23.151,23.153L53.409,110.28c-2.917,2.917-2.917,7.642,0,10.559c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.824-0.729,5.28-2.188L87.12,97.686l23.151,23.153c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.821-0.729,5.28-2.188c2.917-2.917,2.917-7.642,0-10.559L97.679,87.127l23.151-23.153C123.747,61.057,123.747,56.331,120.83,53.414z" />
+
+                </g>          
+              </svg>
+                    </span>
+                </div>
+                <div class="modal-body">
+                    <p><%= title %></p>
+                    <form>
+                        <div class="modalBodyInput">
+                            <span class="modalBodyInput__placeholder placeholder"><%= auxiliaryTitle %></span>
+                            <input class="modalBodyInput__input confirmationReason" type="text">
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn agree savebtn">Подтвердить</button>
+                    <button type="button" class="btn btn-secondary disagree" data-dismiss="modal">Отменить</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</script>
+
+<script type="text/template" id="confirmWithReasonForCustomerModal">
+    <div class="modal fade simple-modal" id="confirmWithReasonForCustomerModalDiv" tabindex="-1" role="dialog" aria-labelledby="exampleModalCenterTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="exampleModalLongTitle">Внесите данные</h5>
+                    <span class="closeButton" data-dismiss="modal">
+                        <svg height="22px" width="22px" version="1.1" id="Capa_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px"
+                             y="0px" viewBox="0 0 174.239 174.239" style="enable-background:new 0 0 174.239 174.239;" xml:space="preserve">
+                        <g>
+                        <path fill="#fff" d="M87.12,0C39.082,0,0,39.082,0,87.12s39.082,87.12,87.12,87.12s87.12-39.082,87.12-87.12S135.157,0,87.12,0z M87.12,159.305c-39.802,0-72.185-32.383-72.185-72.185S47.318,14.935,87.12,14.935s72.185,32.383,72.185,72.185S126.921,159.305,87.12,159.305z" />
+
+
+
+                        <path fill="#fff" d="M120.83,53.414c-2.917-2.917-7.647-2.917-10.559,0L87.12,76.568L63.969,53.414c-2.917-2.917-7.642-2.917-10.559,0s-2.917,7.642,0,10.559l23.151,23.153L53.409,110.28c-2.917,2.917-2.917,7.642,0,10.559c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.824-0.729,5.28-2.188L87.12,97.686l23.151,23.153c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.821-0.729,5.28-2.188c2.917-2.917,2.917-7.642,0-10.559L97.679,87.127l23.151-23.153C123.747,61.057,123.747,56.331,120.83,53.414z" />
+
+
+
+                </g>          
+              </svg>
+                    </span>
+                </div>
+                <div class="modal-body">
+                    <p><%= title %></p>
+                    <select data-nameplaceholder="Тип справочника" class="ReasonForCustomerSelect">
+                        <option value="5">Отсутствие потребности в закупке</option>
+                        <option value="10">Несоответствие поставщика ТЗ</option>
+                        <option value="0">Иное</option>
+                    </select>
+                    <form>
+                        <div class="modalBodyInput">
+                            <span class="modalBodyInput__placeholder placeholder"><%= auxiliaryTitle %></span>
+                            <input class="modalBodyInput__input confirmationReason" type="text">
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn agree savebtn">Подтвердить</button>
+                    <button type="button" class="btn btn-secondary disagree" data-dismiss="modal">Отменить</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</script>
+
+<script type="text/template" id="confirmWithReasonSelectModal">
+    <div class="modal fade simple-modal" id="confirmWithReasonSelectModalDiv" tabindex="-1" role="dialog" aria-labelledby="exampleModalCenterTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="exampleModalLongTitle">Внесите данные</h5>
+                    <span class="closeButton" data-dismiss="modal">
+                        <svg height="22px" width="22px" version="1.1" id="Capa_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px"
+                             y="0px" viewBox="0 0 174.239 174.239" style="enable-background:new 0 0 174.239 174.239;" xml:space="preserve">
+                        <g>
+                        <path fill="#fff" d="M87.12,0C39.082,0,0,39.082,0,87.12s39.082,87.12,87.12,87.12s87.12-39.082,87.12-87.12S135.157,0,87.12,0z M87.12,159.305c-39.802,0-72.185-32.383-72.185-72.185S47.318,14.935,87.12,14.935s72.185,32.383,72.185,72.185S126.921,159.305,87.12,159.305z" />
+                        <path fill="#fff" d="M120.83,53.414c-2.917-2.917-7.647-2.917-10.559,0L87.12,76.568L63.969,53.414c-2.917-2.917-7.642-2.917-10.559,0s-2.917,7.642,0,10.559l23.151,23.153L53.409,110.28c-2.917,2.917-2.917,7.642,0,10.559c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.824-0.729,5.28-2.188L87.12,97.686l23.151,23.153c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.821-0.729,5.28-2.188c2.917-2.917,2.917-7.642,0-10.559L97.679,87.127l23.151-23.153C123.747,61.057,123.747,56.331,120.83,53.414z" />
+                </g>          
+              </svg>
+                    </span>
+                </div>
+                <div class="modal-body">
+                    <p class="modalBodyText">Вы действительно хотите «Отменить закупку»?</p>
+                    <div class="textareaStyle">
+                        <span class="placeholderTextarea">Описание:</span>
+                        <textarea required id="cancellationReasonDesc"></textarea>
+                    </div>
+
+                    <div class="selectContainer clearArrow" style="margin-top:15px;">
+                        <span class="selectContainer__placeholder placeholder topPlaceholder">Причина отмены:</span>
+                        <select data-nameplaceholder="Причина отмены:" id="cancellationReasonSelect"></select>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn agree savebtn">Подтвердить</button>
+                    <button type="button" class="btn btn-secondary disagree" data-dismiss="modal">Отменить</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</script>
+
+<script type="text/template" id="confirmWithReasonAreaModal">
+    <div class="modal fade simple-modal" id="confirmWithReasonAreaModalDiv" tabindex="-1" role="dialog" aria-labelledby="exampleModalCenterTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="exampleModalLongTitle">Внесите данные</h5>
+                    <span class="closeButton" data-dismiss="modal">
+                        <svg height="22px" width="22px" version="1.1" id="Capa_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px"
+                             y="0px" viewBox="0 0 174.239 174.239" style="enable-background:new 0 0 174.239 174.239;" xml:space="preserve">
+                        <g>
+                        <path fill="#fff" d="M87.12,0C39.082,0,0,39.082,0,87.12s39.082,87.12,87.12,87.12s87.12-39.082,87.12-87.12S135.157,0,87.12,0z M87.12,159.305c-39.802,0-72.185-32.383-72.185-72.185S47.318,14.935,87.12,14.935s72.185,32.383,72.185,72.185S126.921,159.305,87.12,159.305z" />
+
+                        <path fill="#fff" d="M120.83,53.414c-2.917-2.917-7.647-2.917-10.559,0L87.12,76.568L63.969,53.414c-2.917-2.917-7.642-2.917-10.559,0s-2.917,7.642,0,10.559l23.151,23.153L53.409,110.28c-2.917,2.917-2.917,7.642,0,10.559c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.824-0.729,5.28-2.188L87.12,97.686l23.151,23.153c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.821-0.729,5.28-2.188c2.917-2.917,2.917-7.642,0-10.559L97.679,87.127l23.151-23.153C123.747,61.057,123.747,56.331,120.83,53.414z" />
+
+                </g>          
+              </svg>
+                    </span>
+                </div>
+                <div class="modal-body">
+                    <p class="modalBodyText"><%= title %></p>
+                    <div class="textareaStyle">
+                        <span class="placeholderTextarea"><%= auxiliaryTitle %></span>
+                        <textarea required id="cancellationReasonDesc"></textarea>
+                        
+                    </div>                    
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn agree savebtn">Подтвердить</button>
+                    <button type="button" class="btn btn-secondary disagree" data-dismiss="modal">Отменить</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</script>
+
+
+<script type="text/template" id="confirmWithReasonModalWithHeadLine">
+    <div class="modal fade simple-modal" id="confirmWithReasonModalDiv" tabindex="-1" role="dialog" aria-labelledby="exampleModalCenterTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="exampleModalLongTitle"><%= headline %></h5>
+                    <span class="closeButton" data-dismiss="modal">
+                        <svg height="22px" width="22px" version="1.1" id="Capa_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px"
+                             y="0px" viewBox="0 0 174.239 174.239" style="enable-background:new 0 0 174.239 174.239;" xml:space="preserve">
+                        <g>
+                        <path fill="#fff" d="M87.12,0C39.082,0,0,39.082,0,87.12s39.082,87.12,87.12,87.12s87.12-39.082,87.12-87.12S135.157,0,87.12,0z M87.12,159.305c-39.802,0-72.185-32.383-72.185-72.185S47.318,14.935,87.12,14.935s72.185,32.383,72.185,72.185S126.921,159.305,87.12,159.305z" />
+
+
+
+                        <path fill="#fff" d="M120.83,53.414c-2.917-2.917-7.647-2.917-10.559,0L87.12,76.568L63.969,53.414c-2.917-2.917-7.642-2.917-10.559,0s-2.917,7.642,0,10.559l23.151,23.153L53.409,110.28c-2.917,2.917-2.917,7.642,0,10.559c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.824-0.729,5.28-2.188L87.12,97.686l23.151,23.153c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.821-0.729,5.28-2.188c2.917-2.917,2.917-7.642,0-10.559L97.679,87.127l23.151-23.153C123.747,61.057,123.747,56.331,120.83,53.414z" />
+
+
+
+                </g>          
+              </svg>
+                    </span>
+                </div>
+                <div class="modal-body">
+                    <p><%= title %></p>
+                    <form>
+                        <div class="modalBodyInput">
+                            <span class="modalBodyInput__placeholder placeholder"><%= auxiliaryTitle %></span>
+                            <input class="modalBodyInput__input confirmationReason" type="text">
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn agree savebtn">Подтвердить</button>
+                    <button type="button" class="btn btn-secondary disagree" data-dismiss="modal">Отменить</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</script>
+
+<script type="text/template" id="refusalDueToRNPModal">
+    <div class="modal fade simple-modal" id="refusalDueToRNPModalDiv" tabindex="-1" role="dialog" aria-labelledby="exampleModalCenterTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="exampleModalLongTitle">Внесите данные по поставщику</h5>
+                    <span class="closeButton" data-dismiss="modal">
+                        <svg height="22px" width="22px" version="1.1" id="Capa_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px" viewBox="0 0 174.239 174.239" style="enable-background:new 0 0 174.239 174.239;" xml:space="preserve">
+                        <g>
+                        <path fill="#fff" d="M87.12,0C39.082,0,0,39.082,0,87.12s39.082,87.12,87.12,87.12s87.12-39.082,87.12-87.12S135.157,0,87.12,0z M87.12,159.305c-39.802,0-72.185-32.383-72.185-72.185S47.318,14.935,87.12,14.935s72.185,32.383,72.185,72.185S126.921,159.305,87.12,159.305z" />
+
+
+
+                        <path fill="#fff" d="M120.83,53.414c-2.917-2.917-7.647-2.917-10.559,0L87.12,76.568L63.969,53.414c-2.917-2.917-7.642-2.917-10.559,0s-2.917,7.642,0,10.559l23.151,23.153L53.409,110.28c-2.917,2.917-2.917,7.642,0,10.559c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.824-0.729,5.28-2.188L87.12,97.686l23.151,23.153c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.821-0.729,5.28-2.188c2.917-2.917,2.917-7.642,0-10.559L97.679,87.127l23.151-23.153C123.747,61.057,123.747,56.331,120.83,53.414z" />
+
+
+
+                </g>          
+              </svg>
+                    </span>
+                </div>
+                <div class="modal-body">
+                    <p>Заказчик может отказаться от заключения контракта если поставщик находится в реестре РНП. Нажимая кнопку "Подтвердить" заказчик подтверждает то, что проверил поставщика в РНП.</p>
+                    <form>
+                        <div class="modalBodyInput">
+                            <span class="modalBodyInput__placeholder placeholder">Ссылка РНП</span>
+                            <input class="modalBodyInput__input linkFromRNP" type="text">
+                        </div>
+                        <div class="modalBodyInput">
+                            <span class="modalBodyInput__placeholder placeholder">Реестровый номер РНП</span>
+                            <input class="modalBodyInput__input registryNumberInRNP" type="text">
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn agree savebtn">Подтвердить</button>
+                    <button type="button" class="btn btn-secondary disagree" data-dismiss="modal">Отменить</button>
+                    <p class="warning">*В случае выбора "Подтвердить" будет произведен отказ от заключения контракта с данным поставщиком</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</script>
+
+<script type="text/template" id="agreeWithCustomerConditionsQuestionModal">
+    <!-- Modal1 -->
+    <div class="modal fade simple-modal" id="agreeWithCustomerConditionsQuestionModalDiv" tabindex="-1" role="dialog" aria-labelledby="exampleModalCenterTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="exampleModalLongTitle">Согласие с условиями заявки заказчика</h5>
+                    <span class="closeButton" data-dismiss="modal">
+                        <svg height="22px" width="22px" version="1.1" id="Capa_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px"
+                             y="0px" viewBox="0 0 174.239 174.239" style="enable-background:new 0 0 174.239 174.239;" xml:space="preserve">
+                        <g>
+                        <path fill="#fff" d="M87.12,0C39.082,0,0,39.082,0,87.12s39.082,87.12,87.12,87.12s87.12-39.082,87.12-87.12S135.157,0,87.12,0z M87.12,159.305c-39.802,0-72.185-32.383-72.185-72.185S47.318,14.935,87.12,14.935s72.185,32.383,72.185,72.185S126.921,159.305,87.12,159.305z" />
+
+
+
+                        <path fill="#fff" d="M120.83,53.414c-2.917-2.917-7.647-2.917-10.559,0L87.12,76.568L63.969,53.414c-2.917-2.917-7.642-2.917-10.559,0s-2.917,7.642,0,10.559l23.151,23.153L53.409,110.28c-2.917,2.917-2.917,7.642,0,10.559c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.824-0.729,5.28-2.188L87.12,97.686l23.151,23.153c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.821-0.729,5.28-2.188c2.917-2.917,2.917-7.642,0-10.559L97.679,87.127l23.151-23.153C123.747,61.057,123.747,56.331,120.83,53.414z" />
+
+
+
+                </g>          
+              </svg>
+                    </span>
+                </div>
+                <div class="modal-body">
+                    <p>Направляя данное предложение Вы подтверждаете свое согласие на выполнение условий, указанных в данной Заявке Заказчика, в том числе и в Техническом задании.</p>
+                    <p>В случае не выполнения указанных в Заявке Заказчика условий и расторжении договора, соответствующие сведения будут отображены для Вашей организации в Рейтинге Поставщиков и в дальнейшем могут отразиться на работе Вашей организации в Электронном магазине.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="approvebtn btn agree">Согласен</button>
+                    <button type="button" class="btn btn-secondary disagree" data-dismiss="modal">Не согласен</button>
+                    <p class="warning">*В случае выбора "Не согласен" возможности подать предложение на заявку заказчика не будет</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</script>
+
+<script type="text/template" id="agreeWithCustomerConditionsLawQuestionModal">
+    <div class="modal fade simple-modal" id="agreeWithCustomerConditionsLawQuestionModalDiv" tabindex="-1" role="dialog" aria-labelledby="exampleModalCenterTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="exampleModalLongTitle">Соответствие единым требованиям к участникам закупки</h5>
+                    <span class="closeButton" data-dismiss="modal">
+                        <svg height="22px" width="22px" version="1.1" id="Capa_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px"
+                             y="0px" viewBox="0 0 174.239 174.239" style="enable-background:new 0 0 174.239 174.239;" xml:space="preserve">
+                        <g>
+                        <path fill="#fff" d="M87.12,0C39.082,0,0,39.082,0,87.12s39.082,87.12,87.12,87.12s87.12-39.082,87.12-87.12S135.157,0,87.12,0z M87.12,159.305c-39.802,0-72.185-32.383-72.185-72.185S47.318,14.935,87.12,14.935s72.185,32.383,72.185,72.185S126.921,159.305,87.12,159.305z" />
+
+
+
+                        <path fill="#fff" d="M120.83,53.414c-2.917-2.917-7.647-2.917-10.559,0L87.12,76.568L63.969,53.414c-2.917-2.917-7.642-2.917-10.559,0s-2.917,7.642,0,10.559l23.151,23.153L53.409,110.28c-2.917,2.917-2.917,7.642,0,10.559c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.824-0.729,5.28-2.188L87.12,97.686l23.151,23.153c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.821-0.729,5.28-2.188c2.917-2.917,2.917-7.642,0-10.559L97.679,87.127l23.151-23.153C123.747,61.057,123.747,56.331,120.83,53.414z" />
+
+
+
+                </g>          
+              </svg>
+                    </span>
+                </div>
+                <div class="modal-body">
+                    <p>Нажимая кнопку “Подтвердить” Вы подтверждаете свое соответствие единым требованиям к участникам закупки  установленным заказчиком в соответствии с ч.1 ст. 31 Закона № 44-ФЗ.</p>
+        
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="approvebtn btn agree">Подтверждаю</button>
+                    <button type="button" class="btn btn-secondary disagree" data-dismiss="modal">Не подтверждаю</button>
+                    <p class="warning">*В случае выбора "Не согласен" возможности подать предложение на заявку заказчика не будет</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</script>
+
+<script type="text/template" id="showBoxForMessageModal">
+    <div class="box-modal text-center" id="confirmWithReasonModal">
+        <div class="box-modal_close arcticmodal-close"><span class="icon-cancel"></span></div>
+        <div class="modalWithReasonTitle mainTitleConfirm"><%= title %></div>
+        <textarea class="confirmationReason" id="boxMessage"></textarea>
+        <div class="btn-group">
+            <button class="savebtn btn btn-block">Отправить</button>
+            <div class="arcticmodal-close btn btn-grey inline">Отменить</div>
+        </div>
+    </div>
+</script>
+
+<script type="text/template" id="confirmDealCancelModal">
+    <div class="box-modal text-center" id="confirmCancelModal">
+        <div class="box-modal_close arcticmodal-close"><span class="icon-cancel"></span></div>
+        <h1 class="titleConfirm">Вы действительно хотите «Отказаться от заключения договора»?</h1>
+        <div class="text-left">
+            <h2>При отказе от заключения договора:</h2>
+            <ul>
+                <li>1) закупка перейдёт в состояние "Согласование" </li>
+                <li>2) текущий договор перейдёт в состояние "Заказчик отказался от подписания"</li>
+                <li>3) предложение перейдёт в статус "Предложение отклонено заказчиком во время заключения договора"</li>
+            </ul>
+        </div>
+        <div class="btn-group">
+            <button class="btn btn-grey yesBtn">Да</button>
+            <div class="arcticmodal-close btn btn-grey">Нет</div>
+        </div>
+    </div>
+</script>
+
+<script type="text/template" id="certificateWindowModal">
+    <div class="box-modal text-center">
+        <div class="modalwindow">
+            <div class="box-modal_close arcticmodal-close"><span class="icon-cancel"></span></div>
+            <h1 class="titleConfirm">Информация о сертификате</h1>
+            <div class="text-left">
+                <h2>Сертификат</h2>
+                <table class="info-table-modal">
+                    <tr class="odd-row">
+                        <td>Дата выдачи сертификата</td>
+                        <td class="localize_datetime"><%= NotBefore %></td>
+                    <tr>
+                    <tr class="even-row">
+                        <td>Срок действия сертификата</td>
+                        <td class="localize_datetime"><%= NotAfter %></td>
+                    <tr>
+                    <tr class="odd-row">
+                        <td>Номер сертификата</td>
+                        <td><a class="link-red" href="<%= DownloadCertUrl %>"><%= CertNumber %></a></td>
+                    <tr>
+                </table>
+                <h2>Подписавший</h2>
+                <table class="info-table-modal">
+                    <tr class="odd-row">
+                        <td>Имя</td>
+                        <td><%= Name %></td>
+                    <tr>
+                    <tr class="even-row">
+                        <td>Фамилия</td>
+                        <td><%= Surname %></td>
+                    <tr>
+                    <tr class="odd-row">
+                        <td>Организация</td>
+                        <td><%= Organization %></td>
+                    <tr>
+                    <tr class="even-row">
+                        <td>Роль</td>
+                        <td><%= Role %></td>
+                    <tr>
+                    <tr class="odd-row">
+                        <td>Email</td>
+                        <td><%= Email %></td>
+                    <tr>
+                    <tr class="even-row">
+                        <td>Департамент</td>
+                        <td><%= Departament %></td>
+                    <tr>
+                    <tr class="odd-row">
+                        <td>Местоположение</td>
+                        <td><%= Location %></td>
+                    <tr>
+                    <tr class="even-row">
+                        <td>ИНН</td>
+                        <td><%= Inn %></td>
+                    <tr>
+                    <tr class="odd-row">
+                        <td>КПП</td>
+                        <td><%= Kpp %></td>
+                    <tr>
+                    <tr class="even-row">
+                        <td>ОГРН</td>
+                        <td><%= Ogrn %></td>
+                    <tr>
+                </table>
+            </div>
+        </div>
+        <div class="btn-group">
+            <button class="btn btn-grey arcticmodal-close">Закрыть</button>
+        </div>
+    </div>
+</script>
+
+<script type="text/template" id="signingSheetWindowModal">
+    <div class="box-modal text-center first-signing-sheet-window-modal-box">
+        <div class="modalwindow">
+            <div class="box-modal_close arcticmodal-close"><span class="icon-cancel"></span></div>
+            <h1 class="titleConfirm">Лист подписания документов</h1>
+            <div class="text-left">
+                <h2>Сведения о документе</h2>
+                <table class="info-table-modal">
+                    <tr class="odd-row">
+                        <td>Наименование документа</td>
+                        <td>Контракт</td>
+                    <tr>
+                    <tr class="even-row">
+                        <td>Номер документа</td>
+                        <td><%= DealNumber %></td>
+                    <tr>
+                    <tr class="odd-row">
+                        <td>ID договора в ЭМ</td>
+                        <td><%= DealId %></td>
+                    <tr>
+                    <tr class="even-row">
+                        <td>Предмет контракта</td>
+                        <td><%= SubjectOfContract %></td>
+                    <tr>
+                    <tr class="odd-row">
+                        <td>Заказчик</td>
+                        <td><%= Customer %></td>
+                    <tr>
+                    <tr class="even-row">
+                        <td>Исполнитель</td>
+                        <td><%= Participant %></td>
+                    <tr>
+                    <tr class="odd-row">
+                        <td>Дата заключения</td>
+                        <td class="localize_datetime"><%= ConclusionDate %></td>
+                    <tr>
+                </table>
+                <h2>Сведения о сертификатах, которыми был подписан документ</h2>
+                <div class="box-cert">
+                    <div class="left-block">
+                        <table class="info-table-modal">
+                            <tr class="even-row">
+                                <td>Роль</td>
+                                <td>Исполнитель</td>
+                            <tr>
+                            <tr class="odd-row">
+                                <td>Владелец</td>
+                                <td><%= ParticipantCert.OwnerCustomer %></td>
+                            <tr>
+                            <tr class="even-row">
+                                <td>ФИО</td>
+                                <td><%= ParticipantCert.FullName %></td>
+                            <tr>
+                            <tr class="odd-row">
+                                <td>Номер сертификата</td>
+                                <td><%= ParticipantCert.CertificateSerialNumber %></td>
+                            <tr>
+                            <tr class="even-row">
+                                <td>Срок действия сертификата</td>
+                                <td><span class="localize_datetime"><%= ParticipantCert.NotBefore %></span> по <span class="localize_datetime"><%= ParticipantCert.NotAfter %></span></td>
+                            <tr>
+                            <tr class="odd-row">
+                                <td>Издатель</td>
+                                <td><%= ParticipantCert.NameIssuer %></td>
+                            <tr>                          
+                        </table>
+                    </div>
+                    <div class="rigth-block">
+                        <table class="info-table-modal">
+                            <tr class="odd-row">
+                                <td>Роль</td>
+                                <td>Заказчик</td>
+                            <tr>
+                            <tr class="even-row">
+                                <td>Владелец</td>
+                                <td><%= CustomerCert.OwnerCustomer %></td>
+                            <tr>
+                            <tr class="odd-row">
+                                <td>ФИО</td>
+                                <td><%= CustomerCert.FullName %></td>
+                            <tr>
+                            <tr class="even-row">
+                                <td>Номер сертификата</td>
+                                <td><%= CustomerCert.CertificateSerialNumber %></td>
+                            <tr>
+                            <tr class="odd-row">
+                                <td>Срок действия сертификата</td>
+                                <td><span class="localize_datetime"><%= CustomerCert.NotBefore %></span> по <span class="localize_datetime"><%= CustomerCert.NotAfter %></span></td>
+                            <tr>
+                            <tr class="even-row">
+                                <td>Издатель</td>
+                                <td><%= CustomerCert.NameIssuer %></td>
+                            <tr>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="btn-group">
+            <button class="btn btn-grey arcticmodal-close">Закрыть</button>
+        </div>
+    </div>
+</script>
+
+<script type="text/template" id="confirmLegalPersonPrefillingInfo">
+    <div class="box-modal text-center">
+        <div class="modalwindow">
+            <div class="box-modal_close arcticmodal-close"><span class="icon-cancel"></span></div>
+            <h1 class="titleConfirm">Вы хотите предзаполнить информацию об организации?</h1>
+            <table class="info-table-modal" style="text-align: left;">
+                <tr class="odd-row">
+                    <td>Полное наименование</td>
+                    <td><%= FullName %></td>
+                <tr>
+                <tr class="even-row">
+                    <td>Краткое наименование</td>
+                    <td><%= ShortName %></td>
+                <tr>
+                <tr class="odd-row">
+                    <td>ИНН</td>
+                    <td><%= Inn %></td>
+                <tr>
+                <tr class="even-row">
+                    <td>КПП</td>
+                    <td><%= Kpp %></td>
+                <tr>
+                <tr class="odd-row">
+                    <td>ОГРН</td>
+                    <td><%= Ogrn %></td>
+                <tr>
+                <tr class="even-row">
+                    <td>Адрес места нахождения</td>
+                    <td><%= Address %></td>
+                <tr>
+            </table>
+        </div>
+        <div class="btn-group">
+            <div class="approve btn btn-grey inline">Да</div>
+            <div class="arcticmodal-close btn btn-grey inline">Нет</div>
+        </div>
+    </div>
+</script>
+
+<script type="text/template" id="individualEntrepreneurPrefillingInfo">
+    <div class="box-modal text-center">
+        <div class="modalwindow">
+            <div class="box-modal_close arcticmodal-close"><span class="icon-cancel"></span></div>
+            <h1 class="titleConfirm">Вы хотите предзаполнить информацию об организации?</h1>
+            <table class="info-table-modal" style="text-align: left;">
+                <tr class="odd-row">
+                    <td>ИНН</td>
+                    <td><%= Inn %></td>
+                <tr>
+                <tr class="even-row">
+                    <td>ОГРНИП</td>
+                    <td><%= Ogrn %></td>
+                <tr>
+                <tr class="odd-row">
+                    <td>Адрес места нахождения</td>
+                    <td><%= Address %></td>
+                <tr>
+            </table>
+        </div>
+        <div class="btn-group">
+            <div class="approve btn btn-grey inline">Да</div>
+            <div class="arcticmodal-close btn btn-grey inline">Нет</div>
+        </div>
+    </div>
+</script>
+
+
+<script type="text/template" id="userAddToOrgMessageBox">
+    <div class="modal fade simple-modal" id="userAddToOrgMessageBoxDiv" tabindex="-1" role="dialog" aria-labelledby="exampleModalCenterTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="exampleModalLongTitle">Ошибка регистрации</h5>
+                    <span class="closeButton" data-dismiss="modal">
+                        <svg height="22px" width="22px" version="1.1" id="Capa_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px"
+                             y="0px" viewBox="0 0 174.239 174.239" style="enable-background:new 0 0 174.239 174.239;" xml:space="preserve">
+                        <g>
+                        <path fill="#fff" d="M87.12,0C39.082,0,0,39.082,0,87.12s39.082,87.12,87.12,87.12s87.12-39.082,87.12-87.12S135.157,0,87.12,0z M87.12,159.305c-39.802,0-72.185-32.383-72.185-72.185S47.318,14.935,87.12,14.935s72.185,32.383,72.185,72.185S126.921,159.305,87.12,159.305z" />
+
+
+
+                        <path fill="#fff" d="M120.83,53.414c-2.917-2.917-7.647-2.917-10.559,0L87.12,76.568L63.969,53.414c-2.917-2.917-7.642-2.917-10.559,0s-2.917,7.642,0,10.559l23.151,23.153L53.409,110.28c-2.917,2.917-2.917,7.642,0,10.559c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.824-0.729,5.28-2.188L87.12,97.686l23.151,23.153c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.821-0.729,5.28-2.188c2.917-2.917,2.917-7.642,0-10.559L97.679,87.127l23.151-23.153C123.747,61.057,123.747,56.331,120.83,53.414z" />
+
+                </g>          
+              </svg>
+                    </span>
+                </div>
+                <div class="modal-body">
+                    <p>
+                        Организация «<%= OrgName %>» ИНН <%= Inn %> КПП <%= Kpp %>, уже зарегестрирована в системе.
+                        Если вы впервые регистрируете организацию в системе, то просим вас обратится в службу технической поддержки для выяснения обстоятельств <%= techTupport %>.
+                    </p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary disagree decline" data-dismiss="modal">Закрыть</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</script>
+
+
+<script type="text/template" id="infoWindowTmplt">
+    <div class="modal fade simple-modal" id="infoWindowTmpltDiv" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="exampleModalLongTitle">Уведомление</h5>
+                    <span class="closeButton" data-dismiss="modal">
+                        <svg height="22px" width="22px" version="1.1" id="Capa_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px"
+                             y="0px" viewBox="0 0 174.239 174.239" style="enable-background:new 0 0 174.239 174.239;" xml:space="preserve">
+                        <g>
+                        <path fill="#fff" d="M87.12,0C39.082,0,0,39.082,0,87.12s39.082,87.12,87.12,87.12s87.12-39.082,87.12-87.12S135.157,0,87.12,0z M87.12,159.305c-39.802,0-72.185-32.383-72.185-72.185S47.318,14.935,87.12,14.935s72.185,32.383,72.185,72.185S126.921,159.305,87.12,159.305z" />
+
+                        <path fill="#fff" d="M120.83,53.414c-2.917-2.917-7.647-2.917-10.559,0L87.12,76.568L63.969,53.414c-2.917-2.917-7.642-2.917-10.559,0s-2.917,7.642,0,10.559l23.151,23.153L53.409,110.28c-2.917,2.917-2.917,7.642,0,10.559c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.824-0.729,5.28-2.188L87.12,97.686l23.151,23.153c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.821-0.729,5.28-2.188c2.917-2.917,2.917-7.642,0-10.559L97.679,87.127l23.151-23.153C123.747,61.057,123.747,56.331,120.83,53.414z" />
+
+                      </g>
+                    </svg>
+                    </span>
+                </div>
+                <div class="modal-body">
+                    <p><%= info %></p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="approve btn agree" data-dismiss="modal">Да</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</script>
+    <link rel="SHORTCUT ICON" href="/favicon.ico">
+
+    
+    
+</head>
+<body>
+    <header class="header">
+    <div class="overlay"></div>
+    <div class="header__leftMenu">
+    <p class="header__leftMenu-buttonClose">
+        <svg class="burgerСlose"
+             width="17"
+             height="17"
+             viewBox="0 0 17 17"
+             fill="none"
+             xmlns="http://www.w3.org/2000/svg">
+            <path fill-rule="evenodd"
+                  clip-rule="evenodd"
+                  d="M1.70711 0.292893C1.31658 -0.0976311 0.683417 -0.0976311 0.292893 0.292893C-0.097631 0.683417 -0.0976308 1.31658 0.292893 1.70711L6.65685 8.07107L0.292894 14.435C-0.0976306 14.8256 -0.0976308 15.4587 0.292893 15.8492C0.683418 16.2398 1.31658 16.2398 1.70711 15.8492L8.07107 9.48528L14.435 15.8492C14.8256 16.2398 15.4587 16.2398 15.8492 15.8492C16.2398 15.4587 16.2398 14.8256 15.8492 14.435L9.48528 8.07107L15.8492 1.70711C16.2398 1.31658 16.2398 0.683417 15.8492 0.292893C15.4587 -0.0976311 14.8256 -0.0976311 14.435 0.292893L8.07107 6.65685L1.70711 0.292893Z"
+                  fill="#2148B1" />
+        </svg>
+    </p>
+    <h4 class="header__leftMenu-h4">Электронный магазин</h4>
+    <ul class="header__leftMenu-linkBlock">
+                <li><a href="/Trade">Закупки</a></li>
+                <li><a href="/ParticipantOffer">Предложения о продаже</a></li>
+                <li><a href="/Participant">Реестр поставщиков</a></li>
+                <li><a href="/Customer">Реестр заказчиков</a></li>
+    </ul>
+
+    <h4 class="header__leftMenu-h4">О ресурсе</h4>
+    <ul class="header__leftMenu-linkBlock">
+        <li><a href="/Info">Информационные материалы</a></li>
+        <li><a href="http://easuz.mosreg.ru/" target="_blank">Портал ЕАСУЗ МО</a></li>
+    </ul>
+    <h4 class="header__leftMenu-h4">Помощь</h4>
+    <ul class="header__leftMenu-linkBlock">
+        <li><a id="openCreateClaimAll" href="#">Создать обращение в техническую поддержку</a></li>
+    </ul>
+    <h4 class="header__leftMenu-h4">Личный кабинет</h4>
+    <ul class="header__leftMenu-linkBlock">
+            <li><a href="/Account/RegisterParticipant">Регистрация</a></li>
+            <li><a id="loginLink" href="#">Войти</a></li>
+    </ul>
+    <p class="header__leftMenu-copyright"><a href="http://zakaz-mo.mosreg.ru/" target="_blank">©2026 Комитет по конкурентной политике Московской области</a></p>
+</div>
+
+    <div class="wrapper">
+        <nav class="header__nav">
+            <div class="header__nav-leftBlock leftBlock">
+                <p class="leftBlock__burger">
+                    <svg class="leftBlock__burger-line"
+                         width="22"
+                         height="16"
+                         viewBox="0 0 22 16"
+                         fill="none"
+                         xmlns="http://www.w3.org/2000/svg">
+                        <rect width="22" height="2" rx="1" fill="#2148B1" />
+                        <rect y="7" width="22" height="2" rx="1" fill="#2148B1" />
+                        <rect y="14" width="22" height="2" rx="1" fill="#2148B1" />
+                    </svg>
+                </p>
+                <div class="leftBlock__logo">
+                    <a href="/" class="leftBlock__logo-link">
+                        <img class="leftBlock__logo-img" src="/Content/Redesign/img/logo.svg" alt="" />
+                        <span>Электронный магазин <br> Московской области</span>
+                    </a>
+                </div>
+                <ul class="leftBlock__list">
+                <li class="leftBlock__list-li">
+
+                    <a href="/Trade">Закупки</a>
+                </li>
+                <li class="leftBlock__list-li">
+
+                    <a href="/ParticipantOffer">Предложения о продаже</a>
+                </li>
+                <li class="leftBlock__list-li">
+
+                    <a href="/Participant">Реестр поставщиков</a>
+                </li>
+                <li class="leftBlock__list-li">
+
+                    <a href="/Customer">Реестр заказчиков</a>
+                </li>
+</ul>
+            </div>
+            <div class="header__nav-rightBlock rightBlock">
+                <ul class="rightBlock__list">
+                    <li class="rightBlock__list-li">
+    <svg class="userSvg"
+         width="23"
+         height="23"
+         viewBox="0 0 23 23"
+         fill="none"
+         xmlns="http://www.w3.org/2000/svg">
+        <path fill-rule="evenodd"
+              clip-rule="evenodd"
+              d="M3.48935 20.3594H6.39354C6.8466 20.3594 7.21386 20.7266 7.21386 21.1797C7.21386 21.6327 6.8466 22 6.39354 22H3.48935C2.73758 22 2.03444 21.6656 1.5603 21.0825C1.08374 20.4966 0.898927 19.7355 1.05323 18.9945C1.54554 16.6297 2.84971 14.4776 4.72544 12.9347C5.74845 12.0933 6.9174 11.4555 8.16308 11.0455C6.80337 10.0272 5.92186 8.40369 5.92186 6.57812C5.92186 3.50236 8.42419 1 11.5 1C14.5758 1 17.0781 3.50236 17.0781 6.57812C17.0781 8.40205 16.1981 10.0243 14.8405 11.0427C14.9779 11.088 15.1146 11.1357 15.2504 11.1868C15.6746 11.346 15.8893 11.819 15.73 12.2431C15.5707 12.6672 15.0978 12.882 14.6737 12.7227C13.7259 12.3668 12.7303 12.1751 11.7109 12.1519C11.6408 12.1545 11.5706 12.1562 11.5 12.1562C11.43 12.1562 11.3604 12.1545 11.2909 12.1519C7.12227 12.2489 3.51125 15.2371 2.6594 19.3289C2.6062 19.5843 2.66957 19.8462 2.83314 20.0474C2.92789 20.1639 3.13916 20.3594 3.48935 20.3594ZM11.5 2.64062C9.32883 2.64062 7.56249 4.40696 7.56249 6.57812C7.56249 8.68477 9.22551 10.4102 11.3077 10.5109C11.3717 10.5097 11.4358 10.5088 11.5 10.5088C11.564 10.5088 11.6278 10.5098 11.6917 10.5109C13.7741 10.4105 15.4375 8.68497 15.4375 6.57812C15.4375 4.40696 13.6712 2.64062 11.5 2.64062Z"
+              fill="#2148B1" />
+        <path d="M1.5603 21.0825L1.5991 21.051L1.59909 21.051L1.5603 21.0825ZM1.05323 18.9945L1.10218 19.0047L1.10218 19.0047L1.05323 18.9945ZM4.72544 12.9347L4.69368 12.8961L4.72544 12.9347ZM8.16308 11.0455L8.17872 11.093L8.26985 11.063L8.19305 11.0054L8.16308 11.0455ZM14.8405 11.0427L14.8105 11.0027L14.7338 11.0602L14.8248 11.0902L14.8405 11.0427ZM15.2504 11.1868L15.2328 11.2336L15.2328 11.2336L15.2504 11.1868ZM15.73 12.2431L15.6832 12.2255L15.6832 12.2255L15.73 12.2431ZM14.6737 12.7227L14.6913 12.6759L14.6913 12.6759L14.6737 12.7227ZM11.7109 12.1519L11.712 12.1018L11.709 12.1019L11.7109 12.1519ZM11.2909 12.1519L11.2928 12.1019L11.2898 12.102L11.2909 12.1519ZM2.6594 19.3289L2.70835 19.3391L2.70835 19.339L2.6594 19.3289ZM2.83314 20.0474L2.79434 20.0789L2.79435 20.079L2.83314 20.0474ZM11.3077 10.5109L11.3052 10.5609L11.3086 10.5609L11.3077 10.5109ZM11.6917 10.5109L11.6908 10.561L11.6941 10.5609L11.6917 10.5109ZM6.39354 20.3094H3.48935V20.4094H6.39354V20.3094ZM7.26386 21.1797C7.26386 20.699 6.87422 20.3094 6.39354 20.3094V20.4094C6.81899 20.4094 7.16386 20.7542 7.16386 21.1797H7.26386ZM6.39354 22.05C6.87422 22.05 7.26386 21.6604 7.26386 21.1797H7.16386C7.16386 21.6051 6.81899 21.95 6.39354 21.95V22.05ZM3.48935 22.05H6.39354V21.95H3.48935V22.05ZM1.52151 21.1141C2.00515 21.7088 2.72253 22.05 3.48935 22.05V21.95C2.75262 21.95 2.06374 21.6224 1.5991 21.051L1.52151 21.1141ZM1.00428 18.9843C0.846916 19.74 1.03543 20.5164 1.52151 21.1141L1.59909 21.051C1.13205 20.4767 0.950937 19.731 1.10218 19.0047L1.00428 18.9843ZM4.69368 12.8961C2.8092 14.4462 1.49892 16.6082 1.00428 18.9843L1.10218 19.0047C1.59215 16.6511 2.89022 14.509 4.7572 12.9733L4.69368 12.8961ZM8.14745 10.998C6.89598 11.41 5.72154 12.0506 4.69368 12.8961L4.7572 12.9733C5.77536 12.1359 6.93882 11.5011 8.17872 11.093L8.14745 10.998ZM5.87186 6.57812C5.87186 8.42016 6.76138 10.0582 8.13311 11.0855L8.19305 11.0054C6.84536 9.99619 5.97186 8.38722 5.97186 6.57812H5.87186ZM11.5 0.95C8.39657 0.95 5.87186 3.47475 5.87186 6.57812H5.97186C5.97186 3.52998 8.4518 1.05 11.5 1.05V0.95ZM17.1281 6.57812C17.1281 3.47475 14.6034 0.95 11.5 0.95V1.05C14.5482 1.05 17.0281 3.52998 17.0281 6.57812H17.1281ZM14.8705 11.0827C16.2401 10.0553 17.1281 8.4185 17.1281 6.57812H17.0281C17.0281 8.38559 16.1561 9.9933 14.8105 11.0027L14.8705 11.0827ZM15.268 11.14C15.1315 11.0887 14.9941 11.0407 14.8561 10.9952L14.8248 11.0902C14.9617 11.1353 15.0978 11.1828 15.2328 11.2336L15.268 11.14ZM15.7768 12.2607C15.9458 11.8107 15.718 11.3089 15.268 11.14L15.2328 11.2336C15.6311 11.3831 15.8328 11.8273 15.6832 12.2255L15.7768 12.2607ZM14.6561 12.7695C15.1061 12.9385 15.6079 12.7106 15.7768 12.2607L15.6832 12.2255C15.5336 12.6238 15.0895 12.8255 14.6913 12.6759L14.6561 12.7695ZM11.7098 12.2018C12.7235 12.225 13.7137 12.4156 14.6561 12.7695L14.6913 12.6759C13.7382 12.318 12.737 12.1253 11.712 12.1019L11.7098 12.2018ZM11.5 12.2063C11.5714 12.2063 11.6423 12.2045 11.7128 12.2018L11.709 12.1019C11.6394 12.1045 11.5698 12.1062 11.5 12.1062V12.2063ZM11.2891 12.2019C11.3589 12.2045 11.4292 12.2063 11.5 12.2063V12.1062C11.4308 12.1062 11.3618 12.1045 11.2928 12.102L11.2891 12.2019ZM2.70835 19.339C3.55544 15.2702 7.14655 12.2984 11.2921 12.2019L11.2898 12.102C7.09798 12.1995 3.46707 15.204 2.61045 19.3187L2.70835 19.339ZM2.87194 20.0159C2.71792 19.8264 2.6582 19.5799 2.70835 19.3391L2.61045 19.3187C2.55421 19.5888 2.62122 19.866 2.79434 20.0789L2.87194 20.0159ZM3.48935 20.3094C3.15993 20.3094 2.96151 20.126 2.87194 20.0159L2.79435 20.079C2.89427 20.2018 3.11839 20.4094 3.48935 20.4094V20.3094ZM7.61249 6.57812C7.61249 4.43458 9.35644 2.69062 11.5 2.69062V2.59063C9.30121 2.59063 7.51249 4.37935 7.51249 6.57812H7.61249ZM11.3101 10.4609C9.25442 10.3616 7.61249 8.65795 7.61249 6.57812H7.51249C7.51249 8.71159 9.19659 10.4589 11.3053 10.5608L11.3101 10.4609ZM11.5 10.4588C11.4354 10.4588 11.3709 10.4597 11.3068 10.4609L11.3086 10.5609C11.3726 10.5597 11.4363 10.5588 11.5 10.5588V10.4588ZM11.6926 10.4609C11.6287 10.4598 11.5644 10.4588 11.5 10.4588V10.5588C11.5635 10.5588 11.627 10.5598 11.6908 10.5609L11.6926 10.4609ZM15.3875 6.57812C15.3875 8.65815 13.7452 10.3619 11.6893 10.461L11.6941 10.5609C13.8031 10.4592 15.4875 8.7118 15.4875 6.57812H15.3875ZM11.5 2.69062C13.6435 2.69062 15.3875 4.43458 15.3875 6.57812H15.4875C15.4875 4.37935 13.6988 2.59063 11.5 2.59063V2.69062Z"
+              fill="#2148B1" />
+        <path fill-rule="evenodd"
+              clip-rule="evenodd"
+              d="M21.372 15.1343C21.0209 14.3488 20.2299 13.8399 19.355 13.8379H16.7968C16.795 13.8379 16.7932 13.8379 16.7914 13.8379C15.8685 13.8379 15.0634 14.3818 14.7394 15.2245C14.6963 15.3366 14.6436 15.4779 14.5886 15.6426H9.21775C8.99597 15.6426 8.78368 15.7324 8.62917 15.8915L7.22004 17.3429C6.90967 17.6626 6.91123 18.1716 7.22353 18.4893L8.65907 19.95C8.81329 20.1069 9.02411 20.1953 9.24412 20.1953H11.9101C12.3632 20.1953 12.7304 19.828 12.7304 19.375C12.7304 18.9219 12.3632 18.5546 11.9101 18.5546H9.58808L8.95529 17.9108L9.56466 17.2832H15.2039C15.5819 17.2832 15.9108 17.025 16.0007 16.658C16.0671 16.387 16.1503 16.1264 16.2708 15.8132C16.3502 15.6066 16.5496 15.4785 16.7933 15.4785C16.7939 15.4785 16.7944 15.4785 16.7949 15.4785H19.3531C19.5851 15.479 19.7848 15.6037 19.8742 15.8039C20.0944 16.2965 20.3574 17.0593 20.3594 17.8951C20.3613 18.7371 20.0987 19.5173 19.8779 20.0235C19.7889 20.2277 19.5875 20.3594 19.3627 20.3594C19.3623 20.3594 19.3618 20.3594 19.3614 20.3594H16.7722C16.5453 20.3588 16.3327 20.2128 16.2433 19.9961C16.1474 19.7635 16.0642 19.4979 15.9891 19.1841C15.8837 18.7435 15.4409 18.4718 15.0005 18.5772C14.5598 18.6827 14.2881 19.1253 14.3936 19.5659C14.4888 19.9637 14.5978 20.309 14.7267 20.6216C15.0712 21.4568 15.8726 21.9979 16.7704 22H19.3595C19.3612 22 19.3629 22 19.3646 22C20.2404 21.9999 21.0318 21.4819 21.3818 20.6792C21.6653 20.0291 22.0026 19.0176 22 17.8912C21.9974 16.7678 21.657 15.7719 21.372 15.1343Z"
+              fill="#2148B1"
+              stroke="#2148B1"
+              stroke-width="0.1" />
+        <path fill-rule="evenodd"
+              clip-rule="evenodd"
+              d="M18.6777 18.7188C19.1308 18.7188 19.498 18.3515 19.498 17.8984C19.498 17.4454 19.1308 17.0781 18.6777 17.0781C18.2247 17.0781 17.8574 17.4454 17.8574 17.8984C17.8574 18.3515 18.2247 18.7188 18.6777 18.7188Z"
+              fill="#2148B1"
+              stroke="#2148B1"
+              stroke-width="0.1" />
+    </svg>
+        <a href="/Account/RegisterParticipant">Регистрация</a>
+    <svg id="systemNoteIcon" class="svgIconMessage" style="display: none;" width="25px" min-width="25px" height="25px" viewBox="0 0 25 25" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">                
+        <g id="МО" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
+            <g id="Новое-сообщение" transform="translate(-1210.000000, -26.000000)">
+                <g id="conver_2" transform="translate(1210.000000, 26.000000)">
+                    <circle id="Oval" fill="#FFA600" cx="12.5" cy="12.5" r="12.5"></circle>
+                    <g id="convert" transform="translate(6.250000, 8.750000)" fill="#FFFFFF" fill-rule="nonzero">
+                        <polygon id="Path" points="6.25 4.3254717 12.03125 0 0.46875 0"></polygon>
+                        <path d="M0,0.643867925 L0,8.15566038 C0,8.43632075 0.203125,8.6509434 0.46875,8.6509434 L12.03125,8.6509434 C12.296875,8.6509434 12.5,8.43632075 12.5,8.15566038 L12.5,0.643867925 L6.25,5.33254717 L0,0.643867925 Z" id="Path"></path>
+                    </g>
+                </g>
+            </g>
+        </g>
+    </svg>
+</li>
+                    <li class="rightBlock__list-li">
+    <svg class="enterSvg"
+         width="22"
+         height="20"
+         viewBox="0 0 22 20"
+         fill="none"
+         xmlns="http://www.w3.org/2000/svg">
+        <path fill-rule="evenodd"
+              clip-rule="evenodd"
+              d="M6 1.00842H18.5C19.8806 1.00842 21 2.15871 21 3.57745V16.4226C21 17.8413 19.8806 18.9916 18.5 18.9916H6C4.61938 18.9916 3.5 17.8413 3.5 16.4226V13.8536H4.75V16.4226C4.75 17.1323 5.30938 17.7071 6 17.7071H18.5C19.1906 17.7071 19.75 17.1317 19.75 16.4226V3.57745C19.75 2.8684 19.1906 2.29294 18.5 2.29294H6C5.30938 2.29294 4.75 2.8684 4.75 3.57745V6.14648H3.5V3.57745C3.5 2.15871 4.61938 1.00842 6 1.00842ZM11.8394 14.9172C11.595 14.6667 11.595 14.2602 11.8394 14.009L15.1162 10.6423H1.625C1.28 10.6423 1 10.3546 1 10C1 9.6455 1.28 9.35777 1.625 9.35774H15.1162L11.8394 5.99039C11.595 5.73994 11.595 5.33339 11.8394 5.08227C12.0831 4.83114 12.4794 4.83114 12.7231 5.08227L17.035 9.51319C17.165 9.64678 17.2207 9.82402 17.2119 9.99936C17.2207 10.1741 17.165 10.352 17.035 10.4856L12.7231 14.9172C12.4794 15.1683 12.0838 15.1683 11.8394 14.9172Z"
+              fill="#2148B1" />
+        <path d="M3.5 13.8536V13.6036H3.25V13.8536H3.5ZM4.75 13.8536H5V13.6036H4.75V13.8536ZM4.75 6.14648V6.39648H5V6.14648H4.75ZM3.5 6.14648H3.25V6.39648H3.5V6.14648ZM11.8394 14.009L11.6602 13.8346L11.6602 13.8346L11.8394 14.009ZM11.8394 14.9172L12.0185 14.7428L12.0183 14.7426L11.8394 14.9172ZM15.1162 10.6423L15.2954 10.8167L15.7084 10.3923H15.1162V10.6423ZM1.625 9.35774V9.10774H1.62498L1.625 9.35774ZM15.1162 9.35774V9.60774H15.7084L15.2954 9.18338L15.1162 9.35774ZM11.8394 5.99039L12.0185 5.81604L12.0183 5.8158L11.8394 5.99039ZM11.8394 5.08227L12.0185 5.25662L12.0188 5.25639L11.8394 5.08227ZM12.7231 5.08227L12.5437 5.25639L12.544 5.25662L12.7231 5.08227ZM17.035 9.51319L17.2142 9.33883L17.2142 9.33883L17.035 9.51319ZM17.2119 9.99936L16.9622 9.98684L16.9615 9.99938L16.9622 10.0119L17.2119 9.99936ZM17.035 10.4856L16.8558 10.3112L16.8558 10.3112L17.035 10.4856ZM12.7231 14.9172L12.544 14.7428L12.5437 14.743L12.7231 14.9172ZM18.5 0.758423H6V1.25842H18.5V0.758423ZM21.25 3.57745C21.25 2.0271 20.0251 0.758423 18.5 0.758423V1.25842C19.7362 1.25842 20.75 2.29032 20.75 3.57745H21.25ZM21.25 16.4226V3.57745H20.75V16.4226H21.25ZM18.5 19.2416C20.0251 19.2416 21.25 17.973 21.25 16.4226H20.75C20.75 17.7097 19.7362 18.7416 18.5 18.7416V19.2416ZM6 19.2416H18.5V18.7416H6V19.2416ZM3.25 16.4226C3.25 17.973 4.47493 19.2416 6 19.2416V18.7416C4.76383 18.7416 3.75 17.7097 3.75 16.4226H3.25ZM3.25 13.8536V16.4226H3.75V13.8536H3.25ZM4.75 13.6036H3.5V14.1036H4.75V13.6036ZM5 16.4226V13.8536H4.5V16.4226H5ZM6 17.4571C5.45383 17.4571 5 17.0007 5 16.4226H4.5C4.5 17.2639 5.16493 17.9571 6 17.9571V17.4571ZM18.5 17.4571H6V17.9571H18.5V17.4571ZM19.5 16.4226C19.5 17.0001 19.0461 17.4571 18.5 17.4571V17.9571C19.3351 17.9571 20 17.2632 20 16.4226H19.5ZM19.5 3.57745V16.4226H20V3.57745H19.5ZM18.5 2.54294C19.0461 2.54294 19.5 2.99993 19.5 3.57745H20C20 2.73687 19.3351 2.04294 18.5 2.04294V2.54294ZM6 2.54294H18.5V2.04294H6V2.54294ZM5 3.57745C5 2.99993 5.45391 2.54294 6 2.54294V2.04294C5.16485 2.04294 4.5 2.73687 4.5 3.57745H5ZM5 6.14648V3.57745H4.5V6.14648H5ZM3.5 6.39648H4.75V5.89648H3.5V6.39648ZM3.25 3.57745V6.14648H3.75V3.57745H3.25ZM6 0.758423C4.47493 0.758423 3.25 2.0271 3.25 3.57745H3.75C3.75 2.29032 4.76383 1.25842 6 1.25842V0.758423ZM11.6602 13.8346C11.3215 14.1827 11.3212 14.744 11.6604 15.0917L12.0183 14.7426C11.8688 14.5893 11.8685 14.3376 12.0186 14.1833L11.6602 13.8346ZM14.9371 10.4679L11.6602 13.8346L12.0185 14.1834L15.2954 10.8167L14.9371 10.4679ZM1.625 10.8923H15.1162V10.3923H1.625V10.8923ZM0.75 10C0.75 10.4862 1.13555 10.8923 1.625 10.8923V10.3923C1.42445 10.3923 1.25 10.2229 1.25 10H0.75ZM1.62498 9.10774C1.13555 9.10778 0.75 9.51389 0.75 10H1.25C1.25 9.77711 1.42445 9.60776 1.62502 9.60774L1.62498 9.10774ZM15.1162 9.10774H1.625V9.60774H15.1162V9.10774ZM11.6602 6.16475L14.9371 9.53209L15.2954 9.18338L12.0185 5.81604L11.6602 6.16475ZM11.6602 4.90791C11.3215 5.25596 11.3212 5.81729 11.6604 6.16499L12.0183 5.8158C11.8688 5.66259 11.8685 5.41083 12.0185 5.25662L11.6602 4.90791ZM12.9025 4.90814C12.5606 4.55585 12.0019 4.55585 11.66 4.90814L12.0188 5.25639C12.1643 5.10643 12.3982 5.10643 12.5437 5.25639L12.9025 4.90814ZM17.2142 9.33883L12.9023 4.90791L12.544 5.25662L16.8558 9.68754L17.2142 9.33883ZM17.4615 10.0119C17.4734 9.77601 17.3985 9.52823 17.2142 9.33883L16.8558 9.68754C16.9315 9.76533 16.9679 9.87204 16.9622 9.98684L17.4615 10.0119ZM17.2142 10.6599C17.3986 10.4704 17.4734 10.222 17.4615 9.98679L16.9622 10.0119C16.9679 10.1262 16.9315 10.2335 16.8558 10.3112L17.2142 10.6599ZM12.9023 15.0915L17.2142 10.6599L16.8558 10.3112L12.544 14.7428L12.9023 15.0915ZM11.6602 15.0915C12.0027 15.4434 12.5604 15.4437 12.9025 15.0913L12.5437 14.743C12.3983 14.8929 12.1649 14.8932 12.0185 14.7428L11.6602 15.0915Z"
+              fill="#2148B1" />
+    </svg>
+<a href="/Account/SignIn?returnUrl=%2FTrade%2FViewTrade%2F3805239" id="loginLink">Вход</a></li>
+                </ul>
+            </div>
+            <svg id="systemNoteIconMobile" class="svgIconMessage smallWindow" style="display: none;" width="25px" min-width="25px" height="25px" viewBox="0 0 25 25" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+                <g id="МО" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
+                    <g id="Новое-сообщение" transform="translate(-1210.000000, -26.000000)">
+                        <g id="conver_2" transform="translate(1210.000000, 26.000000)">
+                            <circle id="Oval" fill="#FFA600" cx="12.5" cy="12.5" r="12.5"></circle>
+                            <g id="convert" transform="translate(6.250000, 8.750000)" fill="#FFFFFF" fill-rule="nonzero">
+                                <polygon id="Path" points="6.25 4.3254717 12.03125 0 0.46875 0"></polygon>
+                                <path d="M0,0.643867925 L0,8.15566038 C0,8.43632075 0.203125,8.6509434 0.46875,8.6509434 L12.03125,8.6509434 C12.296875,8.6509434 12.5,8.43632075 12.5,8.15566038 L12.5,0.643867925 L6.25,5.33254717 L0,0.643867925 Z" id="Path"></path>
+                            </g>
+                        </g>
+                    </g>
+                </g>
+            </svg>
+            <div class="messageHeader" style="display: none;">
+                <div class="messageHeader__message">
+                    <div class="messageHeader__message-triangle"></div>
+
+                    <div class="messageHeader__message-dateClose">
+                        <span>Уважаемые пользователи!</span>
+                        <svg class="messageClose" width="17" height="17" viewBox="0 0 17 17" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <path fill-rule="evenodd" clip-rule="evenodd" d="M1.70711 0.292893C1.31658 -0.0976311 0.683417 -0.0976311 0.292893 0.292893C-0.097631 0.683417 -0.0976308 1.31658 0.292893 1.70711L6.65685 8.07107L0.292894 14.435C-0.0976306 14.8256 -0.0976308 15.4587 0.292893 15.8492C0.683418 16.2398 1.31658 16.2398 1.70711 15.8492L8.07107 9.48528L14.435 15.8492C14.8256 16.2398 15.4587 16.2398 15.8492 15.8492C16.2398 15.4587 16.2398 14.8256 15.8492 14.435L9.48528 8.07107L15.8492 1.70711C16.2398 1.31658 16.2398 0.683417 15.8492 0.292893C15.4587 -0.0976311 14.8256 -0.0976311 14.435 0.292893L8.07107 6.65685L1.70711 0.292893Z" fill="#2148B1"></path>
+                        </svg>
+                    </div>
+
+                    <div class="messageHeader__message-text">
+                        21 февраля 2018 года Госдумой в первом чтении принят правительственный законопроект, определяющий правовые и организационные основы системы государственного контроля (надзора) и муниципального контроля. В случае принятия он заменит действующий в настоящее время Федеральный закон от 26 декабря 2008 г.  294-ФЗ "О защите прав юридических лиц и индивидуальных предпринимателей при осуществлении государственного контроля (надзора) и муниципального контроля".
+                    </div>
+
+                    <div class="messageHeader__message-buttonBlock">
+                        <button class="btn buttonRead" id="SystemNotificationRead">Прочитано</button>
+                        
+                    </div>
+                </div>
+            </div>
+        </nav>
+
+
+        
+    </div>
+</header>
+
+<link href="/Content/views/Shared-HeaderBlock2.css" rel="stylesheet" />
+
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<script nonce="Ee47LG2rQuaJu3La5FgQR4ThViMbVHUu26+Pg0v4qNM=">
+    $(document).ready(function () {
+        var isUserAuthorized = false;
+        if (isUserAuthorized) {
+            ajaxHelpers.postJSON(window.resourceObject.urls.WebApiIsUserHaveUnreadNotification)
+                .done(function (isUserHaveUnreadNotification) {
+                    if (isUserHaveUnreadNotification) {
+                        $('#notification-bell').show();
+                    } else {
+                        $('#notification-bell').hide();
+                    }
+                })
+                .fail(function (jqXhr) {
+                    var err = processRequestHelper.extractErrors(jqXhr.responseJSON);
+                    messageBox().showMessage({ messages: [err], autoclose: false, type: "error" });
+                });
+        }
+
+    });
+
+</script>
+
+
+    
+
+
+<div class="breadCrumb">
+    <div class="wrapper">
+        <div class="breadCrumb__main">
+            <a href="/" class="breadCrumb__main-link">Главная</a>
+            <span class="breadCrumb__main-slash">/</span>
+            <a href="/Trade" class="breadCrumb__main-link">Реестр закупок</a>
+            <span class="breadCrumb__main-slash">/</span>
+            <p class="breadCrumb__main-last">Просмотр закупки</p>
+        </div>
+    </div>
+</div>
+
+<div class="loader" style="display: none;">
+    <div class="lds-spinner">
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+        <div></div>
+    </div>
+</div>
+
+<section class="informationAboutCustomer">
+    <div class="wrapper">
+        <div class="informationAboutCustomer__title">
+            <h3 class="informationAboutCustomer__title-h3">Заказчик</h3>
+
+
+
+<div class="informationAboutCustomer__title-button">
+
+    
+
+
+
+
+        &nbsp;
+<a class="btn viewAllpurchases" href="/Trade?CustomerNameOrInn=5011029071">Посмотреть все закупки заказчика</a>
+
+<a class="btn goToPurchase" href="/Account/SignIn?returnUrl=%2FApplication%2FCreate%3FtradeId%3D3805239">Подать предложение</a></div>
+        </div>
+        <div class="informationAboutCustomer__data">
+            <div class="informationAboutCustomer__data-infoBlock infoBlock">
+                <span class="infoBlock__label">Полное наименование: </span>
+<a class="infoBlock__link" href="/Customer/ViewCustomerInfo?customerId=3f061b5c-720f-4470-8e40-ad03175ed289">МУНИЦИПАЛЬНОЕ УЧРЕЖДЕНИЕ &quot;ЕГОРЬЕВСКАЯ ЦЕНТРАЛИЗОВАННАЯ БУХГАЛТЕРИЯ&quot;</a>                
+
+            </div>
+
+            <div class="informationAboutCustomer__data-infoBlock infoBlock">
+                <span class="infoBlock__label">ИНН: </span>
+                <p class="infoBlock__text">5011029071</p>
+            </div>
+
+            <div class="informationAboutCustomer__data-infoBlock infoBlock">
+                <span class="infoBlock__label">Адрес места нахождения: </span>
+                <p class="infoBlock__text">Российская Федерация, 140304, Московская обл, Егорьевск г, МКР. 2-Й, Д. 25</p>
+            </div>
+        </div>
+
+        <div class="informationAboutCustomer__informationPurchase">
+            <h4 class="informationAboutCustomer__informationPurchase-h4 page__content">
+                Закупка №3805239
+
+
+                <div class="view-trade-flags-block">
+
+                    <div class="status-tooltip has-tooltip">
+                        <div class="tooltip-title">
+
+                            <div class="view-trade-flag currentStatus active">
+                                <span>Статус:&nbsp;Прием предложений</span>
+                            </div>
+                        </div>
+                                                                    </div>
+
+                </div>
+
+
+            </h4>
+
+
+            <div class="informationAboutCustomer__informationPurchase-infoBlock infoBlock">
+                <span class="infoBlock__label">Наименование:</span>
+                <p class="infoBlock__text">Предоставление (продление) неисключительного права использования электронной базы данных на условиях простой (неисключительной) лицензии электронной системы &#171;Госфинансы&#187;</p>
+            </div>
+
+            <div class="informationAboutCustomer__informationPurchase-infoBlock infoBlock">
+                <span class="infoBlock__label">Дата окончания подачи предложений:</span>
+                <p class="infoBlock__text localize_datetime_seconds">2026-11-30T09:04:00.000Z</p>
+            </div>
+
+            <div class="informationAboutCustomer__informationPurchase-infoBlock infoBlock">
+                <span class="infoBlock__label">МЦК, ₽:</span>
+                <p class="infoBlock__text price">120&#160;215,00</p>
+            </div>
+
+            
+
+            <div class="informationAboutCustomer__informationPurchase-infoBlock infoBlock">
+                    <span class="infoBlock__label">р/н лота позиции плана-графика ЕАСУЗ:</span>
+                    <p class="infoBlock__text">324261-26</p>
+            </div>
+
+            <div class="informationAboutCustomer__informationPurchase-infoBlock infoBlock">
+                <span class="infoBlock__label">Плановая дата заключения договора:</span>
+                <p class="infoBlock__text">01.12.2026</p>
+            </div>
+
+
+            <div class="informationAboutCustomer__informationPurchase-infoBlock infoBlock">
+                <span class="infoBlock__label">Платформа источник:</span>
+                <p class="infoBlock__text price">ЕАСУЗ 44</p>
+            </div>
+
+            
+
+
+
+
+
+
+        </div>
+
+        <div class="informationAboutCustomer__resultBlock objectPurchase">
+    <h4 class="informationAboutCustomer__resultBlock-h4">
+        <img class="up" src="/Content/Redesign/img/down-arrow-blue.svg" alt="">
+        Объекты закупки
+    </h4>
+
+    <div class="informationAboutCustomer__resultBlock-outputResults outputResults">
+            <div class="outputResults__oneResult">
+                <p class="outputResults__oneResult-top">
+                    <b>№</b>1
+                </p>
+
+                <div class="outputResults__oneResult-leftPart leftPart">
+                    <p class="leftPart__parag">
+                        <span class="grayText">Наименование товара, работ, услуг:</span> Программное обеспечение
+                    </p>
+                        <p class="leftPart__parag">
+                            <span class="grayText">Детализированное наименование:</span> Предоставление (продление) неисключительного права использования электронной базы данных на условиях простой (неисключительной) лицензии электронной системы &#171;Госфинансы&#187;
+                        </p>
+                                            <p class="leftPart__parag">
+                            <span class="grayText">Код классификатор:</span><span>21.205.04.01.01.01.003</span>
+                        </p>
+                        <p class="leftPart__parag">
+                            <span class="grayText">Тип классификатор:</span><span>КОЗ-2</span>
+                        </p>
+                </div>
+
+                <div class="outputResults__oneResult-centerPart centerPart">
+                    <div class="centerPart__contentResult">
+                        <p class="centerPart__contentResult-parag">
+                            <span class="grayText">Единицы измерения:</span> Условная единица
+                        </p>
+                        <p class="centerPart__contentResult-parag">
+                            <span class="grayText">Количество:</span> 1,00000000000
+                        </p>
+
+
+                    </div>
+                </div>
+
+                    <div class="outputResults__oneResult-rightPart rightPart">
+                        <div class="rightPart__contentResult">
+                            <p class="rightPart__contentResult-parag">
+                                <span class="grayText">Стоимость единицы продукции ( в т.ч. НДС при наличии):</span> 120215,00000
+                            </p>
+
+                            <p class="rightPart__contentResult-parag">
+                                <span class="grayText">Стоимость поставленного товара, выполненных работ, оказываемых услуг ( в т.ч. НДС при наличии):</span> 120215,00
+                            </p>
+                        </div>
+                    </div>
+                
+
+            </div>
+    </div>
+</div>
+
+
+
+        <div class="informationAboutCustomer__resultBlock procurementDocuments">
+    <h4 class="informationAboutCustomer__resultBlock-h4">
+        <img class="up" src="/Content/Redesign/img/down-arrow-blue.svg" alt="">
+        Документы закупки
+    </h4>
+    <div class="procurementDocuments__resultBlock outputResults">
+        <!-- ko foreach: documentsVM.documents -->
+        <div class="procurementDocuments__resultBlock-oneResultTr oneResultTr">
+            <p class="oneResultTr__td"><span class="grayText" data-bind="text: Type + ':'"></span><span data-bind="text: FileName"></span></p>
+            <p class="oneResultTr__td"><a data-bind="attr: { href: Url }">Скачать</a></p>
+        </div>
+        <!-- /ko -->
+    </div>
+</div>
+
+
+
+
+    </div>
+
+    <div class="tooltip_templates">
+        <div class="tooltip-popup charity-tooltip" id="charity-tooltip">
+            <div class="tooltip-content">
+                <div class="tooltip-text">
+                    Потребности организации
+                    размещены в разделе
+                    “Благотворительность”
+                </div>
+
+                <a href="/Dobro/5011029071" class="btn" target="_blank">Перейти</a>
+            </div>
+        </div>
+    </div>
+
+    <div class="tooltip_templates">
+        <div class="tooltip-popup charity-tooltip" id="charity-tooltip2">
+            <div class="tooltip-content">
+                <div class="tooltip-text">
+                    Организация является благотворителем
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+
+
+
+    <div class="modal callback-modal" tabindex="-1" role="dialog" id="callback-modal">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+
+            <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                <span aria-hidden="true">&times;</span>
+            </button>
+
+            <div id="callback-form" class="form">
+
+                <div class="main-form-block">
+                    <p class="form-title">Заказ звонка</p>
+
+                    <div class="form-item">
+                        <input id="callback-name-modal" type="text" name="name" placeholder="ФИО">
+                    </div>
+
+                    <div class="form-item">
+                        <input id="callback-phone-modal" class="phone-input" type="text" name="phone" placeholder="Номер телефона">
+                    </div>
+
+                    <div class="form-item">
+                        <input id="callback-email-modal" class="email-input" type="text" name="email" placeholder="Адрес электронной почты">
+                    </div>
+
+                        <div style="margin-bottom: 5px">
+                            <img id="captchaImage" alt="Captcha Image" />
+                        </div>
+                        <div class="form-item">
+                            <input id="callback-code-modal" class="code-input" type="text" name="code" placeholder="Введите код с картинки">
+                        </div>
+
+                    <div class="form-item form-item-submit">
+                        <input id="callbackQuery" class="btn btn-submit" type="submit" name="submit1" value="Заказать" data-toggle="modal" data-target="#success-modal">
+                    </div>
+                </div>
+
+                <div class="success-block">
+                    <h2>Заказ выполнен успешно</h2>
+
+                    <button id="callback-batton-success" type="button" class="btn go-back-button" data-dismiss="modal" aria-label="Close">
+                        Вернуться на главную
+                    </button>
+                </div>
+
+                <div class="error-block">
+                    <h2>Возникла ошибка</h2>
+                    <h2 id="callback-error-massage" style="font-size: 18px; white-space: pre-line;"></h2>
+                    <button id="callback-batton-error" type="button" class="btn go-back-button" style="background: #2148B1" aria-label="Close">
+                        Вернуться назад
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+<div class="modal createclaim-modal" tabindex="-1" role="dialog" id="createClaim-modal">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+
+            <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                <span aria-hidden="true">&times;</span>
+            </button>
+
+            <div id="createClaim-form" class="form">
+                <div class="main-form-block">
+                    <p class="form-title">Создать заявку в техподдержку</p>
+
+                        <div class="form-item">
+                            <input id="createClaim_OrganizationName" type="text"
+                                   name="organizationName" placeholder="Наименование организации*">
+                        </div>
+                        <div class="form-item">
+                            <input id="createClaim_Inn" maxlength="12" type="text" name="inn" placeholder="ИНН*">
+                        </div>
+                        <div class="form-item">
+                            <input id="createClaim_Kpp" maxlength="9" type="text" name="kpp" placeholder="КПП">
+                        </div>
+                        <div class="form-item">
+                            <input id="createClaim_Email" type="text" name="email" placeholder="Адрес электронной почты*">
+                        </div>
+                        <div class="form-item">
+                            <input id="createClaim_Post" type="text" name="post" placeholder="Должность*">
+                        </div>
+
+                    <div class="form-item form-item-select">
+                        <select id="createClaim_cat" class="select2" name="cat" placeholder="Категория">
+                            <option value="GQE">Общие вопросы</option>
+                            <option value="CEM">Реестр контрактов</option>
+                        </select>
+                    </div>
+
+                    <div class="form-item form-item-select">
+                        <select id="createClaim_subcat" class="select2" name="subcat" placeholder="Подкатегория">
+                        </select>
+                    </div>
+
+                    <div class="form-item">
+                        <input id="createClaim_FIO" type="text" name="name" placeholder="ФИО*">
+                    </div>
+
+                    <div class="form-item">
+                        <input id="createClaim_phone" class="phone-input" type="text" name="phone" placeholder="Номер телефона*">
+                    </div>
+
+                    <div class="form-item">
+                        <input id="createClaim_theme" type="text" name="theme" placeholder="Тема*">
+                    </div>
+
+                    <div class="form-item">
+                        <input id="createClaim_reestr-number" type="text" name="reestr-number" placeholder="Реестровый номер">
+                    </div>
+
+                    <div class="form-item">
+                        <input id="createClaim_link" type="text" name="link" placeholder="Ссылка на объект">
+                    </div>
+
+                    <div class="form-item">
+                        <textarea id="createClaim_description" name="description" placeholder="Описание заявки*"></textarea>
+                    </div>
+
+                    <div class="form-item form-item-file" style="display: none">
+                        <div>
+                            <div class="uploaded-item">
+                                <div class="img">
+                                    <img src="/Content/Redesign/img/typeFile.svg" alt="">
+                                    <a href="#" class="file-delete-control"></a>
+                                </div>
+                                <div class="file-info">
+                                    <span class="file-name">map.png</span> 5.2 МБ
+                                </div>
+                            </div>
+                        </div>
+                        <div class="form-item-file-content">
+                            <input type="file" name="file">
+                            <span class="file-input-placeholder">Прикрепить файл</span>
+                        </div>
+                    </div>
+
+                        <div style="margin-bottom: 5px">
+                            <img id="captchaImage1" alt="Captcha Image" />
+                        </div>
+                        <div class="form-item">
+                            <input id="callback-code-modal1" class="code-input" type="text" name="code" placeholder="Введите код с картинки">
+                        </div>
+
+                    <div class="form-item form-item-submit">
+                        <input id="createClaimQuery" class="btn btn-submit" type="submit" name="submit1" value="Отправить" data-toggle="modal" data-target="#success-modal">
+                    </div>
+                </div>
+
+                <div class="success-block">
+                    <h2>Ваша заявка принята</h2>
+
+                    <button id="createClaim-batton-success" type="button" class="btn go-back-button" data-dismiss="modal" aria-label="Close">
+                        Вернуться на главную
+                    </button>
+                </div>
+
+                <div class="error-block">
+                    <h2>Возникла ошибка</h2>
+                    <h2 id="createClaim-error-massage" style=" font-size: 18px; white-space: pre-line;"></h2>
+                    <button id="createClaim-batton-error" type="button" class="btn go-back-button" style="background: #2148B1" aria-label="Close">
+                        Вернуться назад
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+    <div class="logined">
+    <div class="logined__closeButton">
+        <a href="#" class="logined__closeButton-link">
+            <img src="/Content/Redesign/img/close-blue.svg" alt="">
+        </a>
+    </div>
+    <h2 class="logined__h2">Авторизация</h2>
+    <div class="logined__registerOrEnter">
+        <a href="/Account/SignInByRole?returnUrl=WebUi.Models.Trade.TradeViewModel&amp;role=Customer" class="logined__registerOrEnter-blockReg">
+            <img src="/Content/Redesign/img/zakazchikam.svg" alt="">
+            <span href="#">Вход для заказчика</span>
+        </a>
+        <a href="/Account/SignInByRole?returnUrl=WebUi.Models.Trade.TradeViewModel&amp;role=Participant" class="logined__registerOrEnter-blockReg center">
+            <img src="/Content/Redesign/img/postavsik.svg" alt="">
+            <span href="#">Вход для поставщика</span>
+        </a>
+        <a href="/Account/RegisterParticipant" class="logined__registerOrEnter-blockReg center ">
+            <img src="/Content/Redesign/img/regpostavka.svg" alt="">
+            <span href="#">Регистрация поставщиков</span>
+        </a>
+        <a href="/Account/ExternalLoginPP" class="logined__registerOrEnter-blockReg customLoginType">
+            <img src="/Content/Redesign/img/pp_logo.201912f6.svg" alt="">
+            <span href="#">Вход для поставщика через ПП</span>
+        </a>
+    </div>
+</div> 
+    <script src="/bundles/redesignScripts?v=rsJm7EO-o4WkyPPdnCBl5stH0_ms2SATH9kwqSidt1g1"></script>
+
+    <script src="/bundles/scripts2NewFooter?v=mFIMs97K-8VknkfzeOnn0XhRLgDNjM2KwYZwGMmnuhM1"></script>
+
+    <script src="/bundles/scriptsformainlayout2NewFooter?v=rENoxRfIpM126-Itl8L17s0nl4ie4AxFVQKUBFSNy8g1"></script>
+
+    <script src="/bundles/initjqgrid?v=wwYe_VJQ8V5a7hl1F7ecjtoMQqceSr2OrOlEs6GY1KI1"></script>
+
+    
+
+<script type="application/json" id="app-config"  data-crypto-async="/Scripts/CryptoProBrowserPluginProviderAsync?v=_-7nI1vcSrASeTBOp7cxOZdclSym5RY4CAR_Zj6mjjQ1
+" data-crypto-sync="/Scripts/CryptoProBrowserPluginProviderSync?v=JZUanaask544lK_74xi9DknTBBGnkO87Jj4bYjiKIpA1
+">
+{
+    "signalREnable": false,
+    "tenantHeaderName": "XXX-TenantId-Header",
+    "tenantId": "2",
+    "roles": {
+        "administrator": "Administrator",
+        "participant": "Participant",
+        "customer": "Customer"
+    },
+    "appStates": {
+        "actual": "Действительно",
+        "canceledDueToInactivityOfTheSupplierAtTheConclusionOfTheContract": "Отменена из-за неактивности поставщика при заключении договора",
+        "declinedAsAgreedWithSuperiorOrganization": "Отклонено по согласованию с вышестоящей организацией",
+        "canceledByCustomerDuringDealSigning": "Предложение отклонено заказчиком во время заключения договора",
+        "refusedConclusionBecauseOfTheRegisterOfUnscrupulousSuppliers": "Отказался от заключения, поставщик в РНП",
+        "customerRefusedConclusion": "Заказчик отказался от заключения"
+    },
+    "appMeetsStates": {
+        "notDefined": "Неопределено",
+        "meet": "Соответствует",
+        "doesNotMeet": "Не соответствует"
+    },
+    "enumValues": {
+        "draftTradeStateName": "Черновик",
+        "publishingStateName": "Публикуется",
+        "fillingApplicationsStateName": "Прием предложений",
+        "IdVatRateNotDefined": "0",
+        "IdVatRateSubject": "5",
+        "IdVatRateNotSubject": "10",
+        "IdExcludingVatRate": "15",
+        "IdTrdateStateFillingApplication": "15",
+        "IdTrdateStateRebidding": "65",
+        "IdTrdateStateAgreementConditions": "20",
+        "IdTrdateStateNotTookPlace": "25",
+        "IdTrdateStateDealIsNotConcluded": "55",
+        "createdByCustomerStateName": "Сформировано заказчиком",
+        "applicationActualStateName": "Действительно",
+        "orderDraftState": "Черновик",
+        "applicationRefusedConclusionBecauseOfTheRegisterOfUnscrupulousSuppliersStateName": "Отказался от заключения, поставщик в РНП",
+        "applicationCustomerRefusedConclusionStateName": "Заказчик отказался от заключения"
+    },
+    "dealForm": {
+        "paper": 2
+    },
+    "localization": {
+        "dealSignedOutsideEShop": "Договор заключён вне электронного магазина",
+        "yesBoolProperty": "Да",
+        "noBoolProperty": "Нет"
+    },
+    "urls": {
+        "urlGetTradeForAdministrator": "https://api.market.mosreg.ru/api/Administrator/GetTrade",
+        "urlUpdateTradeForAdministrator": "https://api.market.mosreg.ru/api/Administrator/UpdateTradeFillingApplicationEndDate",
+        "editPublishedTradeActionUrl": "https://api.market.mosreg.ru/api/Trade/EditPublishedTrade",
+        "editPublishedTradeDateActionUrl": "https://api.market.mosreg.ru/api/Trade/EditPublishedTradeDates",
+        "inviteParticipantUrl": "https://api.market.mosreg.ru/api/Trade/InviteParticipant",
+        "exportToExcelTest": "https://api.market.mosreg.ru/api/Trade/ExportToExcelNew",
+        "saveAsDraftTradeUrl": "https://api.market.mosreg.ru/api/Trade/SaveAsDraft",
+        "publishTradeUrl": "https://api.market.mosreg.ru/api/Trade/Publish",
+        "tradeIndexRedirectUrl": "/Trade",
+        "changePasswordUrl": "https://api.market.mosreg.ru/api/account/changepassword",
+        "currentUserInfoUrl": "https://api.market.mosreg.ru/api/account/manageinfo",
+        "notShowAgainModalInfoUrl": "https://api.market.mosreg.ru/api/account/DoNotShowAgainModalInfo",
+        "currentUserInfoForNeedUrl": "https://api.market.mosreg.ru/api/account/UserInfoForNeed",
+        "currentDeliveryAddressForNeedUrl": "https://api.market.mosreg.ru/api/account/DeliveryAddressForNeed",
+        "saveUserInfoUrl": "https://api.market.mosreg.ru/api/account/saveuserinfo",
+        "saveOrganizationDocumentsUrl": "https://api.market.mosreg.ru/api/account/SaveOrganizationDocuments",
+        "webApiCheckOrganizationExists": "https://api.market.mosreg.ru/api/Account/CheckOrganizationExists",
+        "signDealOutsideUrl": "https://api.market.mosreg.ru/api/Deal/SignDealOutsideEShop",
+        "sendForApproveUrl": "https://api.market.mosreg.ru/api/Deal/SentForParticipantApprove",
+        "repeatedlySendForApproveUrl": "https://api.market.mosreg.ru/api/Deal/RepeatedlySentForParticipantApprove",
+        "changeFormToPaperUrl": "https://api.market.mosreg.ru/api/Deal/ChangeFormToPaper",
+        "getAllParticipantsUrl": "https://api.market.mosreg.ru/api/participants",
+        "getParticipantForLock": "https://api.market.mosreg.ru/api/Administrator/GetParticipantForLock",
+        "participantToggleLock": "https://api.market.mosreg.ru/api/Administrator/ParticipantToggleLock",
+        "vendorCodeSend": "https://api.market.mosreg.ru/api/Administrator/WildBerriesImport",
+        "administrationUpdateBalance": "https://api.market.mosreg.ru/api/Administrator/WildBerriesUpdateBalance",
+        "cancelDealUrl": "https://api.market.mosreg.ru/api/Deal/CancelDeal",
+        "uiViewUserInfoUrl": "/Account/GetManageUserInfo",
+        "uiViewDocsUrl": "/Account/ManageOrganizationDocuments",
+        "uiRenewUserClaims": "/Account/RefreshCookies",
+        "sendConfirmationEmailUrl": "https://api.market.mosreg.ru/api/account/SendConfirmationEmail",
+        "uiConfirmationEmailSent": "/Account/ConfirmationEmailSent",
+        "checkIsCodeExists": "https://api.market.mosreg.ru/api/Dictionary/IsCodeExists",
+        "getClassificatorElementWithoutChildsByCode": "https://api.market.mosreg.ru/api/Dictionary/GetElementWithoutChildsByCode",
+        "getTreeElements": "https://api.market.mosreg.ru/api/Dictionary",
+        "searchByName": "https://api.market.mosreg.ru/api/Dictionary/GetAllByName",
+        "searchByCode": "https://api.market.mosreg.ru/api/Dictionary/GetAllByCode",
+        "getAllChildren": "https://api.market.mosreg.ru/api/Dictionary/GetAllByParentCodeRecursive",
+        "getAllByListOfParentCodes": "https://api.market.mosreg.ru/api/Dictionary/GetAllByListOfParentCodes",
+        "getAllNotificationsUrl": "https://api.market.mosreg.ru/api/Notification/GetNotifications",
+        "editSettingEmailsUrl": "https://api.market.mosreg.ru/api/Account/EditSettingEmails",
+        "setEnableSendEmailUrl": "https://api.market.mosreg.ru/api/Account/SetEnableSendEmail",
+        "getSettingsSendEmailUrl": "https://api.market.mosreg.ru/api/Account/GetSettingsSendEmail",
+        "getEnableSendEmail": "https://api.market.mosreg.ru/api/Account/GetEnableSendEmail",
+        "removeNotificationsUrl": "https://api.market.mosreg.ru/api/Notification/RemoveNotifications",
+        "removeNotificationUrl": "https://api.market.mosreg.ru/api/Notification/RemoveNotification",
+        "webApiSendNotificationForAddingUserUrl": "https://api.market.mosreg.ru/api/Notification/SendNotificationForAddingUser",
+        "applicationGridUrl": "/Application",
+        "applicationDoesntMeetRequirementsUrl": "https://api.market.mosreg.ru/api/Applications/ApplicationRefuseToConclude",
+        "applicationCustomerRefuseToConcludeUrl": "https://api.market.mosreg.ru/api/Applications/CustomerRefuseToConclude",
+        "applicationIsUrlSuperiorOrganizationUrl": "https://api.market.mosreg.ru/api/Application/IsUrlSuperiorOrganization",
+        "applicationGetUrlSuperiorOrganizationUrl": "https://api.market.mosreg.ru/api/Application/GetUrlSuperiorOrganization",
+        "secondRoundForApplicationsUrl": "https://api.market.mosreg.ru/api/Applications//SecondRoundForApplicationForCreateDeal/tradeId",
+        "markAsReadUrl": "https://api.market.mosreg.ru/api/Notification/MarkNotificationsAsRead",
+        "markAsUnReadUrl": "https://api.market.mosreg.ru/api/Notification/MarkNotificationsAsUnread",
+        "webApiUrlUserHasPassword": "https://api.market.mosreg.ru/api/account/haspassword",
+        "webApiUrlUpdateInterests": "https://api.market.mosreg.ru/api/organization/updateinterests",
+        "dealGridUrl": "/Deal",
+        "approveCustomerDealUrl": "https://api.market.mosreg.ru/api/Deal/ApproveCustomerDeal",
+        "rejectCustomerDealUrl": "https://api.market.mosreg.ru/api/Deal/RejectCustomerDeal",
+        "agreedPartiesAgreementCustomer": "https://api.market.mosreg.ru/api/Deal/AgreedPartiesAgreementCustomer",
+        "rejectPartiesAgreementCustomer": "https://api.market.mosreg.ru/api/Deal/RejectPartiesAgreementCustomer",
+        "agreedPartiesAgreementParticipant": "https://api.market.mosreg.ru/api/Deal/AgreedPartiesAgreementParticipant",
+        "rejectPartiesAgreementParticipant": "https://api.market.mosreg.ru/api/Deal/RejectPartiesAgreementParticipant",
+        "refuseAgreementParties": "https://api.market.mosreg.ru/api/Deal/RefuseAgreementParties",
+        "rejectParticipantDealUrl": "https://api.market.mosreg.ru/api/Deal/RejectParticipantDeal",
+        "concludeApprovedDealUrl": "https://api.market.mosreg.ru/api/Deal/ConcludeApprovedDeal",
+        "webApiGetDataForDealSigningSheetByDealUrl": "https://api.market.mosreg.ru/api/Deal/GetDataForDealSigningSheetByDeal/dealId",
+        "webUIViewParticipantInfoUrl": "/Participant/ViewParticipantInfo?participantId=identifier",
+        "webUIViewParticipantInfoUrl2": "/Participant/ViewParticipantInfo2?participantId=identifier",
+        "webUIViewCustomerInfoUrl": "/Customer/ViewCustomerInfo?customerId=identifier",
+        "webApiGetCustomerByIdUrl": "/Customer/ViewCustomerInfoById?customerId=identifier",
+        "webApiGetCustomerByInnUrl": "/Customer/ViewCustomerInfoInn?customerId=identifier",
+        "webUIParticipantInterestsUrl": "/Account/GetParticipantOrganizationInterests",
+        "webUIEditParticipantInterestsUrl": "/Account/EditParticipantOrganizationInterests",
+        "urlCheckOrganizationInteresClassifcators": "https://api.market.mosreg.ru/api/organization/CheckOrganizationInteresClassifcators",
+        "urlClearOrganizationInteres": "https://api.market.mosreg.ru/api/organization/ClearInterests",
+        "removeTradeDraft": "https://api.market.mosreg.ru/api/Trade",
+        "closeWithoutDealsUrl": "https://api.market.mosreg.ru/api/Trade/tradeId/CloseWithoutDeals",
+        "suggestPaperFormSigningUrl": "https://api.market.mosreg.ru/api/Deal/SuggestPaperFormSigning",
+        "activateOfferUrlWebApi": "https://api.market.mosreg.ru/api/participantoffer/ActivateOffers",
+        "participantOfferGridUrl": "/ParticipantOffer",
+        "defIndustrialOfferGridUrl": "/ParticipantOffer/DefenseIndustrialComplexOffers",
+        "needGridUrl": "/Dobro",
+        "getAllParticipantOrrefUrl": "https://api.market.mosreg.ru/api/participantoffer/getoffers",
+        "webApiGetTradeListForParticipantOfferUrl": "https://api.market.mosreg.ru/api/trade/GetTradeListForParticipantOffer",
+        "getAllManufacturersAllUrl": "https://api.market.mosreg.ru/api/participantoffer/GetManufacturersAll",
+        "getOffersForTradeUrl": "https://api.market.mosreg.ru/api/participantoffer/GetOffersForTrade",
+        "participantOfferPublishUrl": "https://api.market.mosreg.ru/api/participantoffer/Publish",
+        "participantOfferSaveAsDraftUrl": "https://api.market.mosreg.ru/api/participantoffer/SaveAsDraft",
+        "webApiRemoveParticipantOffersUrl": "https://api.market.mosreg.ru/api/participantoffer/remove",
+        "viewParticipantOfferInfoUrl": "/ParticipantOffer/ViewOffer?id=identifier",
+        "webApiDeactivateParticipantOffersUrl": "https://api.market.mosreg.ru/api/participantoffer/DeactivateOffers",
+        "WebApiCheckOffersBelongsOneParticipantUrl": "https://api.market.mosreg.ru/api/participantoffer/CheckOffersBelongsOneParticipant",
+        "WebApiGetParticipantOffersInfoUrl": "https://api.market.mosreg.ru/api/participantoffer/offerIds/GetOffersInfo",
+        "WebApiWebApiGetListCategoryUrlUrl": "https://api.market.mosreg.ru/api/TradeCategory/GetListCategory",
+        "WebApiGetSystemNotificationOnMainUrl": "https://api.market.mosreg.ru/api/Common/GetSystemNotificationOnMain",
+        "revokeApplicationUrl": "https://api.market.mosreg.ru/api/Applications/applicationId/Revoke",
+        "removeApplicationDraft": "https://api.market.mosreg.ru/api/Trade/tradeId/Application/applicationId",
+        "editPublishedApplicationActionUrl": "https://api.market.mosreg.ru/api/Application/EditPublished",
+        "getParticipantLockHistoryUrl": "https://api.market.mosreg.ru/api/participants/lockhistory",
+        "getParticipantTopUrl": "https://api.market.mosreg.ru/api/Participant/GetParticipantTop",
+        "createApplicationsActionUrl": "https://api.market.mosreg.ru/api/Trade/tradeId/CreateApplicationsByCustomer",
+        "editApplicationUIrl": "/Application/Edit?tradeId=idOfTrade&applicationId=idOfApplication",
+        "editPriceApplicationUIrl": "/Application/EditPrice?applicationId=idOfApplication",
+        "webApiMakeCustomerToCustomerAndParticipantUrl": "https://api.market.mosreg.ru/api/account/MakeCustomerToCustomerAndParticipant",
+        "webApiGetAllUsersForOrganizationUrl": "https://api.market.mosreg.ru/api/account/GetAllUsersForOrganization",
+        "webApiMakeUsersNotOrgAdminForOrganizationUrl": "https://api.market.mosreg.ru/api/account/MakeUsersNotOrgAdminForOrganization",
+        "webApiAdjustApprovalRoleUsersForOrganizationUrl": "https://api.market.mosreg.ru/api/account/AdjustApprovalRoleUsersForOrganization",
+        "webApiAdjustApprovalRoleCurrentUsersForOrganizationUrl": "https://api.market.mosreg.ru/api/account/AdjustApprovalRoleCurrentUsersForOrganization",
+        "webApiCurrentUsersHaveApprovalRoleForOrganizationUrl": "https://api.market.mosreg.ru/api/account/CurrentUsersHaveApprovalRoleForOrganization",
+        "webApiOrganizationHaveSuperiorUrl": "https://api.market.mosreg.ru/api/account/OrganizationHaveSuperior",
+        "webApiIsSuperiorOrganizationUrl": "https://api.market.mosreg.ru/api/account/IsSuperiorOrganization",
+        "webApiMakeUsersOrgAdminForOrganizationUrl": "https://api.market.mosreg.ru/api/account/MakeUsersOrgAdminForOrganization",
+        "webApiBlockUsersForOrganizationUrl": "https://api.market.mosreg.ru/api/account/BlockUsersForOrganization",
+        "webApiUnBlockUsersForOrganizationUrl": "https://api.market.mosreg.ru/api/account/UnBlockUsersForOrganization",
+        "WebApiFinishReviewApplicationUrl": "https://api.market.mosreg.ru/api/Trade/FinishReviewApplication",
+        "WebApiGetAmountPopularCategoriesFillingApplicationsUrl": "https://api.market.mosreg.ru/api/Trade/GetAmountPopularCategoriesFillingApplications",
+        "WebApiGetGetCharitiesOrganizationUrl": "https://api.market.mosreg.ru/api/Need/GetCharitiesOrganization",
+        "WebApiGetGetCharitiesNeedUrl": "https://api.market.mosreg.ru/api/Need/GetCharitiesNeed",
+        "WebApiGetCharitiesNeedByOrganizationUrl": "https://api.market.mosreg.ru/api/Need/GetCharitiesNeedByOrganization/",
+        "WebApiGetGetCharityOrganizationInfoCardUrl": "https://api.market.mosreg.ru/api/Need/GetCharityOrganizationInfoCard/",
+        "WebApiGetCharityNeedListOrganizationCardUrl": "https://api.market.mosreg.ru/api/Need/GetCharityNeedListOrganizationCard",
+        "editTradeUrl": "/Trade/Edit?Id=idOfTrade",
+        "editTradeDatesUrl": "/Trade/EditDates?Id=idOfTrade",
+        "editTradeDateFillingApplicationsUrl": "/Trade/EditDateFillingApplication?Id=idOfTrade",
+        "revokeTradeUrl": "https://api.market.mosreg.ru/api/Trade/RevokeTrade",
+        "approveTradeUrl": "https://api.market.mosreg.ru/api/Trade/ApproveTrade",
+        "webApiUpdateOrganizationSettings": "https://api.market.mosreg.ru/api/organization/updateSettings",
+        "webApiGetTimeZonesList": "https://api.market.mosreg.ru/api/common/gettimezonelist",
+        "webUIGetManageInfo": "/Account/GetManageUserInfo",
+        "webUIViewOrganizationSettings": "/Account/ViewOrganizationSettings",
+        "administratorGetWhiteEmails": "https://api.market.mosreg.ru/api/Administrator/UpdateWhiteEmails",
+        "administratorGetUsersList": "https://api.market.mosreg.ru/api/administrator/getuserslist",
+        "administratorGetUsersListGetUsersListForEdit": "https://api.market.mosreg.ru/api/administrator/getuserslistForEdit",
+        "webApiAdministratorUpdateUserInfo": "https://api.market.mosreg.ru/api/administrator/UpdateUserInfo",
+        "WebApiAdministratorUnblockUserWhoEnteredIncorrectPasswordUrl": "https://api.market.mosreg.ru/api/administrator/UnblockUserWhoEnteredIncorrectPassword",
+        "administratorGetWildBerriesList": "https://api.market.mosreg.ru/api/administrator/GetWildBerriesList",
+        "administratorGetExcelReport": "https://api.market.mosreg.ru/api/administrator/GetExcelReport",
+        "administratorUpdateUserEmail": "https://api.market.mosreg.ru/api/administrator/updateuseremail",
+        "administratorBlockUserEmail": "https://api.market.mosreg.ru/api/administrator/blockuseremail",
+        "administratorConfirmUserEmail": "https://api.market.mosreg.ru/api/administrator/confirmuseremail",
+        "webApiAddCodeToOrgInterestsUrl": "https://api.market.mosreg.ru/api/organization/addcodetoorganizationinterests",
+        "certificateListPage": "/Account/CertificateList",
+        "getDataToSignByParticipantForDealUrl": "https://api.market.mosreg.ru/api/Deal/GetDataToSignByParticipantForDeal",
+        "getDataToSignByCustomerForDealUrl": "https://api.market.mosreg.ru/api/Deal/GetDataToSignByCustomerForDeal",
+        "getDataForDealDocumentSignedByCustomer": "https://api.market.mosreg.ru/api/Deal/GetDataForDealDocumentSignedByCustomer",
+        "getDataForDealDocumentSignedByParticipant": "https://api.market.mosreg.ru/api/Deal/GetDataForDealDocumentSignedByParticipant",
+        "getCertificateInfo": "https://api.market.mosreg.ru/api/account/GetCertificateInfo",
+        "tradesToExcelUrl": "https://api.market.mosreg.ru/api/Trade/ExportToExcel",
+        "dealsToExcelUrl": "https://api.market.mosreg.ru/api/Deal/ExportToExcel",
+        "customersToExcelUrl": "https://api.market.mosreg.ru/api/Customers/ExportToExcel",
+        "orderIndexRedirectUrl": "/Order",
+        "webApiSaveAsDraftOrderUrl": "https://api.market.mosreg.ru/api/Order/SaveAsDraft",
+        "webApiSendOrderToParticipantUrl": "https://api.market.mosreg.ru/api/Order/SendToParticipant",
+        "editOrderurl": "/Order/Edit?id=idOfOrder",
+        "webApiCancelOrderUrl": "https://api.market.mosreg.ru/api/Order/idOfOrder/CancelOrder",
+        "WebApiApproveOrderByParticipantUrl": "https://api.market.mosreg.ru/api/Order/ApproveByParticipant",
+        "WebApiRejectOrderByParticipantUrl": "https://api.market.mosreg.ru/api/Order/RejectByParticipant",
+        "WebApiSignPaperDealUrl": "https://api.market.mosreg.ru/api/Deal/SignPaperDeal",
+        "WebApiProcessNotSignedDealAfterSevenDaysUrl": "https://api.market.mosreg.ru/api/Deal/ProcessNotSignedDealAfterSevenDays",
+        "WebApiWebApiCommentToTheCustomerUrlUrl": "https://api.market.mosreg.ru/api/Deal/CommentToTheCustomer",
+        "WebApiCommentToParticipantUrl": "https://api.market.mosreg.ru/api/Deal/CommentToParticipant",
+        "WebApiGetInfoForDealKbkUrl": "https://api.market.mosreg.ru/api/Deal/GetInfoForDealKbk",
+        "WebApiEditInfoForDealKbkUrl": "https://api.market.mosreg.ru/api/Deal/EditInfoForDealKbk",
+        "webUiViewDealByTrade": "/Deal/ViewDealByTrade",
+        "webUiViewDeal": "/Deal/ViewDeal",
+        "webUiViewTrade": "/Trade/ViewTrade/3805239",
+        "createDealOutEShop": "/Deal/CreateDealOutside",
+        "suggestionsServiceUrl": "https://suggestions.dadata.ru/suggestions/api/4_1/rs",
+        "suggestionsToken": "9b670c4aba429375079bcc7b0c43cf92b5f7219a",
+        "editDealChangingFormToPaperUrl": "/Deal/ChangeDealForm?dealId=idOfDeal",
+        "getAllOrganizationsUrl": "https://api.market.mosreg.ru/api/Organizations",
+        "webUIDownloadFileUrl": "/File/DownloadCertificate?url=urlparam",
+        "webApiGetShortParticipantInfo": "https://api.market.mosreg.ru/api/participants/participantshortinfo",
+        "webApiValidatePhysicalPersonAgreementUrl": "https://api.market.mosreg.ru/api/account/CreatePhysicalPersonAgreement",
+        "webApiProlongateTradeUrl": "https://api.market.mosreg.ru/api/trade/prolongatenottookedplacetrade",
+        "webApiGetTradeCancellationReasons": "https://api.market.mosreg.ru/api/TradeApprovement/GetTradeCancellationReasons",
+        "webApiCancelTradeRequest": "https://api.market.mosreg.ru/api/TradeApprovement/CancelTradeRequest",
+        "webApiCurrentOrganizationHaveSuperior": "https://api.market.mosreg.ru/api/organization/CurrentOrganizationHaveSuperior",
+        "WebApiExtendTradeFillingApplicationDate": "https://api.market.mosreg.ru/api/Trade/ExtendTradeFillingApplicationDate",
+        "WebApiExtendTradesFillingApplicationDate": "https://api.market.mosreg.ru/api/Trade/ExtendTradesFillingApplicationDate",
+        "WebApiGetTradesFilterContent": "https://api.market.mosreg.ru/api/Common/TradesFilterContent",
+        "WebApiGetAllOkeiCodesUrl": "https://api.market.mosreg.ru/api/Okei",
+        "WebApiPublishNeedUrl": "https://api.market.mosreg.ru/api/need/publish",
+        "WebApiSaveAsDraftNeedUrl": "https://api.market.mosreg.ru/api/need/saveasdraft",
+        "WebApiGetNeedInfoUrl": "https://api.market.mosreg.ru/api/need/getneed",
+        "WebApiEditNeedUrl": "https://api.market.mosreg.ru/api/need/edit",
+        "WebApiGetNeedsUrl": "https://api.market.mosreg.ru/api/need/getneeds",
+        "WebApiNeedsFilterContentUrl": "https://api.market.mosreg.ru/api/common/NeedsFilterContent",
+        "WebApiReportTradeUrl": "https://api.market.mosreg.ru/api/common/ReportTrade",
+        "WebApiCreateClaimSupportUrl": "https://api.market.mosreg.ru/api/Account/CreateClaimSupport",
+        "WebApiUserActivityLogsUrl": "https://api.market.mosreg.ru/api/Account/UserActivityLogs",
+        "WebApiRedirectCreateClaimSupportUrl": "https://api.market.mosreg.ru/api/common/RedirectCreateClaimSupport",
+        "WebApiRequestCallUrl": "https://api.market.mosreg.ru/api/common/RequestCall",
+        "WebApiCreateAnonymousSupportClaimUrl": "https://api.market.mosreg.ru/api/common/CreateClaimSupport",
+        "WebApiRequestFaqUrl": "https://api.market.mosreg.ru/api/common/RequestFaq",
+        "WebApiGetWildBerriesListCharityUrl": "https://api.market.mosreg.ru/api/need/GetWildBerriesListCharity",
+        "WebApiFinishNeedUrl": "https://api.market.mosreg.ru/api/need/FinishNeed",
+        "WebApiArchiveNeedUrl": "https://api.market.mosreg.ru/api/need/ArchiveNeed",
+        "WebApiCancelNeedUrl": "https://api.market.mosreg.ru/api/need/CancelNeed",
+        "WebApiGetInfoForEditUrl": "https://api.market.mosreg.ru/api/need/GetNeedForEdit",
+        "WebApiPublishByIdUrl": "https://api.market.mosreg.ru/api/need/PublishById",
+        "WebApiGetDonationStatisticUrl": "https://api.market.mosreg.ru/api/need/GetDonationStatistic",
+        "WebApiExportToExcelNeedsUrl": "https://api.market.mosreg.ru/api/need/ExportToExcelNeeds",
+        "WebApiExportToExcelOrderNeedsUrl": "https://api.market.mosreg.ru/api/Wildberries/ExportToExcelOrderNeeds",
+        "WebUiViewNeedUrl": "/Dobro/View/3805239",
+        "WebApiAdministrationArchiveWilberriesSize": "https://api.market.mosreg.ru/api/Administrator/ArchiveWilberriesSize",
+        "WebApiAdministrationArchiveWilberriesProduct": "https://api.market.mosreg.ru/api/Administrator/ArchiveWilberriesProduct",
+        "WebApiAdministrationUnzipWilberriesSize": "https://api.market.mosreg.ru/api/Administrator/UnzipWilberriesSize",
+        "WebApiAdministrationUnzipWilberriesProduct": "https://api.market.mosreg.ru/api/Administrator/UnzipWilberriesProduct",
+        "WebApiGetPhotoUrl": "https://api.market.mosreg.ru/api/UploadPhoto/GetPhoto",
+        "WebApiUploadPhotoUrl": "https://api.market.mosreg.ru/api/UploadPhoto/UploadPhoto",
+        "WebApiSwitchDeliveryStatuscUrl": "https://api.market.mosreg.ru/api/need/SwitchDeliveryStatus",
+        "WebApiGetParticipantsPayedNeedsUrl": "https://api.market.mosreg.ru/api/need/GetParticipantsPayedNeeds",
+        "WebApiGetAllOrganizatioShortInfoUrl": "https://api.market.mosreg.ru/api/need/GetAllOrganizatioShortInfo",
+        "WebApiGetPackegesUrl": "https://api.market.mosreg.ru/api/Administrator/GetPackeges",
+        "WebApiGetInfoForProlongDateUrl": "https://api.market.mosreg.ru/api/Trade/GetInfoForProlongDate",
+        "WebApiProlongTradeFillingApplicationDateUrl": "https://api.market.mosreg.ru/api/Trade/ProlongTradeFillingApplicationDate",
+        "WebApiEditFewSettingEmailsUrl": "https://api.market.mosreg.ru/api/Account/EditFewSettingEmails",
+        "WebApiAdministrationGetUrlRedirect": "https://api.market.mosreg.ru/api/Administrator/GetUrlRedirect",
+        "WebApiAdministrationSaveUrlRedirect": "https://api.market.mosreg.ru/api/Administrator/SaveUrlRedirect",
+        "webApiGetWBOrders": "https://api.market.mosreg.ru/api/wildberries/GetOrders",
+        "webApiGetOrderInfo": "https://api.market.mosreg.ru/api/Wildberries/GetOrderInfo",
+        "webApiGetPositions": "https://api.market.mosreg.ru/api/Wildberries/GetPositions",
+        "WebApiCheckBelongingToDefIndustrialUrl": "https://api.market.mosreg.ru/api/Account/CheckBelongingToDefIndustrial",
+        "WebApiUploadUrl": "https://api.market.mosreg.ru/api/Upload",
+        "WebApiGetPollUrl": "https://api.market.mosreg.ru/api/poll/GetPoll",
+        "WebApiVoteInThePollUrl": "https://api.market.mosreg.ru/api/poll/VoteInThePoll",
+        "WebApiGetPollsUrl": "https://api.market.mosreg.ru/api/poll/GetPolls",
+        "WebApiPollsSmallInfoUrl": "https://api.market.mosreg.ru/api/poll/PollsSmallInfo",
+        "WebApiGetPollStatisticUrl": "https://api.market.mosreg.ru/api/poll/GetPollStatistic",
+        "WebApiGetStatisticForPollListUrl": "https://api.market.mosreg.ru/api/poll/GetStatisticForPollList",
+        "WebApiExportVotesStatisticsToExcelUrl": "https://api.market.mosreg.ru/api/poll/ExportVotesStatisticsToExcel",
+        "WebApiGetStatisticBySelectedOptionUrl": "https://api.market.mosreg.ru/api/poll/GetStatisticBySelectedOption",
+        "WebUiPollStatisticUrl": "/Poll/PollStatistic/3805239",
+        "WebApiExportPollStatisticBySelectedOptionToWordUrl": "https://api.market.mosreg.ru/api/poll/ExportPollStatisticBySelectedOptionToWord",
+        "WebApiExportPollStatisticBySelectedOptionToExcelUrl": "https://api.market.mosreg.ru/api/poll/ExportPollStatisticBySelectedOptionToExcel",
+        "WebApiComparePollsUrl": "https://api.market.mosreg.ru/api/poll/ComparePolls",
+        "WebApiComparePollsStructureUrl": "https://api.market.mosreg.ru/api/poll/ComparePollsStructure",
+        "WebUiComparePollsUrl": "/Poll/PollComparison",
+        "WebApiCheckMandatoryPollsUrl": "https://api.market.mosreg.ru/api/poll/CheckMandatoryPolls",
+        "WebApiPassingPollUrl": "/Poll/PassingPoll/3805239",
+        "webApiGetEventQueueAdminUrl": "https://api.market.mosreg.ru/api/Administrator/GetEventQueueAdmin",
+        "webApiGetEventQueueCountUrl": "https://api.market.mosreg.ru/api/Administrator/GetEventQueueCount",
+        "WebApiIsUserHaveUnreadNotification": "https://api.market.mosreg.ru/api/Notification/IsUserHaveUnreadNotification",
+        "webApiGetEventQueueCardAdminUrl": "https://api.market.mosreg.ru/api/Administrator/GetEventQueueCardAdmin/",
+        "webApiResetSendingEventUrl": "https://api.market.mosreg.ru/api/Administrator/ResetSendingEvent/",
+        "webApiGetFilterQueueAdminUrl": "https://api.market.mosreg.ru/api/Administrator/GetFilterQueueAdmin",
+        "webApiCreateFaqCategoryUrl": "https://api.market.mosreg.ru/api/Administrator/CreateFaqCategory",
+        "webApiCreateFaqUrl": "https://api.market.mosreg.ru/api/Administrator/CreateFaq",
+        "webApiEditFaqCategoryUrl": "https://api.market.mosreg.ru/api/Administrator/EditFaqCategory",
+        "webApiEditFaqUrl": "https://api.market.mosreg.ru/api/Administrator/EditFaq",
+        "webApiGetFaqCategoryShortWithFlagListUrl": "https://api.market.mosreg.ru/api/Administrator/GetFaqCategoryShortWithFlagList",
+        "webApiGetFaqCategoryShortWithFlagNumberListUrl": "https://api.market.mosreg.ru/api/Administrator/GetFaqCategoryShortWithFlagNumberList",
+        "webApiFillIndexNumberFaqCategoryUrl": "https://api.market.mosreg.ru/api/Administrator/FillIndexNumberFaqCategory",
+        "webApiDeleteReturnFaqCategoryUrl": "https://api.market.mosreg.ru/api/Administrator/DeleteReturnFaqCategory",
+        "webApiGetFaqCategoryShortListUrl": "https://api.market.mosreg.ru/api/Administrator/GetFaqCategoryShortList/",
+        "webApiDeleteReturnFaqUrl": "https://api.market.mosreg.ru/api/Administrator/DeleteReturnFaq",
+        "webApiFillIndexNumberFaqUrl": "https://api.market.mosreg.ru/api/Administrator/FillIndexNumberFaq",
+        "webApiGetFaqShortListUrl": "https://api.market.mosreg.ru/api/Administrator/GetFaqShortList/",
+        "webApiGetFaqShortWithFlagListUrl": "https://api.market.mosreg.ru/api/Administrator/GetFaqShortWithFlagList/",
+        "webApiGetFaqShortWithNumberListUrl": "https://api.market.mosreg.ru/api/Administrator/GetFaqShortWithNumberList/",
+        "webApiGetFaqShortWithContentUrl": "https://api.market.mosreg.ru/api/Administrator/GetFaqShortWithContent/",
+        "webApiGetFaqCategoriesUrl": "https://api.market.mosreg.ru/api/common/GetFaqCategories",
+        "webApiGetFaqQuestionsUrl": "https://api.market.mosreg.ru/api/common/GetFaqQuestions/",
+        "webApiFaqGlobalSearchUrl": "https://api.market.mosreg.ru/api/common/FaqGlobalSearch/",
+        "webApiFaqSearchByCategoryUrl": "https://api.market.mosreg.ru/api/common/FaqSearchByCategory/",
+        "webApiGetOrganizationForMedicinesUrl": "https://api.market.mosreg.ru/api/Administrator/GetOrganizationForMedicines",
+        "webApiWebApiSwitchOrganizationMedicinesUrlUrl": "https://api.market.mosreg.ru/api/Administrator/SwitchOrganizationMedicines/",
+        "WebApiGetKoz2ForLicenseUrl": "https://api.market.mosreg.ru/api/Administrator/GetKoz2ForLicense",
+        "WebApiGetKoz2InfoUrl": "https://api.market.mosreg.ru/api/Administrator/GetKoz2Info",
+        "WebApiSwitchKoz2ForLicenseUrl": "https://api.market.mosreg.ru/api/Administrator/SwitchKoz2ForLicense/",
+        "WebApiCreateNewKoz2ValueUrl": "https://api.market.mosreg.ru/api/Administrator/CreateNewKoz2Value/",
+        "webApiAdministratorToggleAutoBlockUrl": "https://api.market.mosreg.ru/api/administrator/ToggleAutoBlock",
+        "webApiAdministratorGetAutoBlockInfoUrl": "https://api.market.mosreg.ru/api/administrator/GetAutoBlockInfo",
+        "webApiAdministratorSetAutoBlockInfoUrl": "https://api.market.mosreg.ru/api/administrator/SetAutoBlockInfo",
+        "WebApiAdministratorSettingTheNumberOfCommentsUrl": "https://api.market.mosreg.ru/api/Administrator/SettingTheNumberOfComments",
+        "WebApiAdministratorGetNumberOfCommentsUrl": "https://api.market.mosreg.ru/api/Administrator/GetNumberOfComments",
+        "webApiWebApiChekOrganizationUrlUrl": "https://api.market.mosreg.ru/api/account/ChekOrganization",
+        "WebApiAdministrationGetNumberOfCancellationUrl": "https://api.market.mosreg.ru/api/Administrator/GetNumberOfcancellation",
+        "WebApiAdministrationAddNumberOfCancellationUrl": "https://api.market.mosreg.ru/api/Administrator/AddNumberOfCancellation"
+    },
+    "signOutUrl": "/Account/SignOut"
+}
+</script>
+<script src="/Scripts/app-config.js"></script>
+
+
+    
+        <script src="/bundles/documents?v=s87EQE-e-4evPQwWvPtFYm-0TX3QE3tUt0nP3c64pcQ1"></script>
+
+        <script type="text/javascript" nonce="Ee47LG2rQuaJu3La5FgQR4ThViMbVHUu26+Pg0v4qNM=">
+            $(document).ready(function() {
+
+                $('.my-tooltip').tooltipster({
+                    contentCloning: true,
+                    theme: 'tooltipster-light',
+                    interactive:true,
+                    side:'right',
+                    distance:30
+                });
+
+            });
+
+            var docVm = new DocumentVm();
+            docVm.docsLink('https://api.market.mosreg.ru/api/Trade/3805239/GetTradeDocuments');
+            docVm.Title('Документы закупки');
+            docVm.RefreshDocuments();
+            koVMs.documentsVM = docVm;
+        </script>
+    
+
+
+    <footer class="footer2">
+    <div class="modal fade" id="modal4" tabindex="-1" role="dialog" aria-labelledby="exampleModalCenterTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document" style="max-width: 1000px;">
+            <div class="modal-content">
+                <div class="modal-header" style="background: #fff;">
+                    <h5 class="modal-title" id="exampleModalLongTitle"></h5>
+                    <span class="closeButton" data-dismiss="modal">
+                        <svg height="22px" width="22px" version="1.1" id="Capa_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px"
+                             y="0px" viewBox="0 0 174.239 174.239" style="enable-background: new 0 0 174.239 174.239;" xml:space="preserve">
+                            <g>
+                                <path fill="#2148b1" d="M87.12,0C39.082,0,0,39.082,0,87.12s39.082,87.12,87.12,87.12s87.12-39.082,87.12-87.12S135.157,0,87.12,0z M87.12,159.305c-39.802,0-72.185-32.383-72.185-72.185S47.318,14.935,87.12,14.935s72.185,32.383,72.185,72.185S126.921,159.305,87.12,159.305z"/>
+
+
+
+                                <path fill="#2148b1" d="M120.83,53.414c-2.917-2.917-7.647-2.917-10.559,0L87.12,76.568L63.969,53.414c-2.917-2.917-7.642-2.917-10.559,0s-2.917,7.642,0,10.559l23.151,23.153L53.409,110.28c-2.917,2.917-2.917,7.642,0,10.559c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.824-0.729,5.28-2.188L87.12,97.686l23.151,23.153c1.458,1.458,3.369,2.188,5.28,2.188c1.911,0,3.821-0.729,5.28-2.188c2.917-2.917,2.917-7.642,0-10.559L97.679,87.127l23.151-23.153C123.747,61.057,123.747,56.331,120.83,53.414z"/>
+
+
+
+                            </g>
+                        </svg>
+                    </span>
+                </div>
+                <div class="modal-body">
+                    <div class="modal-body-interior">
+                        <div id="modal-username" class="headers-modal">Уважаемый </div>
+                        <div class="headers-modal">Добро пожаловать в Электронный магазин Московской области!</div>
+                        <div class="modal-text">Если вы впервые на нашем ресурсе, рекомендуем ознакомится с инструкциями по работе в Электронном магазине, а также с Регламентом работы Электронного магазина по 
+                            <a class="modal-a" href="/Info" target="_blank">ссылке</a>.
+                            </div>
+                        <div class="headers-modal">Внимание!</div>
+                        <div class="modal-text">Для возможности участия в закупках Электронного магазина необходим сертификат электронно-цифровой подписи закрепленный за Вашей учетной записью в Электронном магазине, а также заполнение обязательных полей (отмеченных знаком *) в Вашем личном кабинете.</div>
+                        <div class="informationAboutCustomer__title-button">
+                            <a class="btn goToPurchase button-body-modal" href="/Account/EditUserInfo" target="_blank">Перейти к заполнению</a>
+                        </div>
+                        <div class="modal-footer">
+                            <div class="checkboxContainer checkboxContainer-modal">
+                                <p class="checkContent">
+                                    <label>
+                                        <input id="modal4-checkbox" type="checkbox" class="providerNoSistems" >
+                                        <span>Больше не показывать</span>
+                                    </label>
+                                </p>
+                            </div>
+                            <button type="button" class="approve btn agree" data-dismiss="modal">Прочитано</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="wrapper">
+        <div class="footer2__main">
+            <div class="footer2__main-sectionUl sectionUl">
+                <ul class="sectionUl__ul">
+                    <li class="sectionUl__ul-liHeader">Электронный магазин</li>
+                    <li class="sectionUl__ul-li"><a href="/Trade">Закупки</a></li>
+                    <li class="sectionUl__ul-li"><a href="/ParticipantOffer">Предложения о продаже</a></li>
+                    <li class="sectionUl__ul-li"><a href="/Participant">Реестр поставщиков</a></li>
+                    <li class="sectionUl__ul-li"><a href="/Customer">Реестр заказчиков</a></li>
+                </ul>
+            </div>
+            <div class="footer2__main-sectionUl sectionUl">
+                <ul class="sectionUl__ul">
+                    <li class="sectionUl__ul-liHeader">О ресурсе</li>
+                    <li class="sectionUl__ul-li"><a href="/Info">Информационные материалы</a></li>
+                    <li class="sectionUl__ul-li"><a href="http://easuz.mosreg.ru/" target="_blank">Портал ЕАСУЗ МО</a></li>
+                </ul>
+            </div>
+            <div class="footer2__main-sectionUl sectionUl">
+                <ul class="sectionUl__ul">
+                    <li class="sectionUl__ul-liHeader">Помощь</li>
+                    <li class="sectionUl__ul-li"><a href="https://easuz.mosreg.ru/support/?systemName=em" target="_blank">Техническая поддержка</a></li>
+                </ul>
+            </div>
+
+            <div class="footer2__main-sectionMedia sectionMedia">
+                <div class="sectionMedia__iconBlock">
+                    <a href="https://t.me/konkurenTEAM" class="sectionMedia__iconBlock-img" target="_blank">
+                                            <svg width="19" height="19" viewBox="0 0 19 19" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                                <path d="M2.1455 10.0184C7.37666 7.74166 14.1462 4.96589 15.0806 4.5817C17.5318 3.57615 18.2839 3.76886 17.9089 5.99574C17.6396 
+                                                        7.5963 16.8625 12.8954 16.2432 16.1937C15.8756 18.1496 15.0511 18.3815 13.7545 17.5353C13.131 17.128 9.98391 
+                                                        15.0692 9.30088 14.5857C8.67737 14.1451 7.81745 13.6152 8.89589 
+                                                        12.5713C9.27966 12.1995 11.7953 9.82317 13.7554 7.97348C14.0122 7.73054 13.6896 7.33153 13.3932 7.5263C10.7514 
+                                                        9.25945 7.08863 11.665 6.62245 11.9784C5.9182 12.4515 5.24183 
+                                                        12.6685 4.02769 12.3235C3.11032 12.0628 2.21418 11.7519 1.86538 11.6333C0.522214 11.1771 0.841045 10.5862 2.1455 10.0184Z" fill="white"/>
+                                            </svg>
+                                        </a>
+                    <!---->
+                    <a href="https://vk.com/kkp_mo" class="sectionMedia__iconBlock-img" target="_blank">
+                        <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" id="Capa_1" x="0px" y="0px" width="22px" height="22px" viewBox="0 0 548.358 548.358" style="enable-background: new 0 0 548.358 548.358;" xml:space="preserve">
+                            <g>
+                                <g>
+                                    <path d="M545.451,400.298c-0.664-1.431-1.283-2.618-1.858-3.569c-9.514-17.135-27.695-38.167-54.532-63.102l-0.567-0.571   l-0.284-0.28l-0.287-0.287h-0.288c-12.18-11.611-19.893-19.418-23.123-23.415c-5.91-7.614-7.234-15.321-4.004-23.13   c2.282-5.9,10.854-18.36,25.696-37.397c7.807-10.089,13.99-18.175,18.556-24.267c32.931-43.78,47.208-71.756,42.828-83.939   l-1.701-2.847c-1.143-1.714-4.093-3.282-8.846-4.712c-4.764-1.427-10.853-1.663-18.278-0.712l-82.224,0.568   c-1.332-0.472-3.234-0.428-5.712,0.144c-2.475,0.572-3.713,0.859-3.713,0.859l-1.431,0.715l-1.136,0.859   c-0.952,0.568-1.999,1.567-3.142,2.995c-1.137,1.423-2.088,3.093-2.848,4.996c-8.952,23.031-19.13,44.444-30.553,64.238   c-7.043,11.803-13.511,22.032-19.418,30.693c-5.899,8.658-10.848,15.037-14.842,19.126c-4,4.093-7.61,7.372-10.852,9.849   c-3.237,2.478-5.708,3.525-7.419,3.142c-1.715-0.383-3.33-0.763-4.859-1.143c-2.663-1.714-4.805-4.045-6.42-6.995   c-1.622-2.95-2.714-6.663-3.285-11.136c-0.568-4.476-0.904-8.326-1-11.563c-0.089-3.233-0.048-7.806,0.145-13.706   c0.198-5.903,0.287-9.897,0.287-11.991c0-7.234,0.141-15.085,0.424-23.555c0.288-8.47,0.521-15.181,0.716-20.125   c0.194-4.949,0.284-10.185,0.284-15.705s-0.336-9.849-1-12.991c-0.656-3.138-1.663-6.184-2.99-9.137   c-1.335-2.95-3.289-5.232-5.853-6.852c-2.569-1.618-5.763-2.902-9.564-3.856c-10.089-2.283-22.936-3.518-38.547-3.71   c-35.401-0.38-58.148,1.906-68.236,6.855c-3.997,2.091-7.614,4.948-10.848,8.562c-3.427,4.189-3.905,6.475-1.431,6.851   c11.422,1.711,19.508,5.804,24.267,12.275l1.715,3.429c1.334,2.474,2.666,6.854,3.999,13.134c1.331,6.28,2.19,13.227,2.568,20.837   c0.95,13.897,0.95,25.793,0,35.689c-0.953,9.9-1.853,17.607-2.712,23.127c-0.859,5.52-2.143,9.993-3.855,13.418   c-1.715,3.426-2.856,5.52-3.428,6.28c-0.571,0.76-1.047,1.239-1.425,1.427c-2.474,0.948-5.047,1.431-7.71,1.431   c-2.667,0-5.901-1.334-9.707-4c-3.805-2.666-7.754-6.328-11.847-10.992c-4.093-4.665-8.709-11.184-13.85-19.558   c-5.137-8.374-10.467-18.271-15.987-29.691l-4.567-8.282c-2.855-5.328-6.755-13.086-11.704-23.267   c-4.952-10.185-9.329-20.037-13.134-29.554c-1.521-3.997-3.806-7.04-6.851-9.134l-1.429-0.859c-0.95-0.76-2.475-1.567-4.567-2.427   c-2.095-0.859-4.281-1.475-6.567-1.854l-78.229,0.568c-7.994,0-13.418,1.811-16.274,5.428l-1.143,1.711   C0.288,140.146,0,141.668,0,143.763c0,2.094,0.571,4.664,1.714,7.707c11.42,26.84,23.839,52.725,37.257,77.659   c13.418,24.934,25.078,45.019,34.973,60.237c9.897,15.229,19.985,29.602,30.264,43.112c10.279,13.515,17.083,22.176,20.412,25.981   c3.333,3.812,5.951,6.662,7.854,8.565l7.139,6.851c4.568,4.569,11.276,10.041,20.127,16.416   c8.853,6.379,18.654,12.659,29.408,18.85c10.756,6.181,23.269,11.225,37.546,15.126c14.275,3.905,28.169,5.472,41.684,4.716h32.834   c6.659-0.575,11.704-2.669,15.133-6.283l1.136-1.431c0.764-1.136,1.479-2.901,2.139-5.276c0.668-2.379,1-5,1-7.851   c-0.195-8.183,0.428-15.558,1.852-22.124c1.423-6.564,3.045-11.513,4.859-14.846c1.813-3.33,3.859-6.14,6.136-8.418   c2.282-2.283,3.908-3.666,4.862-4.142c0.948-0.479,1.705-0.804,2.276-0.999c4.568-1.522,9.944-0.048,16.136,4.429   c6.187,4.473,11.99,9.996,17.418,16.56c5.425,6.57,11.943,13.941,19.555,22.124c7.617,8.186,14.277,14.271,19.985,18.274   l5.708,3.426c3.812,2.286,8.761,4.38,14.853,6.283c6.081,1.902,11.409,2.378,15.984,1.427l73.087-1.14   c7.229,0,12.854-1.197,16.844-3.572c3.998-2.379,6.373-5,7.139-7.851c0.764-2.854,0.805-6.092,0.145-9.712   C546.782,404.25,546.115,401.725,545.451,400.298z" data-original="#000000" class="active-path" data-old_color="#ffffff" fill="#ffffff"></path>
+                                </g>
+                            </g>
+                        </svg>
+                    </a>                    
+                </div>
+                
+                <p class="sectionMedia__copyright" style="text-indent: 0ch;"><a href="http://zakaz-mo.mosreg.ru/" target="_blank">©2026, Комитет по конкурентной политике Московской области</a></p>
+            </div>
+        </div>
+    </div>
+</footer>
+
+    
+<script src="/Content/Redesign/js/moment.js"></script>
+<script src="/Content/Redesign/js/moment.ru.js"></script>
+<script src="/Scripts/viewmodels/account/changePasswordViewModel.js"></script>
+<script type="text/javascript" nonce="Ee47LG2rQuaJu3La5FgQR4ThViMbVHUu26+Pg0v4qNM=">
+
+
+const path = window.location.href;
+
+
+const attr = path.split('/');
+const part = attr[attr.length - 2];
+
+
+
+$("#resetPassword").validate({
+    rules: {
+      passwordOld: "required",
+      passwordNew: "required",
+      passwordRepeat: "required",
+
+      passwordNew: {
+        required: true,
+        minlength: 5
+      },
+      passwordRepeat: {
+        required: true,
+        equalTo: "#passwordNew"
+      },
+    },
+    messages: {
+      passwordOld: "Поле обязательно для заполнения",
+
+      passwordNew: {
+        required: "Поле обязательно для заполнения",
+        minlength: "Введите минимум 5 символов"
+      },
+      passwordRepeat: {
+        required: "Поле обязательно для заполнения",
+        equalTo: "Пароли должны совпадать"
+      },
+    },
+    submitHandler: function () {
+      setTimeout(function() {
+        koVMs.passwordVm.onSaveActionBtnClick();
+      }, 200)
+
+    }
+  });
+
+   $('#modal_password').on('shown.bs.modal', function (e) {
+     $('.form__icon-eye').on('click', function() {
+         var x = $(this).closest('.form__input-block').find('.form__input');
+
+         if (x.attr('type') === "password") {
+           x.attr('type', 'text');
+           $(this).closest('.form__input-block').removeClass('password')
+         } else {
+           x.attr('type', 'password')
+           $(this).closest('.form__input-block').addClass('password')
+         }
+       });
+   })
+   koVMs.passwordVm = new changePasswordVm();
+
+
+
+</script>
+
+<script src="/Scripts/footer-common.js"></script>
+<script src="/Scripts/footer-init.js"></script>
+
+<script nonce="Ee47LG2rQuaJu3La5FgQR4ThViMbVHUu26+Pg0v4qNM=">
+    ajaxHelpers.sendRequest('https://api.market.mosreg.ru/api/Common/GetActualSystemNotifications', 'GET')
+        .done(function(messages) {
+            _.each(messages,
+                function(message) {
+                    var x = getCookie(message.Id);
+                    if (x === undefined) {
+                        if (window.matchMedia('(max-width: 767px)').matches) {
+                            $('#systemNoteIconMobile').css("display", "block");
+                        } else {
+                            $('#systemNoteIcon').css("display", "block");
+                        }
+                        $('.messageHeader__message-text').html(message.NoticeText);
+                        $('#SystemNotificationRead').attr('data-id', message.Id);
+                    }
+                });
+        });
+</script>
+
+<script src="/Scripts/system-notifications.js"></script>
+    <link href="/Content/layout2-overrides.css" rel="stylesheet" />
+
+
+
+    <div class="feedback-widget">
+        <div class="feedback-widget-icon">
+            <img src="/Content/Redesign/img/feedback-icon.svg" alt="" />
+
+            <img class="active-icon" src="/Content/Redesign/img/feedback-icon-active.svg" alt="" />
+        </div>
+
+        <div class="feedback-widget-content feedback-widget-content1" id="feedback-widget-content1">
+
+            <div class="feedback-widget-item">
+                <img src="/Content/Redesign/img/feedback-icon2.svg" alt="" />
+
+                <div class="feedback-widget-menu-item">Заказать звонок</div>
+
+                <button data-action="openCallback"></button>
+            </div>
+        </div>
+        <div class="feedback-widget-content feedback-widget-content2" id="feedback-widget-content2">
+
+            <div class="feedback-widget-item">
+                <img src="/Content/Redesign/img/feedback-icon4.svg" alt="" />
+
+                <div class="feedback-widget-menu-item">Вопрос-Ответ</div>
+
+                <a href="/common/Questions" class="ref"></a>
+            </div>
+        </div>
+
+        <div class="feedback-widget-content feedback-widget-content3" id="feedback-widget-content3">
+            <div class="feedback-widget-item">
+                <img src="/Content/Redesign/img/feedback-icon3.svg" alt="" />
+
+                    <div class="feedback-widget-menu-item">Техническая поддержка</div>
+
+                
+                <button data-action="openCreateClaim"></button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/Content/Redesign/js/ckeditor/ckeditor.js"></script>
+
+    <script src="/Scripts/layout-feedback-widget.js"></script>
+
+
+
+</body>
+</html>
+
+
+
