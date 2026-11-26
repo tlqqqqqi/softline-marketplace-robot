@@ -5,7 +5,9 @@ Policy per attempt:
   Retry-After (capped), then move to the next model;
 - bad output (not JSON, schema mismatch in `parse`, refusal, truncation) or permanent error (4xx):
   move to the next model at once;
-- no model left: ChainDead (the caller leaves the lot for manager review).
+- no model left: ChainDead (the caller leaves the lot for manager review). `ChainDead.retryable` is True
+  when the last model ran out of retries on temporary errors (worth a later retry), False when it gave
+  bad output or a permanent error (a retry would replay the same failure).
 
 Usage from a stage:
 
@@ -16,7 +18,8 @@ Usage from a stage:
 
 `parse` receives the decoded JSON and returns the typed result; raising pydantic.ValidationError,
 ValueError, KeyError or TypeError counts as bad output. `models=[...]` overrides the chain (e.g.
-pick_sku escalating to the fallback model when confidence < 0.8).
+pick_sku escalating to the fallback model when confidence < 0.8); `is_fallback=True` logs such a run as a
+fallback call.
 """
 
 from __future__ import annotations
@@ -65,9 +68,10 @@ class CallMeta:
 class ChainDead(LlmError):
     """Every model in the chain failed for this call."""
 
-    def __init__(self, detail: str, *, attempts: int) -> None:
+    def __init__(self, detail: str, *, attempts: int, retryable: bool = False) -> None:
         super().__init__(detail)
         self.attempts = attempts
+        self.retryable = retryable
 
 
 class LlmChain:
@@ -105,12 +109,15 @@ class LlmChain:
         schema_name: str,
         parse: Callable[[object], T],
         models: Sequence[ModelSpec] | None = None,
+        is_fallback: bool | None = None,
     ) -> tuple[T, CallMeta]:
         order = list(models) if models else [self.primary, *([self.fallback] if self.fallback else [])]
         errors: list[str] = []
         total = 0
+        retryable = False
+        forced_fallback = is_fallback
         for index, spec in enumerate(order):
-            is_fallback = models is None and index > 0
+            is_fallback = forced_fallback if forced_fallback is not None else (models is None and index > 0)
             for attempt in range(1, self.attempts_per_model + 1):
                 total += 1
                 started = time.monotonic()
@@ -135,6 +142,7 @@ class LlmChain:
                     rec.error = f"temporary: {exc.detail}"
                     await self._log(rec, started)
                     errors.append(f"{spec.model}#{attempt}: {rec.error}")
+                    retryable = True
                     if attempt < self.attempts_per_model:
                         delay = min(exc.retry_after or 1.0, _RETRY_AFTER_CAP_SECONDS)
                         await self._sleep(delay)
@@ -143,6 +151,11 @@ class LlmChain:
                 except (LlmBadOutputError, LlmPermanentError) as exc:
                     kind = "bad_output" if isinstance(exc, LlmBadOutputError) else "permanent"
                     rec.error = f"{kind}: {exc.detail}"
+                    retryable = False
+                    if isinstance(exc, LlmBadOutputError) and rec.tokens_in is None:  # billable refusal/truncation
+                        rec.resolved_model = exc.resolved_model or rec.resolved_model
+                        rec.tokens_in, rec.tokens_out = exc.tokens_in, exc.tokens_out
+                        rec.cost_usd = exc.cost_usd if isinstance(exc.cost_usd, Decimal) else None
                     await self._log(rec, started)
                     errors.append(f"{spec.model}#{attempt}: {rec.error}")
                     break
@@ -153,7 +166,7 @@ class LlmChain:
                     is_fallback=is_fallback, attempts=total, latency_ms=rec.latency_ms or 0,
                     tokens_in=rec.tokens_in, tokens_out=rec.tokens_out, cost_usd=rec.cost_usd, call_id=call_id,
                 )
-        raise ChainDead("; ".join(errors) or "no models configured", attempts=total)
+        raise ChainDead("; ".join(errors) or "no models configured", attempts=total, retryable=retryable)
 
     async def _log(self, rec: LlmCallRecord, started: float) -> int | None:
         rec.latency_ms = int((time.monotonic() - started) * 1000)
