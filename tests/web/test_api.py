@@ -218,3 +218,9 @@ async def test_spa_served_with_client_route_fallback(tmp_path, database_url):
         assert (await c.get("/deals/5")).text == "<div id=app></div>"
         assert (await c.get("/assets/a.js")).text == "console.log(1)"
         assert (await c.get("/api/nope")).status_code == 404
+
+
+async def test_me(ctx):
+    client, anon, *_ = ctx
+    assert (await client.get("/api/me")).json() == {"login": "jury"}
+    assert (await anon.get("/api/me")).status_code == 401

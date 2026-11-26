@@ -66,6 +66,11 @@ async def login(body: S.LoginIn, request: Request, response: Response,
     return S.LoginOut(login=user.login)
 
 
+@private.get("/me", response_model=S.LoginOut)
+async def me(user: str = Depends(auth.require_user)) -> S.LoginOut:
+    return S.LoginOut(login=user)
+
+
 @private.post("/logout")
 async def logout(response: Response) -> dict:
     response.delete_cookie(auth.COOKIE)
