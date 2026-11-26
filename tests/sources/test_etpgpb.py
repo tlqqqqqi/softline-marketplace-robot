@@ -145,6 +145,54 @@ def test_card_enrichment(reg):
     assert ("msp_only" in out.evidence) is exp["smp_hint"]
     assert out.evidence["items"].source == "card" and out.evidence["items"].url == lot.url
     assert out.raw["card"]["fields"]["Номер закупки"] == reg
+    if exp["vat"]:
+        assert out.evidence["nmc_with_vat"].quote.startswith("Начальная цена с НДС: ")
+        assert out.evidence["nmc"].quote == f"Начальная цена с НДС: {out.raw['card']['fields']['Начальная цена с НДС']}"
+    else:
+        assert "nmc_with_vat" not in out.evidence
+        assert out.evidence.get("nmc") == lot.evidence.get("nmc")
+
+
+def _row(**attrs):
+    data = json.loads(LISTING)
+    row = next(r for r in data["data"] if r["attributes"]["registry_number"] == "1053714")
+    row["attributes"].update(attrs)
+    (lot,) = EtpgpbSource(None).parse(SourcePage(payload=json.dumps({"data": [row]}).encode(), page_number=1))
+    return lot
+
+
+def test_currency_is_none_without_explicit_data():
+    lot = _row(currency_name=None)
+    assert lot.nmc == Decimal("16829.99") and lot.currency is None
+    html = (FIX / "card-1053714.html").read_text().replace("Валюта", "Прочее").replace("₽", "")
+    out = enrich(lot, html)
+    assert out.nmc == Decimal("16829.99") and out.currency is None
+
+
+def test_currency_from_rouble_sign_when_no_currency_field():
+    html = (FIX / "card-1053714.html").read_text().replace("Валюта", "Прочее")
+    out = enrich(_row(currency_name=None), html)
+    assert out.currency == "RUB" and out.evidence["currency"].quote.endswith("₽")
+
+
+def test_unstated_card_price_keeps_listing_price_quote():
+    lot = _row()
+    html = (FIX / "card-1053988.html").read_text()  # «Начальная цена с НДС: Не указано»
+    out = enrich(lot, html)
+    assert out.nmc == Decimal("16829.99") and out.nmc_with_vat is None
+    assert out.evidence["nmc"] == lot.evidence["nmc"]
+
+
+def test_off_list_and_relative_document_urls():
+    lot = _row()
+    html = (FIX / "card-1053714.html").read_text().replace(
+        'href="https://etp.gpb.ru/file/get/t/PriceOrderDocument/id/1429215',
+        'href="https://evil.example.com/file/get/t/PriceOrderDocument/id/1429215')
+    html = html.replace("</body>", '<div class="procedureDocItem"><a href="/files/rel.pdf">rel.pdf</a></div></body>')
+    out = enrich(lot, html)
+    assert [(d.name, d.url) for d in out.docs] == [("rel.pdf", "https://etpgpb.ru/files/rel.pdf")]
+    assert out.raw["dropped_docs"][0]["url"].startswith("https://evil.example.com/")
+    assert "evil.example.com" in out.evidence["docs"].quote
 
 
 @respx.mock

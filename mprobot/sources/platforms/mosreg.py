@@ -22,9 +22,10 @@ from decimal import Decimal, InvalidOperation
 
 from selectolax.lexbor import LexborHTMLParser
 
-from mprobot.core.models import DocRef, Evidence, LotCandidate, LotItem, SourceCursor, SourcePage
+from mprobot.core.models import Evidence, LotCandidate, LotItem, SourceCursor, SourcePage
 from mprobot.core.queries import SEARCH_QUERIES, text_mentions_software
 from mprobot.sources.base import BaseSource, ParsedLots, SourceDescriptor
+from mprobot.sources.doc_links import filter_doc_links
 from mprobot.sources.http import RateLimiter, SourceHttpClient, retrying_request_capped
 
 API = "https://api.market.mosreg.ru"
@@ -108,6 +109,15 @@ def parse_card(html: str) -> dict:
     }
 
 
+def region_from_address(address: str) -> str | None:
+    """«140405, Московская обл, Коломна г, ...» -> «Московская область»; «г. Москва» -> «Москва»."""
+    if re.search(r"московск\w*(\s+обл|,)", address, re.IGNORECASE):
+        return "Московская область"
+    if re.search(r"(^|[\s,])г\.?\s*москва\b", address, re.IGNORECASE):
+        return "Москва"
+    return None
+
+
 class MosregSource(BaseSource):
     name = "mosreg"
     supports_card = True
@@ -169,7 +179,7 @@ class MosregSource(BaseSource):
             url=card_url(row["Id"]),
             title=title,
             customer_name=_clean(row["CustomerFullName"]) if row.get("CustomerFullName") else None,
-            region="Московская область",
+            region=None,  # not in the listing; the card address gives it
             nmc=nmc,
             nmc_with_vat=None,  # «в т.ч. НДС при наличии»: VAT basis not stated
             currency="RUB" if nmc is not None else None,
@@ -188,6 +198,16 @@ class MosregSource(BaseSource):
         return enrich(lot, html, json.loads(docs_json))
 
 
+def _item_quote(i: LotItem) -> str:
+    name = i.name if len(i.name) <= 120 else i.name[:119] + "…"
+    parts = [f"{name} x {i.qty} {i.unit or ''}".strip()]
+    if i.unit_price is not None:
+        parts.append(f"по {i.unit_price} ₽ (в т.ч. НДС при наличии)")
+    if i.okpd2:
+        parts.append(f"ОКПД2 {i.okpd2}")
+    return ", ".join(parts)
+
+
 def enrich(lot: LotCandidate, html: str, documents: list[dict]) -> LotCandidate:
     """Pure: merge card HTML + documents JSON into the listing lot."""
     url = card_url(lot.external_id)
@@ -195,8 +215,8 @@ def enrich(lot: LotCandidate, html: str, documents: list[dict]) -> LotCandidate:
     fields = card["fields"]
     evidence = dict(lot.evidence)
 
-    def ev(key: str, quote: str) -> None:
-        evidence[key] = Evidence(quote=quote[:500], source="card", url=url)
+    def ev(key: str, quote: str, limit: int = 500) -> None:
+        evidence[key] = Evidence(quote=quote[:limit], source="card", url=url)
 
     changes: dict = {}
     name = fields.get("Полное наименование")
@@ -216,9 +236,9 @@ def enrich(lot: LotCandidate, html: str, documents: list[dict]) -> LotCandidate:
         changes["nmc"] = _num(mck)
         changes["currency"] = "RUB"
         ev("nmc", f"МЦК, ₽: {mck}")
-    changes["msp_only"] = card["smp"]
-    ev("msp_only", "СМП: Закупка, участниками которой являются только субъекты МСП" if card["smp"]
-       else "флаг СМП на карточке отсутствует")
+    if card["smp"]:  # only the badge is explicit; its absence proves nothing
+        changes["msp_only"] = True
+        ev("msp_only", "СМП: Закупка, участниками которой являются только субъекты МСП")
     contract_bits = [
         f"{k}: {fields[k]}" for k in ("Платформа источник", "Плановая дата заключения договора",
                                       "р/н лота позиции плана-графика ЕАСУЗ") if fields.get(k)
@@ -227,7 +247,10 @@ def enrich(lot: LotCandidate, html: str, documents: list[dict]) -> LotCandidate:
         changes["contract_text"] = "; ".join(contract_bits)
         ev("contract_text", changes["contract_text"])
     address = fields.get("Адрес места нахождения")
-    if address:
+    region = region_from_address(address) if address else None
+    changes["region"] = region
+    evidence.pop("region", None)
+    if region:
         ev("region", f"Адрес места нахождения: {address}")
 
     items = []
@@ -245,16 +268,22 @@ def enrich(lot: LotCandidate, html: str, documents: list[dict]) -> LotCandidate:
         ))
     if items:
         changes["items"] = tuple(items)
-        ev("items", "; ".join(f"{i.name} x {i.qty} {i.unit or ''}".strip() for i in items))
-    changes["docs"] = tuple(
-        DocRef(name=d.get("FileName") or d.get("UserFileNameFromOuterSystem") or "document", url=d["Url"])
-        for d in documents if d.get("Url")
+        ev("items", "; ".join(_item_quote(i) for i in items), limit=2000)
+    docs, dropped = filter_doc_links(
+        ((d.get("FileName") or d.get("UserFileNameFromOuterSystem") or "document", d["Url"])
+         for d in documents if d.get("Url")),
+        url, DESCRIPTOR.allowlist,
     )
+    changes["docs"] = docs
+    if dropped:
+        ev("docs", "отброшены ссылки вне площадки: " + ", ".join(d["url"] for d in dropped))
     evidence["payment_text"] = Evidence(
         quote="Условия оплаты на карточке не указаны (см. проект контракта во вложениях)", source="card", url=url
     )
     raw = {**lot.raw, "card": {"fields": fields, "items": card["items"], "smp": card["smp"]},
            "documents": documents}
+    if dropped:
+        raw["dropped_docs"] = dropped
     return replace(lot, raw=raw, evidence=evidence, **changes)
 
 

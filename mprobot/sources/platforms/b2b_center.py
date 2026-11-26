@@ -58,8 +58,14 @@ def _msk(value: str | None) -> datetime | None:
     return datetime.strptime(value.strip(), "%d.%m.%Y %H:%M").replace(tzinfo=MSK)
 
 
-def procedure_type(row: dict) -> str:
-    return "Простая закупка" if row.get("is_simple_purchase") else "Торговая процедура"
+def procedure_type(row: dict) -> str | None:
+    """Only an explicit boolean `is_simple_purchase` names the procedure; anything else is unknown."""
+    flag = row.get("is_simple_purchase")
+    if flag is True:
+        return "Простая закупка"
+    if flag is False:
+        return "Торговая процедура"
+    return None
 
 
 class B2bCenterSource(BaseSource):
@@ -101,9 +107,17 @@ class B2bCenterSource(BaseSource):
             "title": Evidence(quote=title),
             "kp_deadline": Evidence(quote=f"date_actual: {row.get('date_actual')}"),
             "nmc": Evidence(quote=f"price: {_text(row.get('price'))}"),
-            "procedure_type": Evidence(quote=f"is_simple_purchase: {row.get('is_simple_purchase')}"),
             "docs": Evidence(quote=DOCS_NOTE),
         }
+        kind = procedure_type(row)
+        if kind is not None:
+            evidence["procedure_type"] = Evidence(quote=f"is_simple_purchase: {row['is_simple_purchase']}")
+        customer = _text(row.get("org_name_short")) or None
+        if customer:
+            evidence["customer_name"] = Evidence(quote=f"org_name_short: {row['org_name_short']}")
+        region = _text(row.get("region")) or None
+        if region:
+            evidence["region"] = Evidence(quote=f"region: {row['region']}")
         volume = row.get("volume") or {}
         if volume.get("count"):
             evidence["items"] = Evidence(quote=f"{volume.get('type') or 'Позиции'}: {volume['count']}")
@@ -112,14 +126,14 @@ class B2bCenterSource(BaseSource):
             external_id=str(row["trade_id"]),
             url=SITE + path,
             title=title,
-            customer_name=_text(row.get("org_name_short")) or None,
-            region=_text(row.get("region")) or None,
+            customer_name=customer,
+            region=region,
             nmc=nmc,
             nmc_with_vat=None,
             currency="RUB" if nmc is not None and "₽" in (row.get("price") or "") else None,
             published_at=_msk(row.get("date_published")),
             kp_deadline=_msk(row.get("date_actual")),
-            procedure_type=procedure_type(row),
+            procedure_type=kind,
             msp_only=None,
             raw=row,
             evidence=evidence,

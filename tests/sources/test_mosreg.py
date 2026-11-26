@@ -69,7 +69,7 @@ def test_listing_parses_every_real_lot_with_every_field():
         assert lot.title == row["TradeName"].strip() and lot.title
         assert lot.customer_name == row["CustomerFullName"]
         assert lot.customer_inn is None  # listing has no INN
-        assert lot.region == "Московская область"
+        assert lot.region is None and "region" not in lot.evidence  # listing has no region field
         assert lot.nmc == Decimal(nmc)
         assert lot.nmc_with_vat is None
         assert lot.currency == "RUB"
@@ -98,7 +98,21 @@ def test_unpriced_row_has_no_nmc():
     assert lot.nmc is None and lot.currency is None
 
 
-# id -> (inn, smp, contract source, n docs, [(item name prefix, qty, unit, unit price)])
+# id -> (МЦК, deadline UTC, region) transcribed by hand from each card's HTML.
+CARD_FACTS = {
+    "3789099": ("23071.63", _utc(2026, 11, 27, 12, 6, 30, 273000), "Московская область"),
+    "3799211": ("246000.00", _utc(2026, 12, 2, 13, 19, 0, 30000), "Московская область"),
+    "3800802": ("254400.00", _utc(2026, 11, 30, 11, 23, 16, 693000), "Московская область"),
+    "3803337": ("119833.40", _utc(2026, 11, 27, 10, 49), "Московская область"),
+    "3803404": ("24500.00", _utc(2026, 11, 30, 11, 28, 50, 937000), "Московская область"),
+    "3803448": ("50000.00", _utc(2026, 11, 30, 11, 35), "Московская область"),
+    "3803683": ("207292.67", _utc(2026, 11, 30, 13, 28), "Московская область"),
+    "3805170": ("11467.80", _utc(2026, 11, 27, 14, 5), "Московская область"),
+    "3805208": ("56000.00", _utc(2026, 11, 27, 14, 20, 10, 147000), "Москва"),
+    "3805239": ("120215.00", _utc(2026, 11, 30, 9, 4), "Московская область"),
+}
+
+# id -> (inn, smp badge, contract source, n docs, [(item name prefix, qty, unit, unit price)])
 CARD_EXPECTED = {
     "3789099": ("5022030985", True, "ЕАСУЗ 223", 7, [
         ("SC-309-Prime-1-add-Lic-NVS(1n). Передача", "2", "Штука", "2426.67"),
@@ -147,7 +161,16 @@ def test_card_enrichment_fills_every_card_field(trade_id):
 
     assert out.customer_inn == inn
     assert out.customer_name and out.evidence["customer_name"].source == "card"
-    assert out.msp_only is smp
+    nmc, deadline, region = CARD_FACTS[trade_id]
+    assert out.nmc == Decimal(nmc) and out.kp_deadline == deadline
+    assert out.region == region
+    assert out.evidence["region"].quote.startswith("Адрес места нахождения: ")
+    # the badge proves a restriction; its absence keeps the listing value
+    assert out.msp_only is (True if smp else lot.msp_only)
+    for item in out.items:
+        assert f"{item.unit_price}" in out.evidence["items"].quote
+        if item.okpd2:
+            assert f"ОКПД2 {item.okpd2}" in out.evidence["items"].quote
     assert out.contract_text.startswith(f"Платформа источник: {src}; Плановая дата заключения договора: ")
     assert out.nmc is not None and out.currency == "RUB"
     assert out.kp_deadline is not None and out.kp_deadline.tzinfo is not None
@@ -175,6 +198,35 @@ def test_card_values_for_kaspersky_lot():
     assert out.contract_text == ("Платформа источник: ЕАСУЗ 44; Плановая дата заключения договора: 30.11.2026; "
                                  "р/н лота позиции плана-графика ЕАСУЗ: 333346-26")
     assert out.docs[0].name == "Декларация.docx"
+    assert "dropped_docs" not in out.raw
+
+
+def test_card_without_smp_badge_keeps_listing_msp_value():
+    lot = {x.external_id: x for x in _lots()}["3803337"]  # listing IsSmp: true
+    html = (FIX / "card-3805170.html").read_text()  # a card with no СМП badge
+    out = enrich(lot, html, [])
+    assert out.msp_only is True and out.evidence["msp_only"] == lot.evidence["msp_only"]
+
+
+def test_card_without_address_has_no_region():
+    lot = {x.external_id: x for x in _lots()}["3805170"]
+    html = (FIX / "card-3805170.html").read_text().replace("Адрес места нахождения", "Что-то другое")
+    out = enrich(lot, html, [])
+    assert out.region is None and "region" not in out.evidence
+
+
+def test_off_list_and_relative_document_urls():
+    lot = {x.external_id: x for x in _lots()}["3805170"]
+    docs = json.loads((FIX / "docs-offlist.json").read_text())
+    out = enrich(lot, (FIX / "card-3805170.html").read_text(), docs)
+    assert [(d.name, d.url) for d in out.docs] == [
+        ("Декларация.docx", "https://easuz.mosreg.ru/file/1.docx"),
+        ("relative.pdf", "https://market.mosreg.ru/files/2.pdf"),
+    ]
+    assert [d["url"] for d in out.raw["dropped_docs"]] == [
+        "https://evil.example.com/x.exe", "http://easuz.mosreg.ru/plain.doc", "https://easuz.mosreg.ru.evil.ru/y.doc",
+    ]
+    assert "evil.example.com" in out.evidence["docs"].quote
 
 
 @respx.mock

@@ -21,9 +21,10 @@ from decimal import Decimal, InvalidOperation
 
 from selectolax.lexbor import LexborHTMLParser
 
-from mprobot.core.models import DocRef, Evidence, LotCandidate, LotItem, SourceCursor, SourcePage
+from mprobot.core.models import Evidence, LotCandidate, LotItem, SourceCursor, SourcePage
 from mprobot.core.queries import SEARCH_QUERIES, text_mentions_software
 from mprobot.sources.base import BaseSource, ParsedLots, SourceDescriptor
+from mprobot.sources.doc_links import filter_doc_links
 from mprobot.sources.http import RateLimiter, SourceHttpClient, retrying_request_capped
 
 SITE = "https://etpgpb.ru"
@@ -154,8 +155,11 @@ class EtpgpbSource(BaseSource):
             "title": Evidence(quote=title),
             "kp_deadline": Evidence(quote=f"end_registration: {a.get('end_registration')}"),
         }
+        currency = (a.get("currency_name") or None) if nmc is not None else None
         if nmc is not None:
             evidence["nmc"] = Evidence(quote=f"amount: {a['amount']} {a.get('currency_name') or ''}".strip())
+        if currency:
+            evidence["currency"] = Evidence(quote=f"currency_name: {currency}")
         return LotCandidate(
             platform=self.name,
             external_id=str(a["registry_number"]),
@@ -165,7 +169,7 @@ class EtpgpbSource(BaseSource):
             region=", ".join(regions) or None,
             nmc=nmc,
             nmc_with_vat=None,
-            currency=(a.get("currency_name") or None) if nmc is not None else None,
+            currency=currency,
             published_at=datetime.fromisoformat(a["date_published"]) if a.get("date_published") else None,
             kp_deadline=datetime.fromisoformat(a["end_registration"]) if a.get("end_registration") else None,
             procedure_type=a.get("procedure_type_name") or None,
@@ -193,13 +197,21 @@ def enrich(lot: LotCandidate, html: str) -> LotCandidate:
         changes["customer_name"] = f["Наименование организации"]
         ev("customer_name", f"Наименование организации: {f['Наименование организации']}")
     price_with_vat = f.get("Начальная цена с НДС")
-    if price_with_vat is not None:
-        value = _num(price_with_vat)
-        if value:
-            changes["nmc"] = value
-            changes["nmc_with_vat"] = True
-            changes["currency"] = f.get("Валюта") or "RUB"
-        ev("nmc", f"Начальная цена с НДС: {price_with_vat}")
+    value = _num(price_with_vat)
+    if value:  # «Не указано» leaves the listing price and its quote alone
+        quote = f"Начальная цена с НДС: {price_with_vat}"
+        changes["nmc"] = value
+        changes["nmc_with_vat"] = True
+        ev("nmc", quote)
+        ev("nmc_with_vat", quote)
+        if f.get("Валюта"):
+            changes["currency"] = f["Валюта"]
+            ev("currency", f"Валюта: {f['Валюта']}")
+        elif "₽" in price_with_vat:
+            changes["currency"] = "RUB"
+            ev("currency", quote)
+        else:
+            changes["currency"] = lot.currency
     deadline = _card_dt(f.get("Дата предоставления ответа на запрос"))
     if deadline is not None:
         changes["kp_deadline"] = deadline
@@ -216,11 +228,16 @@ def enrich(lot: LotCandidate, html: str) -> LotCandidate:
     if items:
         changes["items"] = tuple(items)
         ev("items", "; ".join(f"{i.name} x {i.qty} {i.unit or ''}".strip() for i in items))
-    changes["docs"] = tuple(DocRef(name=n, url=u) for n, u in card["docs"])
-    smp_docs = [n for n, _ in card["docs"] if re.search(r"СМП|МСП", n)]
+    docs, dropped = filter_doc_links(card["docs"], lot.url, DESCRIPTOR.allowlist)
+    changes["docs"] = docs
+    if dropped:
+        ev("docs", "отброшены ссылки вне площадки: " + ", ".join(d["url"] for d in dropped))
+    smp_docs = [d.name for d in docs if re.search(r"СМП|МСП", d.name)]
     if smp_docs:  # a hint only: no explicit МСП field on this platform
         ev("msp_only", f"документ: {smp_docs[0]}")
     raw = {**lot.raw, "card": {"fields": f, "items": card["items"], "docs": card["docs"]}}
+    if dropped:
+        raw["dropped_docs"] = dropped
     return replace(lot, raw=raw, evidence=evidence, **changes)
 
 

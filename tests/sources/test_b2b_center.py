@@ -1,7 +1,7 @@
 """B2B-Center plugin: guest market-search listing, one page per query word, listing-only."""
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -98,10 +98,50 @@ def test_listing_parses_every_real_lot_with_every_field():
         assert lot.raw == row and "tags_list" in lot.raw and "is_simple_purchase" in lot.raw
 
 
-def test_second_capture_parses_too():
+def _utc(*a):
+    return datetime(*a, tzinfo=UTC)
+
+
+# trade_id -> date_actual converted from MSK to UTC by hand; every row says «Без указания цены».
+SECOND_DEADLINES_UTC = {
+    "4697743": _utc(2026, 12, 3, 7), "4698506": _utc(2026, 12, 3, 12), "4698347": _utc(2026, 12, 4, 9),
+    "4698344": _utc(2026, 12, 4, 9), "4698724": _utc(2026, 12, 4, 12), "4698801": _utc(2026, 12, 3, 15),
+    "4694223": _utc(2026, 12, 3, 9), "4697809": _utc(2026, 12, 3, 7, 26), "4699030": _utc(2026, 12, 3, 15),
+    "4699136": _utc(2026, 12, 2, 9), "4699164": _utc(2026, 12, 1, 14), "4696809": _utc(2026, 12, 2, 15),
+    "4695868": _utc(2026, 12, 9, 9), "4696467": _utc(2026, 12, 4, 9), "4695922": _utc(2026, 12, 1, 13),
+    "4687431": _utc(2026, 11, 30, 8), "4693260": _utc(2026, 12, 9, 12), "4694126": _utc(2026, 12, 2, 12),
+    "4695818": _utc(2026, 12, 4, 9), "4695956": _utc(2026, 12, 7, 9),
+}
+
+
+def test_second_capture_exact_prices_and_deadlines():
     lots = _parse((FIX / "listing-programmnoe-obespechenie.json").read_bytes())
-    assert lots.errors == 0 and len(lots) >= 10
-    assert all(lot.kp_deadline and lot.published_at for lot in lots)
+    assert lots.errors == 0
+    assert {lot.external_id: lot.kp_deadline for lot in lots} == SECOND_DEADLINES_UTC
+    for lot in lots:
+        assert lot.nmc is None and lot.currency is None and lot.evidence["nmc"].quote == "price: Без указания цены"
+        assert lot.published_at is not None and lot.published_at < lot.kp_deadline
+        assert lot.procedure_type == "Торговая процедура"
+
+
+def test_customer_and_region_have_evidence():
+    for lot in _parse(LISTING):
+        assert lot.evidence["customer_name"].quote == f"org_name_short: {lot.raw['org_name_short']}"
+        if lot.region:
+            assert lot.evidence["region"].quote == f"region: {lot.raw['region']}"
+        else:
+            assert "region" not in lot.evidence
+
+
+def test_procedure_type_only_from_explicit_boolean():
+    row = json.loads(LISTING)["trades"][0]
+    for value, expected in ((True, "Простая закупка"), (False, "Торговая процедура"), (None, None), ("1", None)):
+        (lot,) = _parse(json.dumps({"trades": [dict(row, is_simple_purchase=value)]}).encode())
+        assert lot.procedure_type == expected
+        assert ("procedure_type" in lot.evidence) is (expected is not None)
+    bare = {k: v for k, v in row.items() if k != "is_simple_purchase"}
+    (lot,) = _parse(json.dumps({"trades": [bare]}).encode())
+    assert lot.procedure_type is None
 
 
 def test_price_and_simple_purchase_are_mapped():
