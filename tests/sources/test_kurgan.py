@@ -1,0 +1,84 @@
+"""Курганская обл. small purchases (Keysystems grid + CSRF bootstrap), on real captures."""
+
+import json
+from datetime import datetime
+from decimal import Decimal
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import httpx
+import pytest
+import respx
+
+from mprobot.core.models import SourcePage
+from mprobot.sources.base import TransportError
+from mprobot.sources.platforms.kurgan import DESCRIPTOR, KurganSource
+
+FIX = Path(__file__).resolve().parents[1] / "fixtures" / "kurgan"
+YEKT = ZoneInfo("Asia/Yekaterinburg")
+BASE = "https://zakupki.45fin.ru/smallpurchases/GzwSP"
+
+
+def _page(name: str) -> SourcePage:
+    return SourcePage(payload=(FIX / name).read_bytes(), page_number=1)
+
+
+def test_all_thirty_active_lots_every_field():
+    rows = json.loads((FIX / "listing-newest.json").read_bytes())["items"]
+    lots = KurganSource(None).parse(_page("listing-newest.json"))
+    assert len(lots) == 30 and lots.errors == 0
+    first = lots[0]
+    assert first.external_id == "ИМЗ-2026-015310"
+    assert first.title == "Поставка шпателя медицинского, стерильного"
+    assert first.customer_name == "ГОСУДАРСТВЕННОЕ БЮДЖЕТНОЕ УЧРЕЖДЕНИЕ «МЕЖРАЙОННАЯ БОЛЬНИЦА № 1»"
+    assert first.nmc == Decimal("20000.00")
+    assert first.kp_deadline == datetime(2026, 11, 30, 14, 0, tzinfo=YEKT)
+    assert first.raw["okpd2_codes"] == "32.50.13.190"
+    for lot, row in zip(lots, rows, strict=True):
+        assert lot.platform == "kurgan" and lot.region == "Курганская область"
+        assert lot.url == f"https://zakupki.45fin.ru/smallpurchases/#{row['number']}"
+        assert lot.title == " ".join(row["name"].split())
+        assert lot.customer_name == " ".join(row["uchr_sname"].split())
+        assert lot.nmc == Decimal(row["summa"]) and lot.currency == "RUB"
+        assert lot.kp_deadline == datetime.strptime(row["collecting_enddate"], "%d.%m.%Y %H:%M").replace(tzinfo=YEKT)
+        assert lot.published_at == datetime.strptime(row["pub_date"], "%d.%m.%Y").replace(tzinfo=YEKT)
+        assert lot.procedure_type == f"Малая закупка ({row['reestr_type']}-ФЗ)"
+        assert lot.customer_inn is None and lot.msp_only is None and lot.nmc_with_vat is None
+        assert lot.items == () and lot.docs == ()
+        assert lot.payment_text is None and lot.contract_text is None and lot.requirements_text is None
+        assert lot.delivery_text is None and lot.kp_validity_text is None
+
+
+def test_closed_software_rows_are_skipped():
+    lots = KurganSource(None).parse(_page("listing-mixed.json"))
+    assert len(lots) == 0 and lots.errors == 0
+
+
+@pytest.mark.asyncio
+async def test_iter_pages_bootstraps_token_and_cookie():
+    seen = []
+    async with respx.mock() as router, httpx.AsyncClient() as client:
+        router.get(f"{BASE}/NoticesGrid").mock(return_value=httpx.Response(
+            200, content=(FIX / "grid.html").read_bytes(), headers={"set-cookie": "ebudget_forg_x=abc; Path=/"}))
+
+        def reply(request):
+            seen.append(request)
+            return httpx.Response(200, content=(FIX / "listing-newest.json").read_bytes())
+        router.post(f"{BASE}/NoticesJson").mock(side_effect=reply)
+        pages = [p async for p in KurganSource(client, words=("лиценз", "ViPNet")).iter_pages({})]
+    assert len(pages) == 2
+    assert seen[0].headers["RequestVerificationToken"].startswith("CfDJ8IEiGsDd44tJ")
+    assert "ebudget_forg_x=abc" in seen[0].headers["cookie"]
+    assert json.loads(seen[1].content)["settings"]["rp"] == 30
+
+
+@pytest.mark.asyncio
+async def test_missing_token_is_a_transport_error():
+    async with respx.mock() as router, httpx.AsyncClient() as client:
+        router.get(f"{BASE}/NoticesGrid").mock(return_value=httpx.Response(200, content=b"<html>login</html>"))
+        with pytest.raises(TransportError, match="antiforgery"):
+            [p async for p in KurganSource(client).iter_pages({})]
+
+
+def test_descriptor():
+    assert DESCRIPTOR.transport == "ru" and DESCRIPTOR.allowlist == frozenset({"zakupki.45fin.ru"})
