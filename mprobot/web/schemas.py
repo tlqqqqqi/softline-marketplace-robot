@@ -10,7 +10,9 @@ Conventions:
 
 Endpoints: GET /api/deals?min_fit= -> DealList; GET /api/deals/{id} -> DealDetail;
 GET /api/excluded -> ExcludedList; GET /api/stats -> Stats; GET /api/platforms -> list[PlatformOut];
-PATCH /api/deals/{id}/prices (PriceEdit) and POST /api/deals/{id}/kp -> QuoteOut.
+PATCH /api/deals/{id}/prices (PriceEdit) and PATCH /api/deals/{id}/lines/{line_id} (LinePriceEdit) -> QuoteOut;
+POST /api/deals/{id}/kp -> KpRequestOut; GET/PUT /api/settings -> SettingsOut; GET /api/files/{id} -> file;
+GET /api/export.xlsx; POST /api/login (LoginIn) -> LoginOut + session cookie; POST /api/logout.
 """
 
 from __future__ import annotations
@@ -222,6 +224,8 @@ class PlatformStat(_Model):
     found: int
     new: int
     deals: int
+    errors: int  # parse errors + page failures over the period
+    last_run_at: datetime | None
     last_ok_at: datetime | None
 
 
@@ -230,7 +234,9 @@ class Stats(_Model):
     funnel: FunnelOut
     per_platform: list[PlatformStat]
     value_nmc: Decimal  # sum of НМЦ over qualified deals
-    value_margin: Decimal
+    value_margin: Decimal  # pipeline margin over qualified deals (оценка)
+    platforms_active: int
+    hours_saved_per_week: int  # platforms_active x 3 h of manual monitoring
     llm_calls: int
     llm_cost_usd: Decimal
 
@@ -267,6 +273,50 @@ class PriceEdit(_Model):
 class PriceEditLine(_Model):
     position: int
     unit_price: Decimal = Field(ge=0)
+
+
+class LinePriceEdit(_Model):
+    """PATCH /api/deals/{id}/lines/{line_id}: one manager price (ex VAT) -> new quote revision."""
+
+    unit_price: Decimal = Field(ge=0)
+
+
+class KpRequestOut(_Model):
+    """POST /api/deals/{id}/kp: the build is queued for the worker."""
+
+    deal_id: int
+    kp_status: KpStatus
+
+
+class WeightsOut(_Model):
+    criteria: Decimal
+    margin: Decimal
+    urgency: Decimal
+
+
+class SettingsOut(_Model):
+    """GET/PUT /api/settings. PUT accepts any subset of the fields."""
+
+    fit_threshold: int = Field(ge=0, le=5)
+    default_discount_pct: Decimal = Field(ge=0, le=100)
+    vendor_discounts: dict[str, Decimal]  # vendor -> discount %, overrides the default
+    weights: WeightsOut
+
+
+class SettingsIn(_Model):
+    fit_threshold: int | None = Field(default=None, ge=0, le=5)
+    default_discount_pct: Decimal | None = Field(default=None, ge=0, le=100)
+    vendor_discounts: dict[str, Decimal] | None = None
+    weights: WeightsOut | None = None
+
+
+class LoginIn(_Model):
+    login: str
+    password: str
+
+
+class LoginOut(_Model):
+    login: str
 
 
 class Health(_Model):

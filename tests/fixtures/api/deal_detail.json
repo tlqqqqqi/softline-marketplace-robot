@@ -222,12 +222,12 @@
     "files": [
       {
         "kind": "docx",
-        "url": "/api/files/kp/1/1.docx",
+        "url": "/api/files/1",
         "size_bytes": 24311
       },
       {
         "kind": "pdf",
-        "url": "/api/files/kp/1/1.pdf",
+        "url": "/api/files/2",
         "size_bytes": 51870
       }
     ]
