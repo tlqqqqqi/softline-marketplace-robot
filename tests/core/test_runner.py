@@ -168,3 +168,104 @@ async def test_changed_item_loses_its_match_unchanged_item_keeps_it(session_fact
 
     await collect_platform(session_factory, FixtureSource(_page_copy(tmp_path, swap)), DESCRIPTOR)
     assert await _matched_positions(session_factory, "FX-1002") == []
+
+
+# ---------------------------------------------------------------- card enrichment (fetch_card)
+
+from dataclasses import replace  # noqa: E402
+
+from mprobot.sources.base import RateLimitError  # noqa: E402
+
+
+class _CardSource(FixtureSource):
+    supports_card = True
+
+    def __init__(self, path=None, fail=(), rate_limit_on=None):
+        super().__init__(path or DEFAULT_PATH)
+        self.calls: list[str] = []
+        self.fail = set(fail)
+        self.rate_limit_on = rate_limit_on
+
+    async def fetch_card(self, lot):
+        self.calls.append(lot.external_id)
+        if lot.external_id == self.rate_limit_on:
+            raise RateLimitError("429")
+        if lot.external_id in self.fail:
+            raise TransportError("card timeout")
+        return replace(lot, payment_text=f"Оплата по карточке {lot.external_id}")
+
+
+async def _lots(sf):
+    async with sf() as s:
+        return {lot.external_id: lot for lot in (await s.execute(select(Lot))).scalars()}
+
+
+async def test_cards_are_fetched_for_new_lots_only_and_politely(session_factory):
+    sleeps = []
+
+    async def sleep(seconds):
+        sleeps.append(seconds)
+
+    source = _CardSource()
+    stats = await collect_platform(session_factory, source, DESCRIPTOR, card_delay=0.7, sleep=sleep)
+    assert stats.status == "ok" and sorted(source.calls) == ["FX-1001", "FX-1002", "FX-1003"]
+    assert sleeps == [0.7, 0.7]  # a pause between card requests, none before the first
+    lots = await _lots(session_factory)
+    assert lots["FX-1001"].payment_text == "Оплата по карточке FX-1001"
+
+    again = _CardSource()
+    second = await collect_platform(session_factory, again, DESCRIPTOR, sleep=sleep)
+    assert again.calls == [] and (second.new, second.changed) == (0, 0)  # unchanged listing: no card, no-op
+    assert (await _lots(session_factory))["FX-1001"].payment_text == "Оплата по карточке FX-1001"
+
+
+async def test_a_changed_listing_refetches_that_card_only(session_factory, tmp_path):
+    await collect_platform(session_factory, _CardSource(), DESCRIPTOR, card_delay=0)
+
+    def bump(data):
+        data["lots"][1]["nmc"] = "99000"
+
+    source = _CardSource(_page_copy(tmp_path, bump))
+    stats = await collect_platform(session_factory, source, DESCRIPTOR, card_delay=0)
+    assert source.calls == ["FX-1002"] and stats.changed == 1
+
+
+async def test_a_failed_card_is_recorded_on_the_lot_and_retried_without_resetting_the_pipeline(session_factory):
+    source = _CardSource(fail={"FX-1002"})
+    stats = await collect_platform(session_factory, source, DESCRIPTOR, card_delay=0)
+    assert stats.status == "ok" and stats.new == 3  # the page is never failed by a card
+    assert any(r.get("external_id") == "FX-1002" and "TransportError" in r["error"] for r in stats.error_rows)
+    lot = (await _lots(session_factory))["FX-1002"]
+    assert "TransportError" in lot.raw["card_error"] and lot.payment_text != "Оплата по карточке FX-1002"
+    async with session_factory() as s, s.begin():
+        row = await s.get(Lot, lot.id)
+        row.stage = "classified"
+
+    still = _CardSource(fail={"FX-1002"})
+    again = await collect_platform(session_factory, still, DESCRIPTOR, card_delay=0)
+    assert still.calls == ["FX-1002"] and again.changed == 0  # retried; still failing = no-op
+    assert (await _lots(session_factory))["FX-1002"].stage == "classified"
+
+    ok = _CardSource()
+    third = await collect_platform(session_factory, ok, DESCRIPTOR, card_delay=0)
+    assert ok.calls == ["FX-1002"] and third.changed == 1
+    lot = (await _lots(session_factory))["FX-1002"]
+    assert lot.payment_text == "Оплата по карточке FX-1002" and lot.stage == "collected"
+    assert "card_error" not in lot.raw
+
+
+async def test_a_rate_limit_stops_card_requests_for_the_rest_of_the_page(session_factory):
+    source = _CardSource(rate_limit_on="FX-1001")
+    stats = await collect_platform(session_factory, source, DESCRIPTOR, card_delay=0)
+    assert source.calls == ["FX-1001"] and stats.new == 3 and stats.status == "ok"
+    lots = await _lots(session_factory)
+    assert all("card_error" in lot.raw for lot in lots.values())
+
+
+async def test_a_source_without_cards_is_never_asked(session_factory):
+    class NoCard(_CardSource):
+        supports_card = False
+
+    source = NoCard()
+    await collect_platform(session_factory, source, DESCRIPTOR, card_delay=0)
+    assert source.calls == []

@@ -11,14 +11,24 @@
   kept in `runs.error_rows` (capped) so nothing is lost silently;
 - items are rewritten by position; a match on an item whose content changed (or moved) is deleted
   in the same transaction, so a match never points at a different item;
-- one `runs` row per run (found, new, changed, errors, duration).
+- one `runs` row per run (found, new, changed, errors, duration);
+- card enrichment (`supports_card`): `fetch_card` is called only for lots whose LISTING is new or changed
+  (or whose last card attempt failed), outside the page transaction, one request at a time with
+  `card_delay` seconds between them. The stored `content_hash` stays the hash of the listing, so an
+  unchanged listing is a no-op even though the stored fields come from the card. A card error never fails
+  the page: the listing lot is stored with `raw.card_error`, the run's `error_rows` name the lot, and its
+  hash is the listing hash marked "no card", so the next run retries the card without resetting the
+  pipeline; a RateLimitError stops card requests for the rest of the page.
 """
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import logging
 import time
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from sqlalchemy import delete, select, update
@@ -28,11 +38,12 @@ from mprobot.core import stages
 from mprobot.core.locks import lock_lot_chain
 from mprobot.core.models import LotCandidate, content_hash
 from mprobot.db.models import Deal, Lot, LotItem, Match, Platform, Quote, Run
-from mprobot.sources.base import BaseSource, SourceDescriptor, SourceError
+from mprobot.sources.base import BaseSource, RateLimitError, SourceDescriptor, SourceError
 
 logger = logging.getLogger(__name__)
 
 MAX_ERROR_ROWS = 100
+CARD_DELAY_SECONDS = 1.0
 
 
 @dataclass
@@ -145,10 +156,61 @@ async def mark_kp_stale(session: AsyncSession, lot_id: int) -> None:
     )
 
 
+def no_card_hash(listing_hash: str) -> str:
+    """The stored hash of a lot whose card could not be read: differs from the listing hash (retry next run)
+    and is stable while the listing stays the same (no pipeline reset while the card keeps failing)."""
+    return hashlib.sha256(f"{listing_hash}:no-card".encode()).hexdigest()
+
+
+async def enrich_cards(
+    session_factory: async_sessionmaker, source: BaseSource, platform: str, lots: list[LotCandidate], *,
+    delay: float = CARD_DELAY_SECONDS, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> tuple[list[LotCandidate], dict[str, str], list[dict]]:
+    """Card pages for the new/changed lots of one page. Returns (lots, {external_id: hash to store}, errors)."""
+    ids = [lot.external_id for lot in lots]
+    async with session_factory() as session:
+        stored = dict((await session.execute(
+            select(Lot.external_id, Lot.content_hash).where(Lot.platform == platform, Lot.external_id.in_(ids))
+        )).all()) if ids else {}
+    out: list[LotCandidate] = []
+    digests: dict[str, str] = {}
+    errors: list[dict] = []
+    fetched = 0
+    limited: str | None = None
+    for lot in lots:
+        listing = content_hash(lot)
+        digests[lot.external_id] = listing
+        if stored.get(lot.external_id) == listing:
+            out.append(lot)
+            continue
+        error = limited
+        if error is None:
+            if fetched:
+                await sleep(delay)
+            fetched += 1
+            try:
+                card = await source.fetch_card(lot)
+                if (card.platform, card.external_id) != (lot.platform, lot.external_id):
+                    raise ValueError("card returned another lot")
+                out.append(card)
+                continue
+            except RateLimitError as exc:
+                error = limited = f"RateLimitError: {exc}"[:300]
+            except Exception as exc:  # noqa: BLE001 - a card never fails the page
+                error = f"{type(exc).__name__}: {exc}"[:300]
+        logger.warning("card %s/%s: %s", platform, lot.external_id, error)
+        errors.append({"external_id": lot.external_id, "error": f"card: {error}"})
+        out.append(replace(lot, raw={**(lot.raw or {}), "card_error": error}))
+        digests[lot.external_id] = no_card_hash(listing)
+    return out, digests, errors
+
+
 async def upsert_page(
-    session: AsyncSession, platform: str, lots: list[LotCandidate], extractor: str, now: datetime
+    session: AsyncSession, platform: str, lots: list[LotCandidate], extractor: str, now: datetime,
+    digests: Mapping[str, str] | None = None,
 ) -> tuple[int, int]:
-    """Upsert one page's lots inside the caller's transaction. Returns (new, changed)."""
+    """Upsert one page's lots inside the caller's transaction. Returns (new, changed).
+    `digests` overrides the content hash per external_id (card-enriched lots keep their listing hash)."""
     by_id: dict[str, LotCandidate] = {}
     for lot in lots:
         if lot.platform != platform:
@@ -168,7 +230,7 @@ async def upsert_page(
     }
     new = changed = 0
     for external_id, lot in by_id.items():
-        digest = content_hash(lot)
+        digest = (digests or {}).get(external_id) or content_hash(lot)
         row = existing.get(external_id)
         if row is None:
             row = Lot(platform=platform, external_id=external_id, stage=stages.COLLECTED,
@@ -214,7 +276,8 @@ async def record_failed_run(
 
 
 async def collect_platform(
-    session_factory: async_sessionmaker, source: BaseSource, descriptor: SourceDescriptor
+    session_factory: async_sessionmaker, source: BaseSource, descriptor: SourceDescriptor, *,
+    card_delay: float = CARD_DELAY_SECONDS, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> RunStats:
     """One collect run of one platform. Never raises a SourceError: it is recorded on the run."""
     if source.name != descriptor.id:
@@ -234,9 +297,16 @@ async def collect_platform(
     try:
         async for page in source.iter_pages(cursor):
             lots = source.parse(page)
+            batch, digests = list(lots), None
+            if source.supports_card:
+                batch, digests, card_errors = await enrich_cards(
+                    session_factory, source, descriptor.id, batch, delay=card_delay, sleep=sleep)
+                for detail in card_errors:
+                    if len(error_rows) < MAX_ERROR_ROWS:
+                        error_rows.append({"page": page.page_number, **detail})
             now = _now()
             async with session_factory() as session, session.begin():
-                new, changed = await upsert_page(session, descriptor.id, list(lots), extractor, now)
+                new, changed = await upsert_page(session, descriptor.id, batch, extractor, now, digests)
                 if page.next_cursor is not None:
                     await session.execute(
                         update(Platform).where(Platform.name == descriptor.id).values(cursor=page.next_cursor)
