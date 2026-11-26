@@ -334,3 +334,140 @@ async def test_pdf_of_both_mixed_vat_revisions_matches_the_persisted_amounts(db_
         assert "БезНДС" in text
         other = out2 if out is out1 else out1
         assert re.sub(r"\s", "", fmt_money(other.total_with_vat)) not in text
+
+
+# --- recheck round: K1 issue gate, one lock order, clock after the final queries -------------------
+
+
+async def _refused_and_untouched(session, settings, q, match):
+    with pytest.raises(QuoteError, match=match):
+        await issue_quote(session, q, settings, pdf=False)
+    await session.refresh(q)
+    assert q.status == "draft"
+    assert q.note and "не выпущено" in q.note  # the reason stays on the draft
+    assert (await session.execute(select(KpFile))).scalars().all() == []
+    assert _published(settings) == []
+
+
+async def _item_match(session, position):
+    item = (await session.execute(select(LotItem).where(LotItem.position == position))).scalar_one()
+    return (await session.execute(select(Match).where(Match.lot_item_id == item.id))).scalar_one_or_none()
+
+
+async def test_auto_issue_refused_when_a_match_was_removed(db_session, settings):
+    deal_id = await _seed(db_session)
+    q = await create_quote(db_session, deal_id, settings, today=TODAY)
+    await db_session.delete(await _item_match(db_session, 1))
+    await db_session.flush()
+    await _refused_and_untouched(db_session, settings, q, "SUP-1")
+
+
+async def test_auto_issue_refused_when_a_match_changed_offer(db_session, settings):
+    deal_id = await _seed(db_session)
+    q = await create_quote(db_session, deal_id, settings, today=TODAY)
+    (await _item_match(db_session, 1)).offer_id = "o3"
+    await db_session.flush()
+    await _refused_and_untouched(db_session, settings, q, "SUP-1")
+
+
+async def test_auto_issue_refused_when_a_match_now_needs_check(db_session, settings):
+    deal_id = await _seed(db_session)
+    q = await create_quote(db_session, deal_id, settings, today=TODAY)
+    (await _item_match(db_session, 1)).needs_check = True
+    await db_session.flush()
+    await _refused_and_untouched(db_session, settings, q, "SUP-1")
+    # a manager revision of the same lines is the reviewed path and still issues
+    q2 = await edit_prices(db_session, deal_id, {}, settings, base_revision=1, today=TODAY)
+    assert {f.kind for f in await issue_quote(db_session, q2, settings, pdf=False)} == {"docx"}
+
+
+async def test_auto_issue_refused_when_a_line_snapshot_is_incomplete(db_session, settings):
+    from mprobot.db.models import QuoteLine
+
+    deal_id = await _seed(db_session)
+    q = await create_quote(db_session, deal_id, settings, today=TODAY)
+    line = (await db_session.execute(
+        select(QuoteLine).where(QuoteLine.quote_id == q.id, QuoteLine.position == 2))).scalar_one()
+    line.vat = None
+    await db_session.flush()
+    await _refused_and_untouched(db_session, settings, q, "CRT-2")
+
+
+class _Statements:
+    """Every SQL statement the engine runs, for lock-order and timing assertions."""
+
+    def __init__(self, engine):
+        from sqlalchemy import event
+
+        self.sql: list[str] = []
+        self._engine = engine.sync_engine
+        self._event = event
+        event.listen(self._engine, "before_cursor_execute", self._on)
+
+    def _on(self, conn, cursor, statement, params, context, many):
+        self.sql.append(" ".join(statement.split()))
+
+    def close(self):
+        self._event.remove(self._engine, "before_cursor_execute", self._on)
+
+    def first_locks(self, since: int = 0) -> list[str]:
+        """Tables in the order their rows are first locked (SELECT ... FOR [NO KEY] UPDATE, UPDATE, DELETE)."""
+        seen: list[str] = []
+        for s in self.sql[since:]:
+            m = (re.match(r"SELECT .* FROM (\w+) .*FOR (NO KEY )?UPDATE", s)
+                 or re.match(r"UPDATE (\w+) ", s) or re.match(r"DELETE FROM (\w+) ", s))
+            if m and m.group(1) in ("lots", "deals", "quotes") and m.group(1) not in seen:
+                seen.append(m.group(1))
+        return seen
+
+
+@pytest.fixture
+def statements(engine):
+    rec = _Statements(engine)
+    yield rec
+    rec.close()
+
+
+async def test_revision_writers_and_issue_lock_lot_then_deal_then_quote(db_session, settings, statements):
+    deal_id = await _seed(db_session)
+    start = len(statements.sql)
+    q = await create_quote(db_session, deal_id, settings, today=TODAY)
+    assert statements.first_locks(start) == ["lots", "deals", "quotes"]
+    start = len(statements.sql)
+    await edit_prices(db_session, deal_id, {1: D("10.00")}, settings, base_revision=1, today=TODAY)
+    assert statements.first_locks(start) == ["lots", "deals", "quotes"]
+    await db_session.refresh(q)
+    q = (await db_session.execute(select(Quote).where(Quote.revision == 2))).scalar_one()
+    start = len(statements.sql)
+    await issue_quote(db_session, q, settings, pdf=False)
+    assert statements.first_locks(start) == ["lots", "deals", "quotes"]
+
+
+async def test_collector_stale_marking_locks_lot_then_deal_then_quote(db_session, settings, statements):
+    from mprobot.core.runner import mark_kp_stale
+
+    deal_id = await _seed(db_session)
+    q = await create_quote(db_session, deal_id, settings, today=TODAY)
+    lot = (await db_session.execute(select(Lot))).scalar_one()
+    start = len(statements.sql)
+    await mark_kp_stale(db_session, lot.id)
+    assert statements.first_locks(start) == ["lots", "deals", "quotes"]
+    await db_session.refresh(q)
+    deal = await db_session.get(Deal, deal_id)
+    await db_session.refresh(deal)
+    assert (q.status, deal.kp_status) == ("stale", "stale")
+
+
+async def test_issue_samples_the_clock_after_every_final_query(db_session, settings, statements):
+    deal_id = await _seed(db_session)
+    q = await create_quote(db_session, deal_id, settings, today=TODAY)
+    marks: list[int] = []
+
+    def clock():
+        marks.append(len(statements.sql))
+        return datetime.now(UTC)
+
+    await issue_quote(db_session, q, settings, pdf=False, clock=clock)
+    after_last_clock = statements.sql[marks[-1]:]
+    assert after_last_clock, "publication writes follow the final clock reading"
+    assert not [s for s in after_last_clock if s.startswith("SELECT")], after_last_clock

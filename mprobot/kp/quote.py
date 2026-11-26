@@ -14,10 +14,10 @@ quote totals = sums of the rounded lines):
   rendered, and the automatic path (`source="auto"`) refuses it outright, as it refuses a deal below 5/5
   or a match that needs checking; a manager draft (`source="manager"`) is allowed for review.
 
-Concurrency: every revision writer locks the deal row (SELECT ... FOR UPDATE) before choosing the base
-revision or allocating a new one; price edits name the base revision they were made on and get
-`QuoteConflict` when it is no longer the latest. A new revision supersedes every earlier one (and so
-their files).
+Concurrency: every revision writer locks the lot, the deal and its quotes in the shared order
+Lot -> Deal -> Quote (`mprobot.core.locks`) before choosing the base revision or allocating a new one;
+price edits name the base revision they were made on and get `QuoteConflict` when it is no longer
+the latest. A new revision supersedes every earlier one (and so their files).
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.config import Settings
+from mprobot.core.locks import lock_lot_chain
 from mprobot.db.models import Analysis, CatalogSku, Deal, KpFile, Lot, LotItem, Match, Quote, QuoteLine
 from mprobot.web.schemas import KpFileOut, QuoteLineOut, QuoteOut
 
@@ -201,16 +202,13 @@ def _problems(lines: list[LineInput]) -> list[str]:
 
 
 async def lock_deal(session: AsyncSession, deal_id: int) -> tuple[Deal, Lot]:
-    """Lock the deal row for this transaction (serialises revision writers and issue) and reload it."""
-    deal = (await session.execute(
-        select(Deal).where(Deal.id == deal_id).with_for_update().execution_options(populate_existing=True)
-    )).scalar_one_or_none()
-    if deal is None:
+    """Lock the deal's lot, the deal and its quotes in the shared order Lot -> Deal -> Quote (the one the
+    collector's stale marking uses too) for this transaction, and reload them."""
+    chain = await lock_lot_chain(session, deal_id=deal_id)
+    if chain is None:
         raise QuoteError(f"сделка {deal_id} не найдена")
-    lot = (await session.execute(
-        select(Lot).where(Lot.id == deal.lot_id).execution_options(populate_existing=True)
-    )).scalar_one()
-    return deal, lot
+    deal = next(d for d in chain.deals if d.id == deal_id)
+    return deal, chain.lot
 
 
 def auto_gate(deal: Deal) -> None:
@@ -300,6 +298,42 @@ async def create_quote(
             raise QuoteError("автоматическое КП не построено: " + "; ".join(problems))
     return await _write_revision(session, deal, lot, lines, settings, source=source, created_by=created_by,
                                  today=today)
+
+
+async def auto_line_problems(session: AsyncSession, quote: Quote) -> list[str]:
+    """Why an automatic revision may no longer be issued, line by line: each persisted line must still
+    have the same verified match (not removed, not re-pointed, not needing a check) and a complete price,
+    quantity and VAT snapshot whose amounts reproduce the persisted ones."""
+    lines = await quote_lines(session, quote.id)
+    if not lines:
+        return ["нет позиций"]
+    item_ids = [ln.lot_item_id for ln in lines if ln.lot_item_id is not None]
+    matches = {m.lot_item_id: m for m in (await session.execute(
+        select(Match).where(Match.lot_item_id.in_(item_ids)).execution_options(populate_existing=True)
+    )).scalars()} if item_ids else {}
+    problems = []
+    for ln in lines:
+        label = ln.sku or ln.name
+        match = matches.get(ln.lot_item_id)
+        if match is None:
+            problems.append(f"{label}: соответствие удалено")
+            continue
+        if match.offer_id != ln.offer_id:
+            problems.append(f"{label}: соответствие изменилось")
+            continue
+        if match.needs_check:
+            problems.append(f"{label}: соответствие требует проверки")
+            continue
+        inp = line_input(ln)
+        problem = price_problem(inp)
+        if problem:
+            problems.append(problem)
+            continue
+        a = price_line(inp)
+        if (a.unit_price, a.line_ex_vat, a.line_vat, a.line_total) != (
+                ln.unit_price, ln.line_ex_vat, ln.line_vat, ln.line_total):
+            problems.append(f"{label}: суммы не совпадают со снимком цены")
+    return problems
 
 
 async def current_quote(session: AsyncSession, deal_id: int) -> Quote | None:

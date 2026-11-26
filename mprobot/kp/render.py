@@ -4,10 +4,11 @@ The document shows prices with VAT, as the template does: «Цена» = the lin
 snapshots (2 dp, more digits only when needed so that price x qty gives the sum), «Сумма» = line total,
 «В т.ч. НДС» = line VAT or «Без НДС» for exempt lines.
 
-Issue is two-phase: render into a fresh staging directory, then, under the deal lock, re-check that the
-revision is still the latest, not stale or superseded, built from the current lot version, and that the
-КП deadline has not passed by a fresh clock; only then move the files into an immutable per-attempt
-directory (`kp/<deal>/r<revision>-<attempt>/`) and write `kp_files` and the statuses.
+Issue is two-phase: render into a fresh staging directory, then, under the Lot -> Deal -> Quote locks,
+re-check that the revision is still the latest, not stale or superseded, built from the current lot
+version, (automatic revisions) that every line keeps its verified match and a complete snapshot, and
+that the КП deadline has not passed by a clock read after the last query; only then move the files
+into an immutable per-attempt directory (`kp/<deal>/r<revision>-<attempt>/`) and write `kp_files` and the statuses.
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ from mprobot.kp.quote import (
     MSK,
     QuoteError,
     auto_gate,
+    auto_line_problems,
     current_quote,
     delivery_terms_text,
     display_price,
@@ -210,11 +212,11 @@ async def build_document(session: AsyncSession, quote: Quote, *, issued_on: date
     )
 
 
-async def _store(session: AsyncSession, quote: Quote, kind: str, path: Path, data_dir: Path) -> KpFile:
+async def _store(
+    session: AsyncSession, quote: Quote, kind: str, path: Path, data_dir: Path, existing: dict[str, KpFile],
+) -> KpFile:
     data = await asyncio.to_thread(path.read_bytes)
-    row = (await session.execute(
-        select(KpFile).where(KpFile.quote_id == quote.id, KpFile.kind == kind)
-    )).scalar_one_or_none()
+    row = existing.get(kind)
     if row is None:
         row = KpFile(quote_id=quote.id, kind=kind)
         session.add(row)
@@ -228,7 +230,16 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-async def _check_issuable(session: AsyncSession, quote: Quote, deal: Deal, lot: Lot, now: datetime) -> None:
+REFUSED = "не выпущено: "
+
+
+def _with_refusal(note: str | None, reason: str) -> str:
+    """The draft's note with the latest refusal reason (an earlier refusal is replaced, not stacked)."""
+    kept = [part for part in (note or "").split("; ") if part and not part.startswith(REFUSED)]
+    return "; ".join([*kept, REFUSED + reason])
+
+
+async def _check_issuable(session: AsyncSession, quote: Quote, deal: Deal, lot: Lot) -> None:
     await session.refresh(quote)
     if quote.status == "superseded":
         raise QuoteError(f"ревизия {quote.revision} заменена более новой")
@@ -241,6 +252,12 @@ async def _check_issuable(session: AsyncSession, quote: Quote, deal: Deal, lot: 
         raise QuoteError(f"закупка изменилась после расчёта ревизии {quote.revision}: пересчитайте КП")
     if quote.source == "auto":
         auto_gate(deal)
+        problems = await auto_line_problems(session, quote)
+        if problems:
+            raise QuoteError("автоматическое КП не выпущено: " + "; ".join(problems))
+
+
+def _check_deadline(lot: Lot, now: datetime) -> None:
     if lot.kp_deadline is not None and lot.kp_deadline <= now:
         raise QuoteError("срок подачи КП истёк")
 
@@ -252,12 +269,27 @@ async def issue_quote(
     """Render DOCX (+ PDF when LibreOffice is present), store `kp_files`, mark the quote issued.
 
     Refuses a stale, superseded, not-latest or incomplete revision, one built from an older lot version,
-    an automatic one whose deal is no longer 5/5, and a lot whose КП deadline has passed (checked before
-    rendering and again, by a fresh `clock()`, under the deal lock right before publishing). Does not commit.
+    an automatic one whose deal is no longer 5/5 or whose lines lost their verified match or a complete
+    price/qty/VAT snapshot, and a lot whose КП deadline has passed. Everything is checked before rendering
+    and again under the Lot -> Deal -> Quote locks; the deadline uses a `clock()` read after the last
+    query, right before publishing. A refused revision keeps its status and gets the reason in `note`
+    (flushed; kept when the caller commits). Does not commit.
     """
+    try:
+        return await _issue(session, quote, settings, pdf=pdf, clock=clock)
+    except QuoteError as exc:
+        quote.note = _with_refusal(quote.note, str(exc))
+        await session.flush()
+        raise
+
+
+async def _issue(
+    session: AsyncSession, quote: Quote, settings: Settings, *, pdf: bool, clock: Callable[[], datetime],
+) -> list[KpFile]:
     deal = await session.get(Deal, quote.deal_id, populate_existing=True)
     lot = await session.get(Lot, deal.lot_id, populate_existing=True)
-    await _check_issuable(session, quote, deal, lot, clock())
+    await _check_issuable(session, quote, deal, lot)
+    _check_deadline(lot, clock())
     doc = await build_document(session, quote)
     data_dir = Path(settings.data_dir)
     folder = data_dir / "kp" / str(deal.id)
@@ -272,16 +304,19 @@ async def issue_quote(
             except PdfUnavailable as exc:
                 log.warning("КП %s r%s: PDF skipped: %s", deal.id, quote.revision, exc)
 
-        deal, lot = await lock_deal(session, quote.deal_id)
-        now = clock()
-        await _check_issuable(session, quote, deal, lot, now)
+        deal, lot = await lock_deal(session, quote.deal_id)  # Lot -> Deal -> Quote
+        await _check_issuable(session, quote, deal, lot)
+        existing = {f.kind: f for f in (await session.execute(
+            select(KpFile).where(KpFile.quote_id == quote.id))).scalars()}
+        now = clock()  # after the last query: nothing awaited on the DB between this and publication
+        _check_deadline(lot, now)
         final = folder / f"r{quote.revision}-{uuid4().hex[:12]}"
         final.mkdir(parents=True)
         files = []
         for kind, path in rendered:
             target = final / path.name
             os.replace(path, target)
-            files.append(await _store(session, quote, kind, target, data_dir))
+            files.append(await _store(session, quote, kind, target, data_dir, existing))
         quote.status = "issued"
         deal.kp_status = "ready"
         deal.updated_at = now
