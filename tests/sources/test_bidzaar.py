@@ -1,3 +1,4 @@
+# ruff: noqa: E501  (expected-value tables copied verbatim from the captures)
 """Bidzaar: native procedures listing (JSON) + card main-view/positions, on real captures."""
 
 from datetime import UTC, datetime
