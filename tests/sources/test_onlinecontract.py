@@ -1,7 +1,6 @@
 """onlinecontract (api.onlc.ru): public listing JSON, positions and the documents list from fixtures."""
 
 import json
-from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -33,7 +32,7 @@ def test_twelve_active_lots_every_common_field():
         assert lot.url == f"https://onlinecontract.ru/tenders/{lot.external_id}"
         assert lot.title and lot.customer_name
         assert lot.customer_inn is None and lot.msp_only is None and lot.published_at is None
-        assert lot.kp_deadline is not None
+        assert lot.kp_deadline is None and lot.raw["session_at"]  # session start is not a cutoff
         assert lot.procedure_type in ("D_KLP", "B_KL")
         assert lot.delivery_text is None or "недоступно" not in lot.delivery_text
 
@@ -43,8 +42,10 @@ def test_priced_lot_with_vat():
     assert lot.nmc == Decimal("1150000.06") and lot.nmc_with_vat is True and lot.currency == "RUB"
     assert lot.raw["nmc_without_vat"] == "942623"
     assert lot.customer_name == 'ООО "ТАИФ-СТ"'
-    assert lot.kp_deadline == datetime(2026, 12, 1, 6, 0, tzinfo=UTC)
-    assert lot.evidence["kp_deadline"].quote == "Дата торгов: 2026-12-01T09:00:00+03:00"
+    assert lot.kp_deadline is None and "kp_deadline" not in lot.evidence
+    assert lot.raw["session_at"] == "2026-12-01T09:00:00+03:00"
+    assert lot.evidence["session_at"].quote == "Дата торгов: 2026-12-01T09:00:00+03:00"
+    assert lot.evidence["nmc_with_vat"].quote == "useNDS=1, nds=20, startPrice=1150000.06, clearStartPrice=942623"
 
 
 def test_hidden_price_and_payment_terms():
@@ -60,7 +61,7 @@ def test_software_lot_from_keyword_listing():
     assert lot.title == "Лицензия Kaspersky MLAD"
     assert lot.customer_name == 'Акционерное общество "ТАИФ-НК"'
     assert lot.nmc == Decimal("21437840.00") and lot.nmc_with_vat is True
-    assert lot.kp_deadline == datetime(2026, 11, 30, 9, 0, tzinfo=UTC)
+    assert lot.raw["session_at"] == "2026-11-30T12:00:00+03:00"
     assert lot.payment_text is None
 
 
@@ -85,7 +86,8 @@ async def test_iter_pages_query_params_and_cursor():
     params = route.calls[0].request.url.params
     assert params["filters[search]"] == "лицензия" and params["filters[status]"] == "1"
     assert params["include"] == "owner" and params["limit"] == "100"
-    assert [p.next_cursor for p in pages] == [{"i": 1}, {"i": 0}]
+    assert params["offset"] == "0"
+    assert [p.next_cursor for p in pages] == [{"i": 1, "page": 1}, {"i": 0, "page": 1}]  # total 3 -> one page
 
 
 @respx.mock
@@ -128,3 +130,40 @@ def test_descriptor():
     assert DESCRIPTOR.id == "onlinecontract" and DESCRIPTOR.transport == "direct"
     assert DESCRIPTOR.allowlist == {"api.onlc.ru"}
     assert isinstance(DESCRIPTOR.factory(None, None), OnlinecontractSource)
+
+
+def _row_lot(**changes):
+    data = json.loads((FIX / "listing-active.json").read_bytes())
+    row = next(r for r in data["data"] if r["id"] == 592374)
+    row.update(changes)
+    data["data"] = [row]
+    return list(_src().parse(SourcePage(payload=json.dumps(data).encode(), page_number=1)))[0]
+
+
+def test_vat_flag_only_from_explicit_evidence():
+    assert _row_lot().nmc_with_vat is True
+    assert _row_lot(useNDS=None).nmc_with_vat is None  # missing flag
+    assert _row_lot(clearStartPrice=0).nmc_with_vat is None  # hidden net price
+    assert _row_lot(useNDS=0, clearStartPrice=1150000.06).nmc_with_vat is False  # no VAT, net == gross
+    assert _row_lot(useNDS=0).nmc_with_vat is None  # conflicting: no VAT but net < gross
+    assert _row_lot(useNDS=1, clearStartPrice=1150000.06).nmc_with_vat is None  # conflicting
+
+
+def test_listing_delivery_terms_have_evidence():
+    lot = _row_lot(deliveryPlace="г. Казань", deliveryTime="30 дней")
+    assert lot.delivery_text == "г. Казань; 30 дней"
+    assert lot.evidence["delivery_text"].quote == "г. Казань; 30 дней"
+
+
+@respx.mock
+async def test_offset_pages_bounded_per_word_and_resume():
+    body = json.loads((FIX / "listing-licenzia.json").read_bytes())
+    body["meta"]["total"] = 5000
+    route = respx.get(LISTING_URL).mock(return_value=httpx.Response(200, json=body))
+    async with httpx.AsyncClient() as client:
+        pages = [p async for p in _src(client, queries=("лицензия", "Kaspersky")).iter_pages({"i": 0, "page": 2})]
+    got = [(c.request.url.params["filters[search]"], c.request.url.params["offset"]) for c in route.calls]
+    assert got[:5] == [("лицензия", str(100 * n)) for n in range(1, 6)]
+    assert got[5:] == [("Kaspersky", str(100 * n)) for n in range(0, 5)]
+    assert pages[0].next_cursor == {"i": 0, "page": 3} and pages[4].next_cursor == {"i": 1, "page": 1}
+    assert pages[-1].next_cursor == {"i": 0, "page": 1}

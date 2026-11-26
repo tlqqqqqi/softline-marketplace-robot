@@ -45,7 +45,8 @@ def test_only_accepting_lots_from_both_sections_at_least_ten():
         assert lot.kp_deadline is not None and lot.published_at is not None
         assert lot.msp_only in (True, False)
         assert lot.procedure_type
-        assert lot.items and all(item.okpd2 for item in lot.items)
+        assert lot.items == ()  # ОКПД2 is classification, not positions
+        assert lot.raw["okpd2"] and all(isinstance(code, str) for code in lot.raw["okpd2"])
 
 
 def test_market_lot_every_field():
@@ -60,9 +61,7 @@ def test_market_lot_every_field():
     assert lot.kp_deadline == datetime(2026, 11, 27, 10, 0, tzinfo=UTC)
     assert lot.procedure_type == "Ценовой запрос (с закрытыми ценами)"
     assert lot.msp_only is False
-    assert [(i.name, i.okpd2, i.qty) for i in lot.items] == [
-        ("Закупка лицензий на ПО Касперского для АО «Самаранефтепродукт»", "62.01.29.190", None)
-    ]
+    assert lot.items == () and lot.raw["okpd2"] == ["62.01.29.190"]
     assert lot.payment_text is None and lot.docs == ()
     assert lot.raw["section"] == "market" and lot.raw["kpp"] == "631050001"
     assert lot.evidence["nmc"].quote == "НМЦ не установлена"
@@ -80,8 +79,7 @@ def test_zakupki_lot_every_field():
     assert lot.published_at == datetime(2026, 11, 19, 13, 44, 2, tzinfo=UTC)
     assert lot.procedure_type == "Аукцион"
     assert lot.msp_only is True
-    assert lot.items[0].okpd2 == "62.01.11.000"
-    assert lot.items[0].name.startswith("Услуги по проектированию")
+    assert lot.items == () and lot.raw["okpd2"][0] == "62.01.11.000"
     assert lot.raw["registry_number"] == "ЗП26111976"
     assert lot.evidence["nmc"].quote == "10552150 ₽"
 
@@ -178,3 +176,22 @@ def test_descriptor():
     assert DESCRIPTOR.allowlist == {"www.tektorg.ru", "api.tektorg.ru"}
     assert DESCRIPTOR.enabled_by_default is True
     assert isinstance(DESCRIPTOR.factory(None, None), TektorgSource)
+
+
+@respx.mock
+async def test_fetch_card_keeps_only_https_docs_on_allowlisted_hosts():
+    html = (FIX / "card-20384890.html").read_text()
+    good = "https://api.tektorg.ru/open-api/documents/procedure/20932367"
+    html = html.replace(good, "http://api.tektorg.ru/open-api/documents/procedure/20932367", 1)
+    html = html.replace("https://api.tektorg.ru/open-api/documents/procedure/20932368",
+                        "https://evil.example/x", 1)
+    html = html.replace("https://api.tektorg.ru/open-api/documents/procedure/20932370",
+                        "/open-api/documents/procedure/20932370", 1)
+    respx.get(CARD_URL.format(id=20384890)).mock(return_value=httpx.Response(200, text=html))
+    lot = _all_lots()["20384890"]
+    async with httpx.AsyncClient() as client:
+        card = await _src(client).fetch_card(lot)
+    urls = [d.url for d in card.docs]
+    assert len(urls) == 6
+    assert "https://www.tektorg.ru/open-api/documents/procedure/20932370" in urls  # relative resolved
+    assert all(u.startswith("https://") and "evil" not in u for u in urls)

@@ -6,6 +6,7 @@ import re
 from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from urllib.parse import urljoin, urlsplit
 
 MSK = timezone(timedelta(hours=3))
 MONEY_MAX = Decimal(10) ** 12  # numeric(14,2)
@@ -52,3 +53,38 @@ def clean(raw: object) -> str | None:
         return None
     text = raw.strip()
     return text or None
+
+
+MAX_PAGES_PER_WORD = 5
+
+
+def start_of(cursor: object, n_queries: int) -> tuple[int, int]:
+    """Cursor {i, page} -> (keyword index, result page); anything out of range restarts the cycle."""
+    cur = cursor if isinstance(cursor, dict) else {}
+    i, page = int(cur.get("i", 0)), int(cur.get("page", 1))
+    if not 0 <= i < n_queries:
+        return 0, 1
+    return i, max(page, 1)
+
+
+def after_page(i: int, page: int, total_pages: int, done: int, n_queries: int,
+               budget: int = MAX_PAGES_PER_WORD) -> dict[str, int] | None:
+    """Cursor after fetching `page` of word `i` (`done` pages of it fetched this run); None = word finished."""
+    if page < total_pages and done < budget:
+        return {"i": i, "page": page + 1}
+    return None
+
+
+def next_word(i: int, n_queries: int) -> dict[str, int]:
+    return {"i": i + 1, "page": 1} if i + 1 < n_queries else {"i": 0, "page": 1}
+
+
+def allowed_url(raw: object, base: str, allowlist: Iterable[str]) -> str | None:
+    """Resolve against `base`; keep only https URLs whose exact host is allowlisted."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    url = urljoin(base, raw.strip())
+    parts = urlsplit(url)
+    if parts.scheme != "https" or parts.hostname not in set(allowlist):
+        return None
+    return url

@@ -33,13 +33,22 @@ from mprobot.core.models import LotCandidate, ProbeResult, SourceCursor, SourceP
 from mprobot.core.queries import SEARCH_QUERIES
 from mprobot.sources.base import BaseSource, ParsedLots, ParseDriftError, SourceDescriptor, TransportError
 from mprobot.sources.http import RateLimiter, SourceHttpClient, retrying_get_capped, retrying_request_capped
-from mprobot.sources.platforms._shared import MSK, clean, money, usable_queries
+from mprobot.sources.platforms._shared import (
+    MSK,
+    after_page,
+    clean,
+    money,
+    next_word,
+    start_of,
+    usable_queries,
+)
 
 SEARCH_URL = "https://www.fabrikant.ru/procedure/search/purchases"
 DISCOVERY_URL = SEARCH_URL + "?section_ids%5B%5D=2&_rsc"
 CHUNK_BASE = "https://www.fabrikant.ru/procedure/search/_next/"
 MAX_BYTES = 8_000_000
 MAX_CHUNKS = 12
+PAGE_LIMIT = 100
 LIVE_STATUSES = ("1", "5")  # 1 = приём заявок, 5 = ожидается начало приёма
 _DT_FORMAT = "%Y-%m-%d %H:%M:%S"
 
@@ -71,6 +80,31 @@ def trade_list_chunks(page: str) -> list[str]:
 def find_action_id(chunk_js: str) -> str | None:
     m = _ACTION_RE.search(chunk_js)
     return m.group("id") if m else None
+
+
+def _envelope(payload: bytes) -> dict | None:
+    """The `{"success": {...}}` object of the flight stream, or None."""
+    for line in payload.decode("utf-8", errors="replace").split("\n"):
+        _head, sep, rest = line.partition(":")
+        if not sep or not rest.startswith("{") or '"success"' not in rest:
+            continue
+        try:
+            data = json.loads(rest, parse_float=Decimal)
+        except ValueError:
+            continue
+        success = data.get("success") if isinstance(data, dict) else None
+        if isinstance(success, dict) and isinstance(success.get("items"), list):
+            return success
+    return None
+
+
+def _total_pages(payload: bytes) -> int:
+    success = _envelope(payload) or {}
+    pages = (success.get("pagination") or {}).get("pages")
+    if isinstance(pages, int):
+        return pages
+    count = success.get("count_all")
+    return -(-count // PAGE_LIMIT) if isinstance(count, int) else 1
 
 
 def _msk(raw: str) -> datetime:
@@ -107,9 +141,9 @@ class FabrikantSource(BaseSource):
                 return found
         raise ActionDiscoveryError(f"fabrikant: fetchTrades not found in {len(probed)} of {len(chunks)} chunks")
 
-    async def _post(self, query: str) -> bytes:
+    async def _post(self, query: str, page: int = 1) -> bytes:
         body = ["purchases", {"query": query, "section_ids": [], "statuses": list(LIVE_STATUSES),
-                              "page_limit": "100", "page_number": "1", "sort_order": "date_publication",
+                              "page_limit": str(PAGE_LIMIT), "page_number": str(page), "sort_order": "date_publication",
                               "sort_direction": "desc"}]
         return await retrying_request_capped(
             self.client, "POST", SEARCH_URL, max_bytes=MAX_BYTES, limiter=self.limiter, wait=self.wait,
@@ -118,40 +152,39 @@ class FabrikantSource(BaseSource):
                      "Accept": "text/x-component"},
         )
 
-    async def _search(self, query: str) -> bytes:
+    async def _search(self, query: str, page: int = 1) -> bytes:
         if self.action_id is None:
             await self.discover()
         try:
-            return await self._post(query)
+            return await self._post(query, page)
         except TransportError as exc:
             if "-> 404" not in str(exc):
                 raise
             await self.discover()  # stale id: their deploy happened mid-run
-            return await self._post(query)
+            return await self._post(query, page)
 
     async def iter_pages(self, cursor: SourceCursor) -> AsyncIterator[SourcePage]:
-        start = int(cursor.get("i", 0)) if cursor else 0
-        if start >= len(self.queries):
-            start = 0
-        for n, index in enumerate(range(start, len(self.queries)), start=1):
-            payload = await self._search(self.queries[index])
-            nxt = {"i": index + 1} if index + 1 < len(self.queries) else {"i": 0}
-            yield SourcePage(payload=payload, page_number=n, next_cursor=nxt, url=SEARCH_URL)
+        start, page = start_of(cursor, len(self.queries))
+        n = 0
+        for index in range(start, len(self.queries)):
+            done = 0
+            while True:
+                payload = await self._search(self.queries[index], page)
+                done += 1
+                n += 1
+                nxt = after_page(index, page, _total_pages(payload), done, len(self.queries))
+                yield SourcePage(payload=payload, page_number=n, next_cursor=nxt or next_word(index, len(self.queries)),
+                                 url=SEARCH_URL)
+                if nxt is None:
+                    break
+                page = nxt["page"]
+            page = 1
 
     def parse(self, page: SourcePage) -> ParsedLots:
-        text = page.payload.decode("utf-8", errors="replace")
-        for line in text.split("\n"):
-            head, sep, rest = line.partition(":")
-            if not sep or not rest.startswith("{") or '"success"' not in rest:
-                continue
-            try:
-                data = json.loads(rest, parse_float=Decimal)
-            except ValueError:
-                continue
-            success = data.get("success") if isinstance(data, dict) else None
-            if isinstance(success, dict) and isinstance(success.get("items"), list):
-                return self.parse_rows(success["items"], self._lot)
-        raise ParseDriftError("fabrikant: no success envelope in the flight stream")
+        success = _envelope(page.payload)
+        if success is None:
+            raise ParseDriftError("fabrikant: no success envelope in the flight stream")
+        return self.parse_rows(success["items"], self._lot)
 
     def _lot(self, row: dict) -> LotCandidate | None:
         fields = row["fields"]
@@ -169,11 +202,10 @@ class FabrikantSource(BaseSource):
         nmc = None
         if row.get("converted_currency") == "RUB" and row.get("converted_price") is not None:
             nmc = money(Decimal(str(row["converted_price"])))
-        deadline_raw = row.get("date_unsealing")
+        # date_unsealing is the bid opening, not a submission cutoff; the listing has no cutoff field
+        unsealing_raw = row.get("date_unsealing")
         published_raw = row.get("date_publication")
         evidence = {}
-        if deadline_raw:
-            evidence["kp_deadline"] = f"{deadline_raw} (МСК)"
         if nmc is not None:
             evidence["nmc"] = f"{row['converted_price']} {row['converted_currency']}"
         return LotCandidate(
@@ -181,15 +213,17 @@ class FabrikantSource(BaseSource):
             external_id=ext,
             url=fields.get("lot_url") or fields["procedure_url"],
             title=title,
-            customer_name=clean(customers[0]["firm_name"]) if customers else organizer,
+            customer_name=clean(customers[0]["firm_name"]) if customers else None,
             nmc=nmc,
             currency="RUB" if nmc is not None else None,
             published_at=_msk(published_raw) if published_raw else None,
-            kp_deadline=_msk(deadline_raw) if deadline_raw else None,
+            kp_deadline=None,
             procedure_type=clean(fields.get("procedureName")),
             msp_only=row["is_msp"] if isinstance(row.get("is_msp"), bool) else None,
             raw={"section": row.get("section_enum"), "section_name": row.get("section_name"), "status": status,
-                 "eis_number": None, "organizer": organizer, "procedure_url": fields.get("procedure_url"),
+                 "eis_number": None, "organizer": organizer,
+                 "date_unsealing": _msk(unsealing_raw).isoformat() if unsealing_raw else None,
+                 "procedure_url": fields.get("procedure_url"),
                  "listing": json.loads(json.dumps(row, default=str))},
             evidence=evidence,
         )

@@ -9,8 +9,9 @@ status filter, so each (word, section) is one newest-50 window. Words under thre
 return an empty envelope. An honest empty answer has no `data`/`total` at all.
 
 Listing gives customer, INN/KPP, НМЦ (`sumPrice`, «НМЦ не установлена» = hidden), deadline
-(`dateEndRegistration`), ОКПД2 codes and `smallBiz`. Items are not in the listing: each ОКПД2 code
-becomes one item without quantity so the prefilter can read the code. The market card
+(`dateEndRegistration`), ОКПД2 codes and `smallBiz`. Items are not in the listing; ОКПД2 codes are
+classification, kept in `raw["okpd2"]`, never turned into items. Card document links are kept only
+when https on an allowlisted host. The market card
 (`www.tektorg.ru/market/procedures/<id>`, JSON in `__NEXT_DATA__`) adds payment terms, delivery
 place and the documents (downloadable without login from api.tektorg.ru/open-api).
 """
@@ -25,15 +26,16 @@ from decimal import Decimal, InvalidOperation
 
 from tenacity.wait import wait_base
 
-from mprobot.core.models import DocRef, Evidence, LotCandidate, LotItem, SourceCursor, SourcePage
+from mprobot.core.models import DocRef, Evidence, LotCandidate, SourceCursor, SourcePage
 from mprobot.core.queries import SEARCH_QUERIES
 from mprobot.sources.base import BaseSource, ParsedLots, ParseDriftError, SourceDescriptor
 from mprobot.sources.http import RateLimiter, SourceHttpClient, retrying_get_capped, retrying_request_capped
-from mprobot.sources.platforms._shared import aware, clean, money, size_hint, usable_queries
+from mprobot.sources.platforms._shared import allowed_url, aware, clean, money, size_hint, usable_queries
 
 LISTING_URL = "https://www.tektorg.ru/api/getProcedures"
 CARD_URL = "https://www.tektorg.ru/market/procedures/{id}"
 SECTIONS: tuple[str, ...] = ("market", "zakupki")
+ALLOWLIST = frozenset({"www.tektorg.ru", "api.tektorg.ru"})
 PAGE_LIMIT = 50  # 100 -> 422 since 2026-11
 MAX_BYTES = 5_000_000
 _HEADERS = {
@@ -122,11 +124,8 @@ class TektorgSource(BaseSource):
         deadline_raw = dates.get("dateEndRegistration")
         published_raw = dates.get("datePublished")
         nmc = _price(row.get("sumPrice"))
-        items = [
-            LotItem(name=clean(code.get("name")) or title, okpd2=code["code"])
-            for code in row.get("okpd2") or []
-            if isinstance(code, dict) and code.get("code")
-        ]
+        # ОКПД2 is a classification of the procedure, not its positions: kept in raw, no synthetic items
+        okpd2 = [code["code"] for code in row.get("okpd2") or [] if isinstance(code, dict) and code.get("code")]
         evidence: dict[str, str] = {}
         if row.get("sumPrice"):
             evidence["nmc"] = row["sumPrice"]
@@ -148,8 +147,8 @@ class TektorgSource(BaseSource):
             kp_deadline=aware(deadline_raw, "dateEndRegistration") if deadline_raw else None,
             procedure_type=clean(row.get("typeName")),
             msp_only=smallbiz if isinstance(smallbiz, bool) else None,
-            items=items,
-            raw={"section": section, "registry_number": row.get("registryNumber"), "kpp": row.get("kpp"),
+            raw={"section": section, "okpd2": okpd2, "registry_number": row.get("registryNumber"),
+                 "kpp": row.get("kpp"),
                  "etp_link": row.get("etpLink"), "status": status, "listing": row},
             evidence=evidence,
         )
@@ -172,11 +171,11 @@ class TektorgSource(BaseSource):
         delivery = address
         if address and isinstance(days, int):
             delivery = f"{address}; срок: {days} дн. с момента заключения договора"
-        docs = [
-            DocRef(name=d["filename"], url=d["httpLink"], size_hint=size_hint(d.get("size")))
-            for d in list(item.get("documents") or []) + [d for lt in lots for d in lt.get("documents") or []]
-            if d.get("httpLink") and d.get("filename")
-        ]
+        docs = []
+        for d in list(item.get("documents") or []) + [d for lt in lots for d in lt.get("documents") or []]:
+            link = allowed_url(d.get("httpLink"), url, ALLOWLIST)
+            if link and d.get("filename"):
+                docs.append(DocRef(name=d["filename"], url=link, size_hint=size_hint(d.get("size"))))
         evidence = dict(lot.evidence)
         if payment:
             evidence["payment_text"] = Evidence(quote=payment, source="card", url=url)
@@ -199,7 +198,7 @@ DESCRIPTOR = SourceDescriptor(
     id="tektorg",
     title="ТЭК-Торг (коммерческие закупки)",
     transport="direct",
-    allowlist=frozenset({"www.tektorg.ru", "api.tektorg.ru"}),
+    allowlist=ALLOWLIST,
     factory=lambda settings, client: TektorgSource(client, limiter=RateLimiter(1.0)),
     notes="getProcedures limit<=50; sections market+zakupki; market card SSR",
 )
