@@ -1,0 +1,277 @@
+"""JSON contract between the API lane and the UI lane. Sample responses: tests/fixtures/api/*.json.
+
+Conventions:
+- money and quantities are Decimal and serialise as JSON strings ("184500.00"); the UI formats them;
+- datetimes are ISO 8601 UTC ("2030-03-10T15:00:00Z"); the UI shows MSK;
+- None means "не раскрыто" (unknown), never zero;
+- VAT is a fraction ("0.22", "0" = exempt), as in the catalog crawl; None = unknown;
+- three-valued checks use `state` in {"pass", "fail", "unknown"};
+- margin and headroom are an estimate («оценка»), flagged by `is_estimate`.
+
+Endpoints: GET /api/deals?min_fit= -> DealList; GET /api/deals/{id} -> DealDetail;
+GET /api/excluded -> ExcludedList; GET /api/stats -> Stats; GET /api/platforms -> list[PlatformOut];
+PATCH /api/deals/{id}/prices (PriceEdit) and POST /api/deals/{id}/kp -> QuoteOut.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+CheckState = Literal["pass", "fail", "unknown"]
+KpStatus = Literal["none", "pending", "ready", "stale", "failed"]
+DealStatus = Literal["new", "viewed", "submitted", "dismissed"]
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class EvidenceOut(_Model):
+    quote: str
+    source: Literal["listing", "card", "attachment", "llm", "manual"]
+    url: str | None = None
+    captured_at: datetime | None = None
+    extractor: str | None = None
+
+
+class DocOut(_Model):
+    name: str
+    url: str
+
+
+class CheckOut(_Model):
+    """One hard filter (H1-H5) or fit criterion (C1-C5)."""
+
+    code: str  # "H1".."H5", "C1".."C5"
+    title: str  # «Оплата», «Формат договора», ...
+    state: CheckState
+    why: str  # one line, Russian
+    evidence: EvidenceOut | None = None
+
+
+class AlternativeOut(_Model):
+    offer_id: str
+    sku: str
+    name: str
+    price: Decimal | None
+    score: float  # shortlist score, 0..1
+
+
+class MatchOut(_Model):
+    offer_id: str | None  # catalog_skus.offer_id; None = nothing found
+    sku: str | None
+    catalog_name: str | None
+    vendor: str | None
+    price: Decimal | None  # store retail price per unit
+    vat: Decimal | None  # fraction
+    price_includes_vat: bool | None
+    url: str | None
+    confidence: float = Field(ge=0, le=1)
+    method: Literal["article", "trgm", "llm", "fallback", "manual"]
+    reason: str | None
+    needs_check: bool
+    alternatives: list[AlternativeOut] = []
+
+
+class ItemOut(_Model):
+    id: int
+    position: int
+    name: str
+    qty: Decimal | None
+    unit: str | None
+    unit_price: Decimal | None  # buyer's price if disclosed
+    okpd2: str | None
+    match: MatchOut | None
+
+
+class MarginOut(_Model):
+    is_estimate: bool = True
+    vat_basis: Literal["ex_vat"] = "ex_vat"
+    offer_ex_vat: Decimal | None  # store prices x qty
+    discount_pct: Decimal | None  # vendor discount used for the cost
+    cost_ex_vat: Decimal | None
+    margin: Decimal | None
+    margin_pct: Decimal | None
+    nmc_ex_vat: Decimal | None
+    headroom: Decimal | None  # НМЦ - offer on the same VAT basis; None = unknown
+
+
+class QuoteLineOut(_Model):
+    position: int
+    lot_item_id: int | None
+    offer_id: str | None
+    sku: str | None
+    name: str
+    qty: Decimal
+    unit: str | None
+    catalog_price: Decimal | None
+    override_price: Decimal | None
+    unit_price: Decimal
+    vat_mode: Literal["included", "on_top", "exempt", "unknown"]
+    vat: Decimal | None  # fraction
+    line_ex_vat: Decimal
+    line_vat: Decimal
+    line_total: Decimal
+
+
+class KpFileOut(_Model):
+    kind: Literal["docx", "pdf"]
+    url: str
+    size_bytes: int
+
+
+class QuoteOut(_Model):
+    id: int
+    revision: int
+    status: Literal["draft", "issued", "stale", "superseded"]
+    source: Literal["auto", "manager"]
+    total_ex_vat: Decimal | None
+    vat_total: Decimal | None
+    total_with_vat: Decimal | None
+    validity_days: int | None
+    valid_until: date | None
+    created_at: datetime
+    lines: list[QuoteLineOut]
+    files: list[KpFileOut]
+
+
+class DealListItem(_Model):
+    id: int
+    lot_id: int
+    platform: str
+    platform_title: str
+    url: str
+    title: str
+    customer_name: str | None
+    region: str | None
+    nmc: Decimal | None
+    nmc_with_vat: bool | None
+    currency: str | None
+    published_at: datetime | None
+    kp_deadline: datetime | None
+    hours_left: float | None
+    met: int | None = Field(ge=0, le=5)  # x of 5
+    priority: Decimal | None
+    margin: Decimal | None
+    headroom: Decimal | None
+    reason: str | None
+    review_required: bool
+    kp_status: KpStatus
+    status: DealStatus
+
+
+class DealList(_Model):
+    items: list[DealListItem]
+    total: int
+    min_fit: int
+
+
+class DealDetail(DealListItem):
+    customer_inn: str | None
+    procedure_type: str | None
+    msp_only: bool | None
+    payment_text: str | None
+    contract_text: str | None
+    requirements_text: str | None
+    delivery_text: str | None
+    kp_validity_text: str | None
+    docs: list[DocOut]
+    evidence: dict[str, EvidenceOut]
+    hard_checks: list[CheckOut]
+    criteria: list[CheckOut]
+    items: list[ItemOut]
+    margin_detail: MarginOut
+    quote: QuoteOut | None
+    stage: str
+    collected_at: datetime
+    changed_at: datetime | None
+
+
+class ExcludedItem(_Model):
+    lot_id: int
+    platform: str
+    title: str
+    url: str
+    nmc: Decimal | None
+    kp_deadline: datetime | None
+    reason: str
+    excluded_at: datetime
+
+
+class ExcludedList(_Model):
+    items: list[ExcludedItem]
+    total: int
+
+
+class FunnelOut(_Model):
+    scanned: int
+    software: int
+    qualified: int  # passed hard filters
+    five_of_five: int
+    kp: int
+
+
+class PlatformStat(_Model):
+    platform: str
+    title: str
+    runs: int
+    found: int
+    new: int
+    deals: int
+    last_ok_at: datetime | None
+
+
+class Stats(_Model):
+    since: datetime
+    funnel: FunnelOut
+    per_platform: list[PlatformStat]
+    value_nmc: Decimal  # sum of НМЦ over qualified deals
+    value_margin: Decimal
+    llm_calls: int
+    llm_cost_usd: Decimal
+
+
+class LastRunOut(_Model):
+    status: Literal["running", "ok", "partial", "failed"]
+    started_at: datetime
+    found: int
+    new: int
+    changed: int
+    errors: int
+    duration_ms: int | None
+
+
+class PlatformOut(_Model):
+    name: str
+    title: str
+    transport: Literal["direct", "ru", "gov"]
+    enabled: bool
+    last_run_at: datetime | None
+    last_ok_at: datetime | None
+    last_error: str | None
+    lots_total: int
+    lots_24h: int
+    last_run: LastRunOut | None
+
+
+class PriceEdit(_Model):
+    """PATCH /api/deals/{id}/prices: per-line manager prices (ex VAT); creates a new quote revision."""
+
+    lines: list[PriceEditLine]
+
+
+class PriceEditLine(_Model):
+    position: int
+    unit_price: Decimal = Field(ge=0)
+
+
+class Health(_Model):
+    status: Literal["ok"]
+    version: str
+
+
+PriceEdit.model_rebuild()
