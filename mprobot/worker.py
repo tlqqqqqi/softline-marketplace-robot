@@ -11,7 +11,8 @@ given transaction. A raise rolls the lot back; the worker then records stage_err
 Wiring: `build_handlers()` imports each step's handler from `STAGE_HANDLER_PATHS` (`module:attribute`).
 A lane module or attribute that does not exist yet logs a WARNING and its lots wait (dev); with
 WORKER_STRICT_HANDLERS=1 that is fatal at start. A module that fails to import, or a handler that is not
-`async` with 3 positional params, is always fatal. `seed_platforms` also upserts the catalogue's inactive
+`async` with 3 positional params, is always fatal. `PRE_STEP_HOOKS` put a script check in front of a
+step's handler (the hard filters before match). `seed_platforms` also upserts the catalogue's inactive
 platforms via `mprobot.sources.inactive.upsert_inactive` when that module exists.
 Scheduled jobs run at the end of every tick: pending КП builds (`kp.stage.build_pending`: API requests and
 price edits), then the daily e-mail digest (idempotent per date).
@@ -59,6 +60,12 @@ STAGE_HANDLER_PATHS: dict[str, str] = {
     "kp": "mprobot.kp.stage:handle",
     "notify": "mprobot.notify.stage:handle",
 }
+# step name -> a script check run in front of that step's handler, in the same transaction; when it moves
+# the lot off `step.after` (e.g. excluded), the handler is skipped. The hard filters run again on the facts
+# read from documents before SKU matching (no lot stage of their own: lots.stage has a DB CHECK).
+PRE_STEP_HOOKS: dict[str, str] = {
+    "match": "mprobot.core.stage_rules:hardfilter_stage",
+}
 STRICT_ENV = "WORKER_STRICT_HANDLERS"
 INACTIVE_MODULE = "mprobot.sources.inactive"
 QUIET_LOGGERS = ("httpx", "httpcore")
@@ -78,6 +85,18 @@ def _check_handler(step: str, target: str, fn: object) -> Handler:
     except TypeError:
         raise TypeError(f"step {step}: {target} must take (session, lot, settings) positionally") from None
     return fn  # type: ignore[return-value]
+
+
+def chain_hook(hook: Handler, handler: Handler, target: str = "") -> Handler:
+    """`hook` then `handler`, unless the hook moved the lot to another stage."""
+    async def run(session: AsyncSession, lot: Lot, settings: Settings) -> None:
+        before = lot.stage
+        await hook(session, lot, settings)
+        if lot.stage == before:
+            await handler(session, lot, settings)
+
+    run.__wrapped_hook__ = target  # type: ignore[attr-defined]
+    return run
 
 
 def build_handlers(paths: dict[str, str] | None = None, *, strict: bool | None = None) -> dict[str, Handler]:
@@ -102,6 +121,11 @@ def build_handlers(paths: dict[str, str] | None = None, *, strict: bool | None =
             logger.warning("step %s: %s not present yet, lots wait", step, what)
             continue
         handlers[step] = _check_handler(step, target, getattr(module, attr))
+    for step, target in PRE_STEP_HOOKS.items():
+        if step in handlers:
+            module_name, _, attr = target.partition(":")
+            hook = _check_handler(step, target, getattr(importlib.import_module(module_name), attr))
+            handlers[step] = chain_hook(hook, handlers[step], target)
     return handlers
 
 
