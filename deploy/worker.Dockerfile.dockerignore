@@ -1,0 +1,9 @@
+# BuildKit reads <Dockerfile>.dockerignore: keep secrets and bulky data out of the build context.
+**
+!pyproject.toml
+!uv.lock
+!alembic.ini
+!migrations/**
+!mprobot/**
+!deploy/kp-fonts.conf
+**/__pycache__

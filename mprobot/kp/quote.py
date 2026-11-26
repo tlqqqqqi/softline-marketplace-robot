@@ -1,0 +1,318 @@
+"""КП as a versioned quote: lines, Decimal arithmetic, revisions.
+
+Money rules (all ROUND_HALF_UP to kopecks, per line, then summed):
+- the КП shows prices WITH VAT («Цена», «Сумма», «В т.ч. НДС»), so a line is computed from its gross
+  unit price: `line_total = gross_unit * qty`, `line_vat = line_total * vat / (1 + vat)`,
+  `line_ex_vat = line_total - line_vat`. The document is then self-consistent (price x qty = sum).
+- gross unit price: catalog price (made gross when the store quotes it ex VAT), minus the line's
+  discount; a manager override is an ex-VAT unit price (PATCH contract) and wins over both.
+- `unit_price` stored on the line is ex VAT (the override itself when there is one).
+- a line without qty, price or VAT is unpriced: amounts 0, quote totals None, the reason in `note`.
+  An unpriced quote is never rendered.
+
+A new revision supersedes every earlier revision of the deal (and so their files).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from datetime import UTC, date, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from mprobot.config import Settings
+from mprobot.db.models import Analysis, CatalogSku, Deal, KpFile, Lot, LotItem, Match, Quote, QuoteLine
+from mprobot.web.schemas import KpFileOut, QuoteLineOut, QuoteOut
+
+MSK = ZoneInfo("Europe/Moscow")
+CENT = Decimal("0.01")
+ZERO = Decimal("0.00")
+HUNDRED = Decimal("100")
+
+
+class QuoteError(Exception):
+    """The quote cannot be built, edited or issued; the message is for the manager (Russian)."""
+
+
+def money(value: Decimal) -> Decimal:
+    return value.quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def today_msk(now: datetime | None = None) -> date:
+    return (now or datetime.now(MSK)).astimezone(MSK).date()
+
+
+@dataclass(frozen=True)
+class LineInput:
+    position: int
+    lot_item_id: int | None
+    offer_id: str | None
+    sku: str | None
+    name: str
+    qty: Decimal | None
+    unit: str | None
+    catalog_price: Decimal | None
+    price_includes_vat: bool | None
+    vat: Decimal | None  # fraction
+    catalog_price_at: datetime | None
+    discount_pct: Decimal | None
+    override_price: Decimal | None  # ex VAT
+
+
+@dataclass(frozen=True)
+class LineAmounts:
+    vat_mode: str
+    unit_price: Decimal  # ex VAT
+    line_ex_vat: Decimal
+    line_vat: Decimal
+    line_total: Decimal
+
+
+def vat_mode(vat: Decimal | None, includes_vat: bool | None) -> str:
+    if vat is None:
+        return "unknown"
+    if vat == 0:
+        return "exempt"
+    return "included" if includes_vat else "on_top"
+
+
+def price_line(line: LineInput) -> LineAmounts | None:
+    """Amounts for one line, or None when it cannot be priced (qty, price or VAT unknown)."""
+    if line.qty is None or line.qty <= 0 or line.vat is None:
+        return None
+    vat = line.vat
+    mode = vat_mode(vat, line.price_includes_vat)
+    if line.override_price is not None:
+        gross = money(line.override_price * (1 + vat))
+    elif line.catalog_price is not None:
+        gross = line.catalog_price if mode in ("included", "exempt") else money(line.catalog_price * (1 + vat))
+        if line.discount_pct:
+            gross = money(gross * (HUNDRED - line.discount_pct) / HUNDRED)
+    else:
+        return None
+    total = money(gross * line.qty)
+    line_vat = money(total * vat / (1 + vat))
+    unit_ex = line.override_price if line.override_price is not None else money(gross / (1 + vat))
+    return LineAmounts(mode, money(unit_ex), total - line_vat, line_vat, total)
+
+
+def validity(today: date, buyer_min_days: int | None, default_days: int) -> tuple[int, date]:
+    days = max(buyer_min_days or 0, default_days)
+    return days, today + timedelta(days=days)
+
+
+def payment_terms_text(cls: Mapping) -> str:
+    kind = cls.get("payment_type")
+    days = cls.get("payment_days")
+    tail = f" в течение {days} дней" if days else ""
+    if kind == "prepay":
+        return "Предоплата"
+    if kind == "postpay":
+        return "Постоплата" + tail
+    if kind == "mixed":
+        return "Частичная предоплата, остаток" + (tail or " по условиям договора")
+    return "в соответствии с условиями закупки"
+
+
+def delivery_terms_text(cls: Mapping) -> str:
+    days = cls.get("delivery_days")
+    return f"в течение {days} дней" if days else "в соответствии с условиями закупки"
+
+
+async def lot_classification(session: AsyncSession, lot_id: int) -> dict:
+    """Latest `classify` result, gaps filled by the latest `read_docs` result."""
+    merged: dict = {}
+    for task in ("classify", "read_docs"):
+        row = (await session.execute(
+            select(Analysis.result).where(Analysis.lot_id == lot_id, Analysis.task == task)
+            .order_by(Analysis.created_at.desc(), Analysis.id.desc()).limit(1)
+        )).scalar_one_or_none()
+        for key, value in (row or {}).items():
+            if merged.get(key) is None:
+                merged[key] = value
+    return merged
+
+
+def _problems(lines: list[LineInput]) -> list[str]:
+    out = []
+    for ln in lines:
+        label = ln.sku or ln.name
+        if ln.qty is None or ln.qty <= 0:
+            out.append(f"{label}: количество не указано")
+        elif ln.vat is None:
+            out.append(f"{label}: НДС не определён")
+        elif ln.override_price is None and ln.catalog_price is None:
+            out.append(f"{label}: нет цены")
+    return out
+
+
+async def _deal_lot(session: AsyncSession, deal_id: int) -> tuple[Deal, Lot]:
+    deal = await session.get(Deal, deal_id)
+    if deal is None:
+        raise QuoteError(f"сделка {deal_id} не найдена")
+    lot = await session.get(Lot, deal.lot_id)
+    return deal, lot
+
+
+async def _write_revision(
+    session: AsyncSession, deal: Deal, lot: Lot, lines: list[LineInput], settings: Settings, *,
+    source: str, created_by: str | None, today: date | None,
+) -> Quote:
+    cls = await lot_classification(session, lot.id)
+    days, until = validity(today or today_msk(), cls.get("kp_validity_min_days"), settings.kp_default_validity_days)
+    revision = (await session.execute(
+        select(func.coalesce(func.max(Quote.revision), 0)).where(Quote.deal_id == deal.id)
+    )).scalar_one() + 1
+    await session.execute(
+        update(Quote).where(Quote.deal_id == deal.id, Quote.status != "superseded").values(status="superseded")
+    )
+    amounts = [price_line(ln) for ln in lines]
+    problems = _problems(lines)
+    complete = not problems and bool(lines)
+    if not lines:
+        problems = ["нет позиций"]
+    quote = Quote(
+        deal_id=deal.id, revision=revision, status="draft", source=source, lot_hash=lot.content_hash,
+        validity_days=days, valid_until=until, created_by=created_by,
+        total_ex_vat=sum((a.line_ex_vat for a in amounts), ZERO) if complete else None,
+        vat_total=sum((a.line_vat for a in amounts), ZERO) if complete else None,
+        total_with_vat=sum((a.line_total for a in amounts), ZERO) if complete else None,
+        note="; ".join(problems) or None,
+    )
+    session.add(quote)
+    await session.flush()
+    for ln, a in zip(lines, amounts, strict=True):
+        session.add(QuoteLine(
+            quote_id=quote.id, position=ln.position, lot_item_id=ln.lot_item_id, offer_id=ln.offer_id, sku=ln.sku,
+            name=ln.name, qty=ln.qty if ln.qty is not None else Decimal("0"), unit=ln.unit,
+            catalog_price=ln.catalog_price, catalog_price_at=ln.catalog_price_at, vat=ln.vat,
+            vat_mode=a.vat_mode if a else vat_mode(ln.vat, ln.price_includes_vat),
+            discount_pct=ln.discount_pct, override_price=ln.override_price,
+            unit_price=a.unit_price if a else ZERO, line_ex_vat=a.line_ex_vat if a else ZERO,
+            line_vat=a.line_vat if a else ZERO, line_total=a.line_total if a else ZERO,
+        ))
+    deal.kp_status = "pending"
+    deal.updated_at = datetime.now(UTC)
+    await session.flush()
+    return quote
+
+
+async def create_quote(
+    session: AsyncSession, deal_id: int, settings: Settings, *, source: str = "auto",
+    created_by: str | None = None, discount_pct: Decimal | None = None, today: date | None = None,
+) -> Quote:
+    """New revision from the deal's lot items, their matches and a catalog price snapshot."""
+    deal, lot = await _deal_lot(session, deal_id)
+    rows = (await session.execute(
+        select(LotItem, Match, CatalogSku)
+        .outerjoin(Match, Match.lot_item_id == LotItem.id)
+        .outerjoin(CatalogSku, CatalogSku.offer_id == Match.offer_id)
+        .where(LotItem.lot_id == lot.id).order_by(LotItem.position)
+    )).all()
+    lines = [
+        LineInput(
+            position=item.position, lot_item_id=item.id, offer_id=sku.offer_id if sku else None,
+            sku=sku.sku if sku else (match.sku if match else None),
+            name=sku.name if sku else item.name, qty=item.qty, unit=item.unit,
+            catalog_price=sku.price if sku else None, price_includes_vat=sku.price_includes_vat if sku else None,
+            vat=sku.vat if sku else None, catalog_price_at=sku.updated_at if sku else None,
+            discount_pct=discount_pct, override_price=None,
+        )
+        for item, match, sku in rows
+    ]
+    return await _write_revision(session, deal, lot, lines, settings, source=source, created_by=created_by,
+                                 today=today)
+
+
+async def current_quote(session: AsyncSession, deal_id: int) -> Quote | None:
+    return (await session.execute(
+        select(Quote).where(Quote.deal_id == deal_id).order_by(Quote.revision.desc()).limit(1)
+    )).scalar_one_or_none()
+
+
+async def quote_lines(session: AsyncSession, quote_id: int) -> list[QuoteLine]:
+    return list((await session.execute(
+        select(QuoteLine).where(QuoteLine.quote_id == quote_id).order_by(QuoteLine.position)
+    )).scalars())
+
+
+async def edit_prices(
+    session: AsyncSession, deal_id: int, prices: Mapping[int, Decimal], settings: Settings, *,
+    created_by: str | None = None, today: date | None = None,
+) -> Quote:
+    """PATCH prices: `{position: unit price ex VAT}` -> a new manager revision; snapshots are kept."""
+    deal, lot = await _deal_lot(session, deal_id)
+    base = await current_quote(session, deal_id)
+    if base is None:
+        raise QuoteError("КП ещё не сформировано")
+    old = await quote_lines(session, base.id)
+    unknown = set(prices) - {ln.position for ln in old}
+    if unknown:
+        raise QuoteError(f"нет позиций: {sorted(unknown)}")
+    for pos, price in prices.items():
+        if price is None or price < 0:
+            raise QuoteError(f"позиция {pos}: цена должна быть неотрицательной")
+    lines = []
+    for ln in old:
+        inp = LineInput(
+            position=ln.position, lot_item_id=ln.lot_item_id, offer_id=ln.offer_id, sku=ln.sku, name=ln.name,
+            qty=ln.qty if ln.qty > 0 else None, unit=ln.unit, catalog_price=ln.catalog_price,
+            price_includes_vat=ln.vat_mode == "included" if ln.vat_mode != "unknown" else None, vat=ln.vat,
+            catalog_price_at=ln.catalog_price_at, discount_pct=ln.discount_pct, override_price=ln.override_price,
+        )
+        if ln.position in prices:
+            inp = replace(inp, override_price=money(Decimal(prices[ln.position])))
+        lines.append(inp)
+    return await _write_revision(session, deal, lot, lines, settings, source="manager", created_by=created_by,
+                                 today=today)
+
+
+def file_url(deal_id: int, revision: int, kind: str) -> str:
+    return f"/api/files/kp/{deal_id}/{revision}.{kind}"
+
+
+async def quote_out(session: AsyncSession, quote: Quote) -> QuoteOut:
+    """The API shape of one revision (the API lane serves files at `file_url`)."""
+    await session.refresh(quote)
+    lines = await quote_lines(session, quote.id)
+    files = (await session.execute(select(KpFile).where(KpFile.quote_id == quote.id).order_by(KpFile.kind))).scalars()
+    return QuoteOut(
+        id=quote.id, revision=quote.revision, status=quote.status, source=quote.source,
+        total_ex_vat=quote.total_ex_vat, vat_total=quote.vat_total, total_with_vat=quote.total_with_vat,
+        validity_days=quote.validity_days, valid_until=quote.valid_until, created_at=quote.created_at,
+        lines=[QuoteLineOut(
+            position=ln.position, lot_item_id=ln.lot_item_id, offer_id=ln.offer_id, sku=ln.sku, name=ln.name,
+            qty=ln.qty, unit=ln.unit, catalog_price=ln.catalog_price, override_price=ln.override_price,
+            unit_price=ln.unit_price, vat_mode=ln.vat_mode, vat=ln.vat, line_ex_vat=ln.line_ex_vat,
+            line_vat=ln.line_vat, line_total=ln.line_total,
+        ) for ln in lines],
+        files=[KpFileOut(kind=f.kind, url=file_url(quote.deal_id, quote.revision, f.kind), size_bytes=f.size_bytes)
+               for f in files],
+    )
+
+
+async def revise_line_price(
+    session: AsyncSession, quote_id: int, line_id: int, unit_price: Decimal, *, by: str,
+) -> int:
+    """API entry point: one line's ex-VAT unit price -> new manager revision; returns the new quote id.
+
+    `quote_id` must be the deal's latest revision. Does not commit; earlier revisions (and so their
+    files) become superseded. Uses the process settings for the default validity.
+    """
+    from mprobot.config import get_settings
+
+    quote = await session.get(Quote, quote_id)
+    if quote is None:
+        raise QuoteError(f"КП {quote_id} не найдено")
+    line = await session.get(QuoteLine, line_id)
+    if line is None or line.quote_id != quote_id:
+        raise QuoteError(f"позиция {line_id} не относится к КП {quote_id}")
+    latest = await current_quote(session, quote.deal_id)
+    if latest is None or latest.id != quote_id:
+        raise QuoteError("цену можно менять только в последней ревизии КП")
+    new = await edit_prices(session, quote.deal_id, {line.position: unit_price}, get_settings(), created_by=by)
+    return new.id
