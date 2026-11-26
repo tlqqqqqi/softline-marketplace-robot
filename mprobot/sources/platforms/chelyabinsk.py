@@ -1,7 +1,8 @@
 """Челябинская обл.: Портал поставщиков Южного Урала (vendorportal.ru), small purchases.
 
 Listing: POST /Market/OfferInvitationOpen/Search (form, XHR) with Filter.Status=4 («Прием
-оферт»), every open invitation of the portal (~100), paged by 100. Card: public
+оферт»), every open invitation of the portal (~100), paged by 100: at most MAX_PAGES per run,
+then the run ends and the cursor {page} resumes there; after the last page it resets to page 1. Card: public
 /Market/OfferInvitationOpen/View/<id>?isReadOnly=True with items (name, unit, qty, description),
 payment terms, delivery and documents (/Files/Download/<guid>, listed only). Times are UTC+5.
 """
@@ -43,22 +44,30 @@ class ChelyabinskSource(BaseSource):
     name = "chelyabinsk"
     supports_card = True
 
-    def __init__(self, client, limiter: RateLimiter | None = None) -> None:
+    def __init__(self, client, limiter: RateLimiter | None = None, page_size: int = PAGE_SIZE,
+                 max_pages: int = MAX_PAGES) -> None:
         self.client = client
         self.limiter = limiter or RateLimiter(1.0)
+        self.page_size = page_size
+        self.max_pages = max_pages
 
     async def iter_pages(self, cursor: SourceCursor) -> AsyncIterator[SourcePage]:
         headers = {"User-Agent": BROWSER_UA, "X-Requested-With": "XMLHttpRequest"}
-        for page in range(1, MAX_PAGES + 1):
-            form = {"Filter.page": str(page), "Filter.pageSize": str(PAGE_SIZE), "Filter.Status": "4"}
+        raw_page = cursor.get("page", 1) if isinstance(cursor, dict) else 1
+        page = raw_page if isinstance(raw_page, int) and raw_page >= 1 else 1
+        for done in range(1, self.max_pages + 1):
+            form = {"Filter.page": str(page), "Filter.pageSize": str(self.page_size), "Filter.Status": "4"}
             form.update({f"Filter.{k}": "" for k in _FORM_EMPTY})
             body = await retrying_request_capped(
                 self.client, "POST", SEARCH_URL, max_bytes=MAX_BYTES, limiter=self.limiter,
-                params={"page": page, "pageSize": PAGE_SIZE}, data=form, headers=headers,
+                params={"page": page, "pageSize": self.page_size}, data=form, headers=headers,
             )
-            yield SourcePage(payload=body, page_number=page, next_cursor={"page": page}, url=SEARCH_URL)
-            if len(self._rows(body)) < PAGE_SIZE:
-                break
+            more = len(self._rows(body)) >= self.page_size
+            yield SourcePage(payload=body, page_number=done, next_cursor={"page": page + 1 if more else 1},
+                             url=SEARCH_URL)
+            if not more:
+                return
+            page += 1
 
     @staticmethod
     def _rows(payload: bytes) -> list[LexborNode]:
@@ -73,9 +82,10 @@ class ChelyabinskSource(BaseSource):
         cust_name, _, inn = customer.rpartition("/")
         m = _WINDOW_RE.search(window)
         deadline_text = m.group(2) if m else None
+        deadline = ru_datetime(deadline_text, YEKT, require_time=True)
         nmc = ru_money(price)
         evidence: dict[str, str] = {}
-        if deadline_text:
+        if deadline is not None:
             evidence["kp_deadline"] = f"Срок подачи оферт: {window} (UTC+5)"
         if nmc is not None:
             evidence["nmc"] = f"Максимальная стоимость: {price}"
@@ -90,7 +100,7 @@ class ChelyabinskSource(BaseSource):
             nmc=nmc,
             currency="RUB" if nmc is not None and "рубль" in price else None,
             published_at=ru_datetime(status, YEKT),
-            kp_deadline=ru_datetime(deadline_text, YEKT),
+            kp_deadline=deadline,
             procedure_type=ptype or None,
             raw={"status": status, "has_offers": offers, "price_text": price, "window": window},
             evidence=evidence,
@@ -147,7 +157,7 @@ class ChelyabinskSource(BaseSource):
         if nmc is not None:
             evidence["nmc"] = Evidence(f"Максимальная цена: {price}", source="card", url=url)
         currency = "RUB" if props.get("Валюта") == "Российский рубль" else lot.currency
-        deadline = ru_datetime(props.get("Дата окончания подачи оферт"), YEKT)
+        deadline = ru_datetime(props.get("Дата окончания подачи оферт"), YEKT, require_time=True)
         if deadline:
             evidence["kp_deadline"] = Evidence(props["Дата окончания подачи оферт"], source="card", url=url)
         return dataclasses.replace(

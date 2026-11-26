@@ -12,6 +12,7 @@ import respx
 
 from mprobot.core.models import SourcePage
 from mprobot.sources.base import TransportError
+from mprobot.sources.http import RateLimiter
 from mprobot.sources.platforms.kurgan import DESCRIPTOR, KurganSource
 
 FIX = Path(__file__).resolve().parents[1] / "fixtures" / "kurgan"
@@ -63,10 +64,18 @@ async def test_iter_pages_bootstraps_token_and_cookie():
 
         def reply(request):
             seen.append(request)
-            return httpx.Response(200, content=(FIX / "listing-newest.json").read_bytes())
+            page = json.loads(request.content)["settings"]["page"]
+            data = json.loads((FIX / "listing-newest.json").read_bytes())
+            data["totalRows"], data["page"] = 45, page  # 30 real rows, then a short second page of 15
+            data["items"] = data["items"] if page == 0 else data["items"][:15]
+            return httpx.Response(200, json=data)
         router.post(f"{BASE}/NoticesJson").mock(side_effect=reply)
-        pages = [p async for p in KurganSource(client, words=("лиценз", "ViPNet")).iter_pages({})]
-    assert len(pages) == 2
+        source = KurganSource(client, words=("лиценз", "ViPNet"), limiter=RateLimiter(1000))
+        pages = [p async for p in source.iter_pages({})]
+    assert [json.loads(r.content)["settings"]["page"] for r in seen] == [0, 1, 0, 1]
+    assert len(pages) == 4 and len(seen) == 4  # one token bootstrap for the whole run
+    assert [p.next_cursor for p in pages] == [{"i": 0, "page": 2}, {"i": 1, "page": 1}, {"i": 1, "page": 2},
+                                             {"i": 0, "page": 1}]
     assert seen[0].headers["RequestVerificationToken"].startswith("CfDJ8IEiGsDd44tJ")
     assert "ebudget_forg_x=abc" in seen[0].headers["cookie"]
     assert json.loads(seen[1].content)["settings"]["rp"] == 30

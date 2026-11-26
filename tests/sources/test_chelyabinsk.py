@@ -11,6 +11,7 @@ import pytest
 import respx
 
 from mprobot.core.models import LotCandidate, SourcePage
+from mprobot.sources.http import RateLimiter
 from mprobot.sources.platforms.chelyabinsk import DESCRIPTOR, SEARCH_URL, ChelyabinskSource
 
 FIX = Path(__file__).resolve().parents[1] / "fixtures" / "chelyabinsk"
@@ -105,6 +106,47 @@ async def test_iter_pages_posts_open_status_and_stops_on_short_page():
     form = dict(x.split("=", 1) for x in seen[0].content.decode().split("&"))
     assert form["Filter.Status"] == "4" and form["Filter.pageSize"] == "100"
     assert seen[0].headers["X-Requested-With"] == "XMLHttpRequest"
+
+
+def _short_listing(rows: int) -> bytes:
+    """The real capture cut down to its header row and first `rows` data rows."""
+    html = (FIX / "listing-open.html").read_text()
+    head, sep, rest = html.partition('<table class="tableList"')
+    table, _, tail = rest.partition("</table>")
+    trs = table.split("<tr")
+    return (head + sep + "<tr".join(trs[:rows + 2]) + "</table>" + tail).encode()
+
+
+async def _scan(cursor: dict, full_pages: set[int], **kwargs):
+    seen: list[int] = []
+    async with respx.mock() as router, httpx.AsyncClient() as client:
+        def reply(request):
+            page = int(request.url.params["page"])
+            seen.append(page)
+            body = (FIX / "listing-open.html").read_bytes() if page in full_pages else _short_listing(5)
+            return httpx.Response(200, content=body)
+        router.post(SEARCH_URL).mock(side_effect=reply)
+        source = ChelyabinskSource(client, limiter=RateLimiter(1000), page_size=20, **kwargs)
+        pages = [p async for p in source.iter_pages(cursor)]
+    return seen, pages
+
+
+@pytest.mark.asyncio
+async def test_iter_pages_follows_full_pages_and_resets_after_the_last():
+    seen, pages = await _scan({}, {1, 2})
+    assert seen == [1, 2, 3]
+    assert [p.next_cursor for p in pages] == [{"page": 2}, {"page": 3}, {"page": 1}]
+    assert len(ChelyabinskSource(None).parse(pages[2])) == 5
+
+
+@pytest.mark.asyncio
+async def test_iter_pages_page_budget_ends_the_run_and_the_cursor_resumes():
+    seen, pages = await _scan({}, set(range(1, 20)), max_pages=3)
+    assert seen == [1, 2, 3] and pages[-1].next_cursor == {"page": 4}
+    seen, pages = await _scan(pages[-1].next_cursor, {4}, max_pages=3)
+    assert seen == [4, 5] and pages[-1].next_cursor == {"page": 1}
+    seen, _ = await _scan({"page": "junk"}, set())
+    assert seen == [1]
 
 
 def test_descriptor():

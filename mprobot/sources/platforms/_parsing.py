@@ -58,11 +58,11 @@ def ru_qty(text: str | None) -> Decimal | None:
 _DT_RE = re.compile(r"(\d{2})\.(\d{2})\.(\d{2,4})(?:\D+(\d{1,2}):(\d{2}))?")
 
 
-def ru_datetime(text: str | None, tz: ZoneInfo) -> datetime | None:
+def ru_datetime(text: str | None, tz: ZoneInfo, *, require_time: bool = False) -> datetime | None:
     """'30.11.2026 08:30', '04.12.26 08:00', '11.02.2026 в 13:09', '22.10.2026' -> aware datetime.
 
-    A date without a time becomes 00:00 local: the earliest moment it can mean, so a deadline is
-    never reported later than the real one.
+    A date without a time becomes 00:00 local, fine for a publication date. Deadlines pass
+    `require_time=True`: a date-only cutoff is unknown (None), never an invented midnight.
     """
     if not text:
         return None
@@ -70,5 +70,7 @@ def ru_datetime(text: str | None, tz: ZoneInfo) -> datetime | None:
     if not m:
         return None
     day, month, year, hour, minute = m.groups()
+    if require_time and hour is None:
+        return None
     year_i = int(year) + (2000 if len(year) == 2 else 0)
     return datetime(year_i, int(month), int(day), int(hour or 0), int(minute or 0), tzinfo=tz)

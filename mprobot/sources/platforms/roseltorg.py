@@ -2,8 +2,10 @@
 
 Listing: GET /procedures/search_ajax?place=com&query_field=<word>&page=<n> returns an HTML
 fragment of 10 `div.search-results__item`. Search is fuzzy and has no status filter, so only rows
-whose status reads «Прием заявок» are kept. The organizer (with INN) is the listing's customer
-until the card names the real customer.
+whose status reads «Прием заявок» are kept. A full page means more may follow: up to `max_pages`
+pages per word, deeper results are old/closed procedures. The cursor {i, page} names the next
+request; a completed scan resets it to the first word. The listing names the organiser (with INN),
+not the customer: both go to raw, the customer comes from the card only.
 
 Card: GET /procedure/<number>/<lot> (SSR HTML) holds items (name, OKPD2, qty, unit, price),
 price with/without VAT, payment terms, customer + INN, publication date, place of delivery and
@@ -15,6 +17,7 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections.abc import AsyncIterator
+from urllib.parse import urljoin, urlsplit
 
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
@@ -22,6 +25,7 @@ from mprobot.core.models import DocRef, Evidence, LotCandidate, LotItem, SourceC
 from mprobot.sources.base import BaseSource, ParsedLots, SourceDescriptor
 from mprobot.sources.http import RateLimiter, retrying_get_capped
 from mprobot.sources.platforms._parsing import BROWSER_UA, MSK, clean, ru_datetime, ru_money, ru_qty
+from mprobot.sources.platforms._shared import MAX_PAGES_PER_WORD, next_word, start_of
 
 BASE = "https://www.roseltorg.ru"
 LISTING_URL = f"{BASE}/procedures/search_ajax"
@@ -37,6 +41,34 @@ HEADERS = {
 }
 _INN_RE = re.compile(r"ИНН\s*(\d{10,12})")
 _REGION_RE = re.compile(r"^\d+\.\s*")
+ALLOWED_HOSTS = frozenset({"www.roseltorg.ru", "business.roseltorg.ru", "com.roseltorg.ru"})
+PAGE_ROWS = 10
+_MSP = r"(?:субъект\w*\s+)?(?:МСП|малого\s+и\s+среднего\s+предпринимательства)"
+_MSP_RE = re.compile(
+    r"(?<!не\s)(?:только|исключительно)\s+(?:среди|из\s+числа)\s+" + _MSP
+    + r"|участник\w*\s+(?:закупки\s+)?(?:могут\s+быть|являются)\s+(?<!не\s)(?:только|исключительно)\s+" + _MSP,
+    re.I,
+)
+_NEGATION_RE = re.compile(r"\bне\s+(?:является|являются|проводится|распространя\w*|только)\b", re.I)
+
+
+def msp_restriction(text: str | None) -> bool | None:
+    """True only for an explicit «only SMEs may take part» clause; anything else is unknown (None)."""
+    if not text:
+        return None
+    for clause in re.split(r"[.;\n]", text):
+        if _MSP_RE.search(clause) and not _NEGATION_RE.search(clause):
+            return True
+    return None
+
+
+def doc_url(href: str | None, page_url: str) -> str | None:
+    """Resolve a document href against the card; keep https links on the platform's own hosts only."""
+    if not href or not href.strip():
+        return None
+    url = urljoin(page_url, href.strip())
+    parts = urlsplit(url)
+    return url if parts.scheme == "https" and parts.hostname in ALLOWED_HOSTS else None
 
 
 def _text(node: LexborNode | None) -> str | None:
@@ -47,7 +79,7 @@ class RoseltorgSource(BaseSource):
     name = "roseltorg"
     supports_card = True
 
-    def __init__(self, client, words: tuple[str, ...] = WORDS, max_pages: int = 2,
+    def __init__(self, client, words: tuple[str, ...] = WORDS, max_pages: int = MAX_PAGES_PER_WORD,
                  limiter: RateLimiter | None = None) -> None:
         self.client = client
         self.words = words
@@ -55,17 +87,21 @@ class RoseltorgSource(BaseSource):
         self.limiter = limiter or RateLimiter(1.0)
 
     async def iter_pages(self, cursor: SourceCursor) -> AsyncIterator[SourcePage]:
+        start, page = start_of(cursor, len(self.words))
         number = 0
-        for index, word in enumerate(self.words):
-            for page in range(1, self.max_pages + 1):
-                params = {"place": "com", "query_field": word, "page": page}
+        for index in range(start, len(self.words)):
+            while True:
+                params = {"place": "com", "query_field": self.words[index], "page": page}
                 body = await retrying_get_capped(self.client, LISTING_URL, max_bytes=MAX_BYTES,
                                                  limiter=self.limiter, params=params, headers=HEADERS)
                 number += 1
-                yield SourcePage(payload=body, page_number=number, next_cursor={"word": index, "page": page},
-                                 url=LISTING_URL)
-                if body.count(b'class="search-results__item ') < 10:
+                more = body.count(b'class="search-results__item ') >= PAGE_ROWS and page < self.max_pages
+                nxt = {"i": index, "page": page + 1} if more else next_word(index, len(self.words))
+                yield SourcePage(payload=body, page_number=number, next_cursor=nxt, url=LISTING_URL)
+                if not more:
                     break
+                page += 1
+            page = 1
 
     def parse(self, page: SourcePage) -> ParsedLots:
         tree = LexborHTMLParser(page.payload.decode("utf-8", "replace"))
@@ -87,7 +123,7 @@ class RoseltorgSource(BaseSource):
         nmc = ru_money(price_text)
         deadline_text = _text(node.css_first(".search-results__time"))
         evidence: dict[str, str] = {}
-        if deadline_text:
+        if ru_datetime(deadline_text, MSK, require_time=True) is not None:
             evidence["kp_deadline"] = f"Окончание приема заявок {deadline_text}"
         if nmc is not None:
             evidence["nmc"] = f"НМЦ {price_text}"
@@ -96,15 +132,15 @@ class RoseltorgSource(BaseSource):
             external_id=external_id,
             url=f"{BASE}{href}",
             title=_text(link) or external_id,
-            customer_name=_text(customer.css_first("a")) if customer is not None else None,
-            customer_inn=inn.group(1) if inn else None,
             region=_REGION_RE.sub("", region) if region else None,
             nmc=nmc,
             currency="RUB" if nmc is not None and "₽" in (price_text or "") else None,
-            kp_deadline=ru_datetime(deadline_text, MSK),
+            kp_deadline=ru_datetime(deadline_text, MSK, require_time=True),
             procedure_type=_text(node.css_first(".search-results__type")),
             raw={"status": status, "section": _text(node.css_first(".search-results__section")),
-                 "price_text": price_text or _text(node.css_first(".lot-item__nmc"))},
+                 "price_text": price_text or _text(node.css_first(".lot-item__nmc")),
+                 "organizer_name": _text(customer.css_first("a")) if customer is not None else None,
+                 "organizer_inn": inn.group(1) if inn else None},
             evidence=evidence,
         )
 
@@ -148,20 +184,26 @@ class RoseltorgSource(BaseSource):
             meta = price_node.css_first('meta[itemprop="price"]')
             price_text = meta.attributes.get("content") if meta is not None else _text(price_node)
             nmc = ru_money(price_text.replace(".", ",") if price_text else None)
-            vat = _text(price_node.css_first(".lot-price__nds")) or ""
-            with_vat = True if vat == "с НДС" else False if vat == "без НДС" else None
-            cur = price_node.css_first('meta[itemprop="priceCurrency"]')
-            currency = (cur.attributes.get("content") if cur is not None else None) or currency
-            if nmc is not None:
+            if nmc is None:  # a 0,00 placeholder: no NMC disclosed, its VAT label means nothing
+                with_vat, currency = None, None
+                evidence.pop("nmc", None)
+            else:
+                vat = _text(price_node.css_first(".lot-price__nds")) or ""
+                with_vat = True if vat == "с НДС" else False if vat == "без НДС" else None
+                cur = price_node.css_first('meta[itemprop="priceCurrency"]')
+                currency = (cur.attributes.get("content") if cur is not None else None) or currency
                 evidence["nmc"] = Evidence(_text(price_node) or "", source="card", url=url)
 
         customer_name, customer_inn = lot.customer_name, lot.customer_inn
         customer = tree.css_first(".customer-item")
-        if customer is not None:
-            customer_name = _text(customer.css_first(".customer-name")) or customer_name
+        if customer is not None:  # name and INN from the same entity, never mixed with other parties
+            customer_name = _text(customer.css_first(".customer-name"))
             inn = _INN_RE.search(_text(customer.css_first(".customer-inn")) or "")
-            customer_inn = inn.group(1) if inn else customer_inn
-            evidence["customer_inn"] = Evidence(_text(customer) or "", source="card", url=url)
+            customer_inn = inn.group(1) if inn else None
+            if customer_inn:
+                evidence["customer_inn"] = Evidence(_text(customer) or "", source="card", url=url)
+            else:
+                evidence.pop("customer_inn", None)
 
         published = deadline = None
         for step in tree.css(".lot-steps__heading"):
@@ -170,19 +212,20 @@ class RoseltorgSource(BaseSource):
             if title == "Публикация извещения" and published is None:
                 published = ru_datetime(desc, MSK)
             elif title == "Прием заявок" and deadline is None:
-                deadline = ru_datetime(desc, MSK)
+                deadline = ru_datetime(desc, MSK, require_time=True)
+                if deadline is not None:
+                    evidence["kp_deadline"] = Evidence(f"Прием заявок {desc}", source="card", url=url)
 
         payment = info.get("Условия оплаты")
         if payment:
             evidence["payment_text"] = Evidence(f"Условия оплаты: {payment}", source="card", url=url)
         delivery = _text(tree.css_first(".lot-delivery__text"))
-        lot_area = " ".join(v for k, v in info.items())
-        msp_only = True if "МСП" in lot_area else lot.msp_only
+        msp_only = next((True for v in info.values() if msp_restriction(v)), lot.msp_only)
 
         docs = []
         seen: set[str] = set()
         for a in tree.css("a.lot-docs__file"):
-            href = a.attributes.get("href")
+            href = doc_url(a.attributes.get("href"), url)
             if href and href not in seen:
                 seen.add(href)
                 docs.append(DocRef(name=clean(a.attributes.get("title")) or _text(a) or href, url=href))
@@ -211,7 +254,7 @@ DESCRIPTOR = SourceDescriptor(
     id="roseltorg",
     title="Росэлторг (коммерческие закупки)",
     transport="direct",
-    allowlist=frozenset({"www.roseltorg.ru", "business.roseltorg.ru"}),
+    allowlist=ALLOWED_HOSTS,
     factory=lambda settings, client: RoseltorgSource(client),
     notes="ajax search per word (place=com), «Прием заявок» only; SSR card for items, VAT, payment, docs",
 )

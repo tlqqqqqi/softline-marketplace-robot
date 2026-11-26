@@ -1,8 +1,11 @@
 """Bidzaar (bidzaar.com): native procedures, anonymous JSON API.
 
-Listing: GET /api/process/light/procedures/available, one page of the newest accepting
-(status=1) procedures per search word. Paging params are mandatory: without them the endpoint
-hangs. The listing has no price and no items; the card (main-view + positions) adds items with
+Listing: GET /api/process/light/procedures/available, the newest accepting (status=1) procedures
+per search word, PAGE_SIZE per page while `totalCount` says more follow. Paging params are
+mandatory: without them the endpoint hangs. Every row is open, so a word is followed to its end:
+at most MAX_PAGES_PER_WORD pages per run, then the run ends and the cursor {i, page} resumes the
+same word next time; a completed scan resets the cursor to the first word.
+The listing has no price and no items; the card (main-view + positions) adds items with
 qty, the buyer's start price when set, payment terms from the description, and the file list.
 Files are listed by name and URL only, never downloaded here (robots disallows the download path).
 """
@@ -22,6 +25,7 @@ from mprobot.core.models import DocRef, Evidence, LotCandidate, LotItem, SourceC
 from mprobot.sources.base import BaseSource, ParsedLots, SourceDescriptor, TransportError
 from mprobot.sources.http import RateLimiter, retrying_get_capped
 from mprobot.sources.platforms._parsing import BROWSER_UA, clean
+from mprobot.sources.platforms._shared import MAX_PAGES_PER_WORD, budget_spent, next_word, start_of
 
 BASE = "https://bidzaar.com"
 LISTING_URL = f"{BASE}/api/process/light/procedures/available"
@@ -53,6 +57,21 @@ def _description_parts(description_html: str | None) -> tuple[str | None, list[s
     return clean(" ".join(paragraphs)) or clean(tree.text(separator=" ")), paragraphs
 
 
+def _has_more(payload: bytes, page: int) -> bool:
+    """True when 1-based `page` was non-empty and `totalCount` (or a full page) says more follow."""
+    try:
+        data = json.loads(payload)
+    except ValueError:
+        return False  # parse() reports the drift
+    items = data.get("items") if isinstance(data, dict) else None
+    if not isinstance(items, list) or not items:
+        return False
+    total = data.get("totalCount")
+    if isinstance(total, int):
+        return page * PAGE_SIZE < total
+    return len(items) >= PAGE_SIZE
+
+
 _PAYMENT_RE = re.compile(r"Условия оплаты\s*:\s*(.+)", re.I)
 _CONTRACT_RE = re.compile(r"^(?:\d+\.\s*)?(Договор\b.+)", re.I)
 
@@ -61,21 +80,37 @@ class BidzaarSource(BaseSource):
     name = "bidzaar"
     supports_card = True
 
-    def __init__(self, client, words: tuple[str, ...] = WORDS, limiter: RateLimiter | None = None) -> None:
+    def __init__(self, client, words: tuple[str, ...] = WORDS, limiter: RateLimiter | None = None,
+                 max_pages: int = MAX_PAGES_PER_WORD) -> None:
         self.client = client
         self.words = words
         self.limiter = limiter or RateLimiter(1.0)
+        self.max_pages = max_pages
 
     async def iter_pages(self, cursor: SourceCursor) -> AsyncIterator[SourcePage]:
-        for index, word in enumerate(self.words):
-            params = {
-                "paging.page": 1, "paging.size": PAGE_SIZE, "search": word,
-                "sorting.key": "publishDate", "sorting.direction": "desc",
-                "filters[0].field": "status", "filters[0].operator": "eq", "filters[0].value": 1,
-            }
-            body = await retrying_get_capped(self.client, LISTING_URL, max_bytes=MAX_BYTES, limiter=self.limiter,
-                                             params=params, headers=HEADERS)
-            yield SourcePage(payload=body, page_number=index + 1, next_cursor={"word": index}, url=LISTING_URL)
+        start, page = start_of(cursor, len(self.words))
+        number = 0
+        for index in range(start, len(self.words)):
+            done = 0
+            while True:
+                params = {
+                    "paging.page": page, "paging.size": PAGE_SIZE, "search": self.words[index],
+                    "sorting.key": "publishDate", "sorting.direction": "desc",
+                    "filters[0].field": "status", "filters[0].operator": "eq", "filters[0].value": 1,
+                }
+                body = await retrying_get_capped(self.client, LISTING_URL, max_bytes=MAX_BYTES,
+                                                 limiter=self.limiter, params=params, headers=HEADERS)
+                done += 1
+                number += 1
+                more = _has_more(body, page)
+                nxt = {"i": index, "page": page + 1} if more else next_word(index, len(self.words))
+                yield SourcePage(payload=body, page_number=number, next_cursor=nxt, url=LISTING_URL)
+                if not more:
+                    break
+                if budget_spent(done, self.max_pages):
+                    return  # budget hit mid-word: the cursor keeps this word at its next page
+                page += 1
+            page = 1
 
     def parse(self, page: SourcePage) -> ParsedLots:
         return self.parse_rows(json.loads(page.payload).get("items") or [], self._lot)
@@ -144,6 +179,10 @@ class BidzaarSource(BaseSource):
                 contract = clean(m.group(1))
                 evidence["contract_text"] = Evidence(para, source="card", url=card_url)
 
+        deadline = _iso(params.get("acceptanceEndDate"))
+        if deadline is not None:  # the card's cutoff replaces the listing's, with its own quote
+            evidence["kp_deadline"] = Evidence(f"parameters.acceptanceEndDate: {params['acceptanceEndDate']}",
+                                               source="card", url=card_url)
         docs = [
             DocRef(name=f"{f['name']}.{f['extension']}" if f.get("extension") else f["name"],
                    url=f"{DOWNLOAD_URL}/{f['fileId']}", size_hint=f.get("length"))
@@ -154,7 +193,7 @@ class BidzaarSource(BaseSource):
             items=tuple(items),
             nmc=nmc,
             currency=params.get("currency") or lot.currency,
-            kp_deadline=_iso(params.get("acceptanceEndDate")) or lot.kp_deadline,
+            kp_deadline=deadline or lot.kp_deadline,
             payment_text=payment,
             contract_text=contract,
             requirements_text=text,

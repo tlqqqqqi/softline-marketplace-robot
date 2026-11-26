@@ -1,6 +1,8 @@
 # ruff: noqa: E501  (expected-value tables copied verbatim from the captures)
 """Bidzaar: native procedures listing (JSON) + card main-view/positions, on real captures."""
 
+import dataclasses
+import json
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -10,6 +12,7 @@ import pytest
 import respx
 
 from mprobot.core.models import LotCandidate, SourcePage
+from mprobot.sources.http import RateLimiter
 from mprobot.sources.platforms.bidzaar import DESCRIPTOR, LISTING_URL, BidzaarSource
 
 FIX = Path(__file__).resolve().parents[1] / "fixtures" / "bidzaar"
@@ -137,11 +140,86 @@ async def test_iter_pages_sends_paging_and_status_filter():
             return httpx.Response(200, json={"items": [], "totalCount": 0})
         router.get(LISTING_URL).mock(side_effect=reply)
         pages = [p async for p in BidzaarSource(client, words=("лицензии",)).iter_pages({})]
-    assert len(pages) == 1 and pages[0].next_cursor == {"word": 0}
+    assert len(pages) == 1 and pages[0].next_cursor == {"i": 0, "page": 1}
     params = seen[0]
     assert params["paging.page"] == "1" and params["paging.size"] == "100"
     assert params["search"] == "лицензии"
     assert params["filters[0].field"] == "status" and params["filters[0].value"] == "1"
+
+
+@pytest.mark.asyncio
+async def test_card_deadline_replaces_the_listing_deadline_with_its_own_quote():
+    id_ = "01a20c0b-2723-7dc8-8c9e-dff88cf99873"
+    listing = dataclasses.replace(_listing_lot(id_), kp_deadline=_dt("2026-11-29T07:00:00Z"),
+                                  evidence={"kp_deadline": "acceptanceEndDate: 2026-11-29T07:00:00Z"})
+    async with respx.mock(assert_all_called=True) as router, httpx.AsyncClient() as client:
+        _mock_card(router, id_, "01a20c0b-2757-7079-bd92-9e54c1fb2b45")
+        lot = await BidzaarSource(client).fetch_card(listing)
+    assert lot.kp_deadline == _dt("2026-11-30T07:00:00Z")
+    assert lot.evidence["kp_deadline"].source == "card"
+    assert lot.evidence["kp_deadline"].quote == "parameters.acceptanceEndDate: 2026-11-30T07:00:00Z"
+
+
+@pytest.mark.asyncio
+async def test_card_without_deadline_keeps_the_listing_pair():
+    id_ = "01a20e02-9d05-778e-98f2-3b0fd089c143"
+    card = json.loads((FIX / f"card-{id_}-main-view.json").read_bytes())
+    card["parameters"]["acceptanceEndDate"] = None
+    listing = dataclasses.replace(_listing_lot(id_), kp_deadline=_dt("2026-11-29T07:00:00Z"),
+                                  evidence={"kp_deadline": "acceptanceEndDate: 2026-11-29T07:00:00Z"})
+    async with respx.mock() as router, httpx.AsyncClient() as client:
+        router.get(f"{API}/{id_}/main-view").mock(return_value=httpx.Response(200, json=card))
+        router.get(url__regex=r".*/positions$").mock(return_value=httpx.Response(403))
+        lot = await BidzaarSource(client).fetch_card(listing)
+    assert lot.kp_deadline == _dt("2026-11-29T07:00:00Z")
+    assert lot.evidence["kp_deadline"].quote == "acceptanceEndDate: 2026-11-29T07:00:00Z"
+    assert lot.evidence["kp_deadline"].source == "listing"
+
+
+async def _scan(words, cursor, total: dict[str, int], **kwargs):
+    """Serve `total[word]` real listing rows per word, `paging.size` per page."""
+    rows = json.loads((FIX / "listing.json").read_bytes())["items"]
+    pool = rows * 20
+    seen: list[tuple[str, int]] = []
+    async with respx.mock() as router, httpx.AsyncClient() as client:
+        def reply(request):
+            word, page = request.url.params["search"], int(request.url.params["paging.page"])
+            size = int(request.url.params["paging.size"])
+            seen.append((word, page))
+            n = total.get(word, 0)
+            return httpx.Response(200, json={"items": pool[(page - 1) * size:min(page * size, n)], "totalCount": n})
+        router.get(LISTING_URL).mock(side_effect=reply)
+        source = BidzaarSource(client, words=words, limiter=RateLimiter(1000), **kwargs)
+        pages = [p async for p in source.iter_pages(cursor)]
+    return seen, pages
+
+
+@pytest.mark.asyncio
+async def test_iter_pages_follows_pagination():
+    seen, pages = await _scan(("a", "b"), {}, {"a": 230, "b": 5})
+    assert seen == [("a", 1), ("a", 2), ("a", 3), ("b", 1)]
+    assert [p.next_cursor for p in pages] == [{"i": 0, "page": 2}, {"i": 0, "page": 3}, {"i": 1, "page": 1},
+                                             {"i": 0, "page": 1}]
+    third = BidzaarSource(None).parse(pages[2])
+    assert len(third) == 30 and third.errors == 0
+
+
+@pytest.mark.asyncio
+async def test_iter_pages_page_budget_ends_the_run_and_the_cursor_resumes_it():
+    seen, pages = await _scan(("a", "b"), {}, {"a": 1000, "b": 5})
+    assert seen == [("a", p) for p in range(1, 6)]
+    assert pages[-1].next_cursor == {"i": 0, "page": 6}
+    seen, pages = await _scan(("a", "b"), pages[-1].next_cursor, {"a": 1000, "b": 5})
+    assert seen == [("a", p) for p in range(6, 11)] + [("b", 1)]  # page 10 is the last of 1000 rows
+    assert pages[-1].next_cursor == {"i": 0, "page": 1}
+
+
+@pytest.mark.asyncio
+async def test_iter_pages_resumes_and_restarts_after_a_completed_scan():
+    seen, _ = await _scan(("a", "b", "c"), {"i": 2, "page": 1}, {})
+    assert seen == [("c", 1)]
+    seen, _ = await _scan(("a", "b"), {"i": 5, "page": 2}, {})
+    assert seen == [("a", 1), ("b", 1)]
 
 
 def test_descriptor():

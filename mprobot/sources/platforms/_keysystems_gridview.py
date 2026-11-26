@@ -2,8 +2,11 @@
 
 Used by sverdlovsk (torgi.egov66.ru) and kurgan (zakupki.45fin.ru). Listing only: guests get no
 card, no items, no INN, no documents (the grid links open a login prompt). One POST per search
-stem; the body filters by substring over number/name/customer. Status is not filtered by the
-server, so rows outside the collecting phase are skipped here. Times are local (UTC+5).
+stem and page (0-based `settings.page`, `totalRows` in the answer); the body filters by substring
+over number/name/customer. Status is not filtered by the server and rows come newest first, so a
+word is followed for at most MAX_PAGES_PER_WORD pages: deeper rows are closed procedures. The
+cursor {i, page} (page 1-based) names the next request; a completed scan resets it. Rows outside
+the collecting phase are skipped here. Times are local (UTC+5); a date-only deadline is unknown.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from mprobot.core.models import LotCandidate, SourceCursor, SourcePage
 from mprobot.sources.base import BaseSource, ParsedLots, TransportError
 from mprobot.sources.http import RateLimiter, retrying_get_capped, retrying_request_capped
 from mprobot.sources.platforms._parsing import BROWSER_UA, YEKT, clean, ru_datetime
+from mprobot.sources.platforms._shared import MAX_PAGES_PER_WORD, next_word, start_of
 
 WORDS = (
     "лиценз", "неисключительн", "программн", "Kaspersky", "Касперск", "КриптоПро", "ViPNet", "1С",
@@ -36,6 +40,21 @@ def notices_body(word: str | None, rows: int, page: int = 0) -> dict:
                          "filter": {}, "localFilter": local}}
 
 
+def has_more(payload: bytes, page: int, rows: int) -> bool:
+    """True when 0-based `page` was full and the answer says more rows follow."""
+    try:
+        data = json.loads(payload)
+    except ValueError:
+        return False  # parse() reports the drift
+    items = data.get("items") if isinstance(data, dict) else None
+    if not isinstance(items, list) or not items:
+        return False
+    total = data.get("totalRows")
+    if isinstance(total, int):
+        return (page + 1) * rows < total
+    return len(items) >= rows
+
+
 def extract_token(html: str) -> str:
     m = _TOKEN_RE.search(html)
     if not m:
@@ -52,10 +71,12 @@ class KeysystemsGridSource(BaseSource):
     ROWS: int = 100
     NEEDS_TOKEN: bool = False
 
-    def __init__(self, client, words: tuple[str, ...] = WORDS, limiter: RateLimiter | None = None) -> None:
+    def __init__(self, client, words: tuple[str, ...] = WORDS, limiter: RateLimiter | None = None,
+                 max_pages: int = MAX_PAGES_PER_WORD) -> None:
         self.client = client
         self.words = words
         self.limiter = limiter or RateLimiter(0.4)
+        self.max_pages = max_pages
 
     @property
     def notices_url(self) -> str:
@@ -75,13 +96,24 @@ class KeysystemsGridSource(BaseSource):
         return headers
 
     async def iter_pages(self, cursor: SourceCursor) -> AsyncIterator[SourcePage]:
+        start, page = start_of(cursor, len(self.words))
         headers = await self._headers()
-        for index, word in enumerate(self.words):
-            body = await retrying_request_capped(
-                self.client, "POST", self.notices_url, max_bytes=MAX_BYTES, limiter=self.limiter,
-                json=notices_body(word, self.ROWS), headers=headers, retry_statuses=frozenset(),
-            )
-            yield SourcePage(payload=body, page_number=index + 1, next_cursor={"word": index}, url=self.notices_url)
+        number = 0
+        for index in range(start, len(self.words)):
+            while True:
+                body = await retrying_request_capped(
+                    self.client, "POST", self.notices_url, max_bytes=MAX_BYTES, limiter=self.limiter,
+                    json=notices_body(self.words[index], self.ROWS, page - 1), headers=headers,
+                    retry_statuses=frozenset(),
+                )
+                number += 1
+                more = page < self.max_pages and has_more(body, page - 1, self.ROWS)
+                nxt = {"i": index, "page": page + 1} if more else next_word(index, len(self.words))
+                yield SourcePage(payload=body, page_number=number, next_cursor=nxt, url=self.notices_url)
+                if not more:
+                    break
+                page += 1
+            page = 1
 
     def parse(self, page: SourcePage) -> ParsedLots:
         return self.parse_rows(json.loads(page.payload).get("items") or [], self._lot)
@@ -93,10 +125,11 @@ class KeysystemsGridSource(BaseSource):
         per_unit = str(row.get("wt_edizm") or "") == "1"  # price per unit of goods, not the contract total
         nmc = Decimal(summa) if summa and not per_unit and Decimal(summa) > 0 else None
         deadline_text = row.get("collecting_enddate")
+        deadline = ru_datetime(deadline_text, YEKT, require_time=True)  # date-only: unknown, raw keeps it
         evidence: dict[str, str] = {}
         if nmc is not None:
             evidence["nmc"] = f"Начальная (максимальная) цена контракта, руб.: {summa}"
-        if deadline_text:
+        if deadline is not None:
             evidence["kp_deadline"] = f"Дата окончания подачи заявок: {deadline_text} (UTC+5)"
         reestr = clean(row.get("reestr_type"))
         return LotCandidate(
@@ -110,7 +143,7 @@ class KeysystemsGridSource(BaseSource):
             nmc=nmc,
             currency="RUB" if nmc is not None else None,
             published_at=ru_datetime(row.get("pub_date"), YEKT),
-            kp_deadline=ru_datetime(deadline_text, YEKT),
+            kp_deadline=deadline,
             procedure_type=f"Малая закупка ({reestr}-ФЗ)" if reestr else "Малая закупка",
             raw=row,
             evidence=evidence,
