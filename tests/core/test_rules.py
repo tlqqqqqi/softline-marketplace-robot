@@ -679,3 +679,12 @@ async def test_handlers_plug_into_the_worker(session_factory):
         lots = (await s.execute(select(Lot))).scalars().all()
     assert lots and all(lot.stage_error is None for lot in lots)
     assert all(lot.stage in (stages.PREFILTERED, stages.EXCLUDED) and "H1" in lot.hard_checks for lot in lots)
+
+
+def test_okpd2_norm_structure():
+    from mprobot.core.score import okpd2_norm
+
+    for good in ("58", "58.2", "58.29", "58.29.3", "58.29.31", "58.29.31.000", "62.01.11.000"):
+        assert okpd2_norm(good) == good
+    for bad in ("17.123", "58.29.31.00", "5829", "58..29", "00.00", "-", ""):
+        assert okpd2_norm(bad) is None

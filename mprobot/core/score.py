@@ -55,7 +55,7 @@ FLAG_SKU_CHECK = "проверка SKU"
 FLAG_VAT_CHECK = "проверка НДС"
 
 _RUB = {None, "RUB", "RUR"}
-_OKPD2 = re.compile(r"^\d{2}(\.\d{1,2}){0,2}(\.\d{1,3})?$")
+_OKPD2 = re.compile(r"^\d{2}(\.\d{1,2}(\.\d{1,2}(\.\d{3})?)?)?$")
 PAYMENT_TYPES = frozenset({"prepay", "postpay", "mixed"})
 CONTRACT_FORMATS = frozenset({"invoice_only", "supplier_template", "customer_template"})
 TZ_COMPLEXITIES = frozenset({"simple", "complex", "none"})
