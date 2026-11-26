@@ -140,7 +140,8 @@ async def test_fetch_card_adds_payment_region_delivery_docs():
     assert card.payment_text.startswith("Сублицензиат выплачивает Лицензиату вознаграждение")
     assert "в течение 70 дней" in card.payment_text
     assert card.region == "Краснодарский край"
-    assert card.delivery_text == "Краснодарский край, г Туапсе, ул Сочинская, д 1; срок: 10 дн. с момента заключения договора"
+    assert card.delivery_text == (
+        "Краснодарский край, г Туапсе, ул Сочинская, д 1; срок: 10 дн. с момента заключения договора")
     assert len(card.docs) == 8
     assert card.docs[1] == DocRef(
         name="Приложение__1_Форма_КП__ТКП_.xlsx",
