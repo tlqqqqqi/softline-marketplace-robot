@@ -206,6 +206,8 @@ class CatalogSku(Base):
         Index("ix_catalog_skus_sku", "sku"),
         Index("ix_catalog_skus_sku_norm", "sku_norm"),
         Index("ix_catalog_skus_vendor", "vendor"),
+        Index("ix_catalog_skus_vendor_slug", "vendor_slug"),
+        Index("ix_catalog_skus_active", "active"),
         Index("ix_catalog_skus_name_trgm", "name", postgresql_using="gin", postgresql_ops={"name": "gin_trgm_ops"}),
         CheckConstraint("vat IS NULL OR (vat >= 0 AND vat < 1)", name="vat_fraction"),
     )
@@ -216,6 +218,7 @@ class CatalogSku(Base):
     sku: Mapped[str] = mapped_column(Text)  # store article as shown (may be synthetic STORE-ID-...)
     sku_norm: Mapped[str] = mapped_column(Text)  # upper-case, no spaces/dashes: see catalog lane
     vendor: Mapped[str | None] = mapped_column(Text)
+    vendor_slug: Mapped[str | None] = mapped_column(Text)  # normalised vendor key for search filters
     family: Mapped[str | None] = mapped_column(Text)  # family_slug
     name: Mapped[str] = mapped_column(Text)  # full_name
     price: Mapped[Decimal | None] = mapped_column(Money)  # store retail price, RUB
@@ -228,6 +231,10 @@ class CatalogSku(Base):
     on_request: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     term_months: Mapped[int | None] = mapped_column(Integer)  # None = perpetual or unknown
     license_type: Mapped[str | None] = mapped_column(Text)  # new | renewal | upgrade | ...
+    perpetual: Mapped[bool | None] = mapped_column(Boolean)  # None = not stated
+    seat_min: Mapped[int | None] = mapped_column(Integer)  # seat band stated in the offer name
+    seat_max: Mapped[int | None] = mapped_column(Integer)
+    active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))  # false = gone from the last snapshot
     url: Mapped[str | None] = mapped_column(Text)
     raw: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     updated_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())

@@ -1,0 +1,1189 @@
+{
+ "data": [
+  {
+   "id": "2129369",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1053988",
+    "stage": "accepting",
+    "title": "ЕР-00003932 Программное обеспечение Право использования платформы по повышению осведомленности в области информационной безопасности Secure-T Awareness Platform (ТЗ во вложении)",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1053988",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1053988-er-00003932-programmnoe-obespechenie-pravo-ispolzovaniya-platformy-po-povysheniyu-osvedomlennosti-v-oblasti-info/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "ПАО РОСТЕЛЕКОМ",
+    "company_url": "/customers/pao-mezhdugorodnoy-i-mezhdunarodnoy-elektricheskoy-svyazi-rostelekom/",
+    "amount": null,
+    "currency_name": "RUB",
+    "date_published": "2026-11-26T21:56:00.000+03:00",
+    "lot_regions": [
+     "Республика Крым"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1053988-er-00003932-programmnoe-obespechenie-pravo-ispolzovaniya-platformy-po-povysheniyu-osvedomlennosti-v-oblasti-info/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-11-30T10:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": 302568
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "13062",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2128894",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1053714",
+    "stage": "accepting",
+    "title": "Предоставление права использования и абонентское обслуживание Системы\" Контур.Экстерн\"",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1053714",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1053714-predostavlenie-prava-ispolzovaniya-i-abonentskoe-obsluzhivanie-sistemy-kontur-ekstern/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "МАУ ДО СШ ЦЕНТРАЛЬНАЯ",
+    "company_url": "/customers/munitsipalnoe-avtonomnoe-uchrezhdenie-sportivnaya-shkola-tsentralnaya-engelsskogo-munitsipalnogo-rayona-saratovskoy-oblasti/",
+    "amount": "16829.99",
+    "currency_name": "RUB",
+    "date_published": "2026-11-26T15:08:00.000+03:00",
+    "lot_regions": [
+     "Саратовская область"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1053714-predostavlenie-prava-ispolzovaniya-i-abonentskoe-obsluzhivanie-sistemy-kontur-ekstern/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-12-01T08:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": 406278
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "11180",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2128395",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1053645",
+    "stage": "accepting",
+    "title": "31199 Программное обеспечение продление лицензии на использование программы RedCheck в редакции Professional на 1 IР-адрес RC-A-Pro-RN-1Y 1год",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1053645",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1053645-31199-programmnoe-obespechenie-prodlenie-litsenzii-na-ispolzovanie-programmy-redcheck-v-redaktsii-professional-n/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "ПАО РОСТЕЛЕКОМ",
+    "company_url": "/customers/pao-mezhdugorodnoy-i-mezhdunarodnoy-elektricheskoy-svyazi-rostelekom/",
+    "amount": null,
+    "currency_name": "RUB",
+    "date_published": "2026-11-26T12:39:00.000+03:00",
+    "lot_regions": [
+     "Москва"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1053645-31199-programmnoe-obespechenie-prodlenie-litsenzii-na-ispolzovanie-programmy-redcheck-v-redaktsii-professional-n/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-11-27T13:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": 87626
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "4502",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2128140",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1053536",
+    "stage": "accepting",
+    "title": "Оказание услуги по предоставлению лицензии на неисключительное право использования СКЗИ КриптоПро CSP 5.0",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1053536",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1053536-okazanie-uslugi-po-predostavleniyu-litsenzii-na-neisklyuchitelnoe-pravo-ispolzovaniya-skzi-kriptopro-csp-5-0/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "ГУП ЧУВАШСКОЙ РЕСПУБЛИКИ БОС МИНСТРОЯ ЧУВАШИИ",
+    "company_url": "/customers/gosudarstvennoe-unitarnoe-predpriyatie-chuvashskoy-respubliki-biologicheskie-ochistnye-sooruzheniya-ministerstva-stroitelstva-arhitektury-i-zhilischno-kommunalnogo-hozyaystva-chuvashskoy-respubliki/",
+    "amount": "447500.0",
+    "currency_name": "RUB",
+    "date_published": "2026-11-26T11:09:00.000+03:00",
+    "lot_regions": [
+     "Чувашская Республика"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1053536-okazanie-uslugi-po-predostavleniyu-litsenzii-na-neisklyuchitelnoe-pravo-ispolzovaniya-skzi-kriptopro-csp-5-0/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-11-30T09:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": 337600
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "10859",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2128089",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1053515",
+    "stage": "accepting",
+    "title": "ПАК ViPNet Coordinator HW 5 Исполнение HW1000 Q7",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1053515",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1053515-pak-vipnet-coordinator-hw-5-ispolnenie-hw1000-q7/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "ГБУЗ КОД № 1",
+    "company_url": "/customers/gosudarstvennoe-byudzhetnoe-uchrezhdenie-zdravoohraneniya-klinicheskiy-onkologicheskiy-dispanser-1-ministerstva-zdravoohraneniya-krasnodarskogo-kraya/",
+    "amount": null,
+    "currency_name": "RUB",
+    "date_published": "2026-11-26T10:58:00.000+03:00",
+    "lot_regions": [
+     "Краснодарский край"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1053515-pak-vipnet-coordinator-hw-5-ispolnenie-hw1000-q7/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-12-03T00:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": 565291
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "25871",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2127276",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1053187",
+    "stage": "accepting",
+    "title": "Оказание услуг по обновлению программного обеспечения для государственного бюджетного учреждения «Самарский областной медицинский информационно-аналитический центр»",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1053187",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1053187-okazanie-uslug-po-obnovleniyu-programmnogo-obespecheniya-dlya-gosudarstvennogo-byudzhetnogo-uchrezhdeniya-samars/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "МИАЦ",
+    "company_url": "/customers/gosudarstvennoe-byudzhetnoe-uchrezhdenie-zdravoohraneniya-samarskiy-oblastnoy-meditsinskiy-informatsionno-analiticheskiy-tsentr/",
+    "amount": "324000.0",
+    "currency_name": "RUB",
+    "date_published": "2026-11-25T16:41:00.000+03:00",
+    "lot_regions": [
+     "Самарская область"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1053187-okazanie-uslug-po-obnovleniyu-programmnogo-obespecheniya-dlya-gosudarstvennogo-byudzhetnogo-uchrezhdeniya-samars/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-11-30T08:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": 400668
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "24847",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2118886",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1048994",
+    "stage": "accepting",
+    "title": "Оказание услуг по проведению экспертизы безопасности (экспертизы обоснования безопасности) деятельности в области использования атомной энергии по эксплуатации радиационных источников (гамма-дефектоскопов) в целях получения лицензии Ростехнадзора для нужд ООО \"Газпром трансгаз Екатеринбург\"",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1048994",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1048994-okazanie-uslug-po-provedeniyu-ekspertizy-bezopasnosti-ekspertizy-obosnovaniya-bezopasnosti-deyatelnosti-v-oblast/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "ГАЗПРОМ ТРАНСГАЗ ЕКАТЕРИНБУРГ",
+    "company_url": "/customers/ooo-gazprom-transgaz-ekaterinburg-1/",
+    "amount": "345620.0",
+    "currency_name": "RUB",
+    "date_published": "2026-11-25T15:29:00.000+03:00",
+    "lot_regions": [
+     "Свердловская область"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1048994-okazanie-uslug-po-provedeniyu-ekspertizy-bezopasnosti-ekspertizy-obosnovaniya-bezopasnosti-deyatelnosti-v-oblast/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-11-30T15:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": 430211
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "3",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2126870",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1053049",
+    "stage": "accepting",
+    "title": "Оказание услуг по предоставлению неисключительных прав (лицензий) пакет обновлений модуля «Навигатор дополнительного образования детей» и его адаптация для государственной информационной системы Самарской области «Автоматизированная система управления региональной системой образования»",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1053049",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1053049-okazanie-uslug-po-predostavleniyu-neisklyuchitelnyh-prav-litsenziy-paket-obnovleniy-modulya-navigator-dopolnitel/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "МИНОБРАЗОВАНИЯ САМАРСКОЙ ОБЛАСТИ",
+    "company_url": "/customers/ministerstvo-obrazovaniya-samarskoy-oblasti/",
+    "amount": "600000.0",
+    "currency_name": "RUB",
+    "date_published": "2026-11-25T14:25:00.000+03:00",
+    "lot_regions": [
+     "Самарская область"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1053049-okazanie-uslug-po-predostavleniyu-neisklyuchitelnyh-prav-litsenziy-paket-obnovleniy-modulya-navigator-dopolnitel/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-11-30T09:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": 334685
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "21390",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2126869",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1053048",
+    "stage": "accepting",
+    "title": "Оказание услуг по предоставлению неисключительных прав (лицензий) на пакет обновлений модуля «Интеграция с ЕПГУ для ПОО» и его адаптации для государственной информационной системы Самарской области «Автоматизированная система управления региональной системой образования»",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1053048",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1053048-okazanie-uslug-po-predostavleniyu-neisklyuchitelnyh-prav-litsenziy-na-paket-obnovleniy-modulya-integratsiya-s-ep/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "МИНОБРАЗОВАНИЯ САМАРСКОЙ ОБЛАСТИ",
+    "company_url": "/customers/ministerstvo-obrazovaniya-samarskoy-oblasti/",
+    "amount": "600000.0",
+    "currency_name": "RUB",
+    "date_published": "2026-11-25T14:25:00.000+03:00",
+    "lot_regions": [
+     "Самарская область"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1053048-okazanie-uslug-po-predostavleniyu-neisklyuchitelnyh-prav-litsenziy-na-paket-obnovleniy-modulya-integratsiya-s-ep/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-11-30T09:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": 337465
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "21390",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2126702",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1052993",
+    "stage": "accepting",
+    "title": "НА ПРОДЛЕНИЕ ПРАВА ИСПОЛЬЗОВАНИЯ И АБОНЕНСТСКОГО ОБСЛУЖИВАНИЯ СИСТЕМЫ ЗАЩИЩЕННОГО ЭЛЕКТРОННОГО ДОКУМЕНТООБОРОТА, ПРЕДНАЗНАЧЕННОЙ ДЛЯ ФОРМИРОВАНИЯ И ОТПРАВКИ ОТЧЕТНОСТИ В КОНТРОЛИРУЮЩИЕ ОРГАНЫ",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1052993",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1052993-na-prodlenie-prava-ispolzovaniya-i-abonenstskogo-obsluzhivaniya-sistemy-zaschischennogo-elektronnogo-dokumentoob/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "ЦЕНТР НТР ПРИ ПРАВИТЕЛЬСТВЕ РОССИИ",
+    "company_url": "/customers/federalnoe-gosudarstvennoe-byudzhetnoe-uchrezhdenie-tsentr-nauchno-tehnologicheskogo-razvitiya-pri-pravitelstve-rossiyskoy-federatsii/",
+    "amount": null,
+    "currency_name": "RUB",
+    "date_published": "2026-11-25T13:35:00.000+03:00",
+    "lot_regions": [
+     "Москва"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1052993-na-prodlenie-prava-ispolzovaniya-i-abonenstskogo-obsluzhivaniya-sistemy-zaschischennogo-elektronnogo-dokumentoob/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-12-01T09:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": 501844
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "25139",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2126674",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1052981",
+    "stage": "accepting",
+    "title": "Оказание услуг по передаче прав использования на условиях простой (неисключительной) лицензии на программы для ЭВМ Клиентский сегмент цифровой платформы «Цифровая система мониторинга качества» для нужд Государственного бюджетного учреждения здравоохранения Самарской области «Отрадненская городская больница».",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1052981",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1052981-okazanie-uslug-po-peredache-prav-ispolzovaniya-na-usloviyah-prostoy-neisklyuchitelnoy-litsenzii-na-programmy-dly/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "ГБУЗ СО ОТРАДНЕНСКАЯ ГОРОДСКАЯ БОЛЬНИЦА",
+    "company_url": "/customers/gosudarstvennoe-byudzhetnoe-uchrezhdenie-zdravoohraneniya-samarskoy-oblasti-otradnenskaya-gorodskaya-bolnitsa/",
+    "amount": "360000.0",
+    "currency_name": "RUB",
+    "date_published": "2026-11-25T13:23:00.000+03:00",
+    "lot_regions": [
+     "Самарская область"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1052981-okazanie-uslug-po-peredache-prav-ispolzovaniya-na-usloviyah-prostoy-neisklyuchitelnoy-litsenzii-na-programmy-dly/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-11-27T13:15:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": 172240
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "23478",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2125741",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1052542",
+    "stage": "accepting",
+    "title": " Поставка актуатора ( привод) продольного наклона ( Тренделенбург) для стола операционного Dixion ET500, имеющегося в наличии у Заказчика  ( для субъектов малого и среднего предпринимательства )",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1052542",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1052542-postavka-aktuatora-privod-prodolnogo-naklona-trendelenburg-dlya-stola-operatsionnogo-dixion-et500-imeyuschegosya/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "ГАУЗ РКБ ИМ. Н.А. СЕМАШКО",
+    "company_url": "/customers/gosudarstvennoe-avtonomnoe-uchrezhdenie-zdravoohraneniya-respublikanskaya-klinicheskaya-bolnitsa-im-nasemashko-ministerstva-zdravoohraneniya-respubliki-buryatiya/",
+    "amount": "88370.0",
+    "currency_name": "RUB",
+    "date_published": "2026-11-25T06:50:00.000+03:00",
+    "lot_regions": [
+     "Республика Бурятия"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1052542-postavka-aktuatora-privod-prodolnogo-naklona-trendelenburg-dlya-stola-operatsionnogo-dixion-et500-imeyuschegosya/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-11-30T05:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": 425381
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "10566",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2071040",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1021671",
+    "stage": "accepting",
+    "title": "RFi: Поставка ViPNet",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1021671",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1021671-rfi-postavka-vipnet/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "ЦИФРОВИЗАЦИЯ",
+    "company_url": "/customers/ooo-tsifrovizatsiya/",
+    "amount": null,
+    "currency_name": "RUB",
+    "date_published": "2026-10-08T10:06:00.000+03:00",
+    "lot_regions": [
+     "Москва"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1021671-rfi-postavka-vipnet/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-10-13T09:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": -309747
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "12103",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2063732",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1015740",
+    "stage": "accepting",
+    "title": "Оказание услуг на разработку проекта горного отвода месторождения подземных вод по лицензии на пользование недрами для нужд ООО \"Газпром трансгаз Екатеринбург\"",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1015740",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1015740-okazanie-uslug-na-razrabotku-proekta-gornogo-otvoda-mestorozhdeniya-podzemnyh-vod-po-litsenzii-na-polzovanie-ned/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "ГАЗПРОМ ТРАНСГАЗ ЕКАТЕРИНБУРГ",
+    "company_url": "/customers/ooo-gazprom-transgaz-ekaterinburg-1/",
+    "amount": null,
+    "currency_name": "RUB",
+    "date_published": "2026-10-07T15:28:00.000+03:00",
+    "lot_regions": [
+     "Курганская область"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1015740-okazanie-uslug-na-razrabotku-proekta-gornogo-otvoda-mestorozhdeniya-podzemnyh-vod-po-litsenzii-na-polzovanie-ned/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-10-09T00:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": -3478085
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "3",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2057004",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1014821",
+    "stage": "accepting",
+    "title": "Предоставление права доступа к обновлениям версий программных продуктов системы \"1С: Комплект поддержки\" для нужд ООО \"Газпром трансгаз Екатеринбург\"",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1014821",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1014821-predostavlenie-prava-dostupa-k-obnovleniyam-versiy-programmnyh-produktov-sistemy-1s-komplekt-podderzhki-dlya-nuz/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "ГАЗПРОМ ТРАНСГАЗ ЕКАТЕРИНБУРГ",
+    "company_url": "/customers/ooo-gazprom-transgaz-ekaterinburg-1/",
+    "amount": "57000.0",
+    "currency_name": "RUB",
+    "date_published": "2026-10-07T15:28:00.000+03:00",
+    "lot_regions": [
+     "Свердловская область"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1014821-predostavlenie-prava-dostupa-k-obnovleniyam-versiy-programmnyh-produktov-sistemy-1s-komplekt-podderzhki-dlya-nuz/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-10-11T22:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": -3226084
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "3",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2069990",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1021171",
+    "stage": "accepting",
+    "title": "Предоставление права использования программного обеспечения «1С:Кабинет сотрудника» (далее - ПО) - сервиса для кадрового электронного документооборота, интегрированного в программы «1С».",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1021171",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1021171-predostavlenie-prava-ispolzovaniya-programmnogo-obespecheniya-1s-kabinet-sotrudnika-dalee-po-servisa-dlya-kadrov/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "ЦЕНТР НТР ПРИ ПРАВИТЕЛЬСТВЕ РОССИИ",
+    "company_url": "/customers/federalnoe-gosudarstvennoe-byudzhetnoe-uchrezhdenie-tsentr-nauchno-tehnologicheskogo-razvitiya-pri-pravitelstve-rossiyskoy-federatsii/",
+    "amount": null,
+    "currency_name": "RUB",
+    "date_published": "2026-10-07T12:09:00.000+03:00",
+    "lot_regions": [
+     "Москва"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1021171-predostavlenie-prava-ispolzovaniya-programmnogo-obespecheniya-1s-kabinet-sotrudnika-dalee-po-servisa-dlya-kadrov/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-10-13T00:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": -342137
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "25139",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2069381",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1020385",
+    "stage": "accepting",
+    "title": "Поставка неисключительного права на использование обучающе-контролирующей системы «ОЛИМПОКС: Предприятие»",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1020385",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1020385-postavka-neisklyuchitelnogo-prava-na-ispolzovanie-obuchayusche-kontroliruyuschey-sistemy-olimpoks-predpriyatie/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "АО ГАЗПРОМ ГАЗОРАСПРЕДЕЛЕНИЕ ПЕТРОЗАВОДСК",
+    "company_url": "/customers/ao-gazprom-gazoraspredelenie-petrozavodsk/",
+    "amount": "126646.67",
+    "currency_name": "RUB",
+    "date_published": "2026-10-06T18:04:00.000+03:00",
+    "lot_regions": [
+     "Республика Карелия"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1020385-postavka-neisklyuchitelnogo-prava-na-ispolzovanie-obuchayusche-kontroliruyuschey-sistemy-olimpoks-predpriyatie/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-10-13T11:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": -302531
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "7281",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2069287",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1020323",
+    "stage": "accepting",
+    "title": "Полный комплекс по наполнению и отображению в сети интернет сайта ПАО \"Форвард Энерго\", продление на срок 12 месяцев лицензии «1С-Битрикс: Управление сайтом - Стандарт» (уточнение)",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1020323",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1020323-polnyy-kompleks-po-napolneniyu-i-otobrazheniyu-v-seti-internet-sayta-pao-forvard-energo-prodlenie-na-srok-12-mes/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "ПАО «Форвард Энерго»",
+    "company_url": "/customers/pao-fortum-1/",
+    "amount": null,
+    "currency_name": "RUB",
+    "date_published": "2026-10-06T16:47:00.000+03:00",
+    "lot_regions": [
+     "Москва"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1020323-polnyy-kompleks-po-napolneniyu-i-otobrazheniyu-v-seti-internet-sayta-pao-forvard-energo-prodlenie-na-srok-12-mes/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-10-12T09:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": -396130
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "12468",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2068798",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1020604",
+    "stage": "accepting",
+    "title": "Запрос на программно-дидактический комплекс",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1020604",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1020604-zapros-na-programmno-didakticheskiy-kompleks/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "МБОУ СОШ № 7 ИМ. ОРЛОВА Б.Н.",
+    "company_url": "/customers/munitsipalnoe-byudzhetnoe-obscheobrazovatelnoe-uchrezhdenie-srednyaya-obscheobrazovatelnaya-shkola-7-im-orlova-bn/",
+    "amount": null,
+    "currency_name": "RUB",
+    "date_published": "2026-10-06T13:03:00.000+03:00",
+    "lot_regions": [
+     "Московская область"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1020604-zapros-na-programmno-didakticheskiy-kompleks/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-10-12T00:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": -428525
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "25424",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2066742",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1019584",
+    "stage": "accepting",
+    "title": "поставка системы и средства обнаружения тревожных ситуаций (программные средства обнаружения тревожных ситуаций, аппаратно-программные средства обнаружения тревожных ситуаций)",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1019584",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1019584-postavka-sistemy-i-sredstva-obnaruzheniya-trevozhnyh-situatsiy-programmnye-sredstva-obnaruzheniya-trevozhnyh-sit/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "АО РАМПОРТ АЭРО",
+    "company_url": "/customers/ao-ramport-aero/",
+    "amount": null,
+    "currency_name": "RUB",
+    "date_published": "2026-10-02T15:20:00.000+03:00",
+    "lot_regions": [
+     "Московская область"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1019584-postavka-sistemy-i-sredstva-obnaruzheniya-trevozhnyh-situatsiy-programmnye-sredstva-obnaruzheniya-trevozhnyh-sit/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-10-09T10:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": -651704
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "15683",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2065651",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1019153",
+    "stage": "accepting",
+    "title": "Поставка лицензий ПО для сканера уязвимости и защищенности сети",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1019153",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1019153-postavka-litsenziy-po-dlya-skanera-uyazvimosti-i-zaschischennosti-seti/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "СВЯЗЬСЕРВИС",
+    "company_url": "/customers/ooo-svyazservis/",
+    "amount": "222522.0",
+    "currency_name": "RUB",
+    "date_published": "2026-10-01T17:49:00.000+03:00",
+    "lot_regions": [
+     "Республика Карелия"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1019153-postavka-litsenziy-po-dlya-skanera-uyazvimosti-i-zaschischennosti-seti/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-10-09T11:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": -648094
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "14805",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "2062950",
+   "type": "procedure",
+   "attributes": {
+    "with_guarantee_application": false,
+    "without_ep": true,
+    "_score": null,
+    "registry_number": "1017899",
+    "stage": "accepting",
+    "title": "услуги технической поддержки системы и программного обеспечения VPlay и MultiProbe разработанного ООО «Стрим Лабс» сроком на 1 (один) год",
+    "platform_url": "https://etp.gpb.ru/#nsi/priceorder/directCustomer/orderId/1017899",
+    "kind": "price_request",
+    "procedure_type_name": "Ценовой запрос",
+    "truncated_path": "/procedure/tender/price_request/1017899-uslugi-tehnicheskoy-podderzhki-sistemy-i-programmnogo-obespecheniya-vplay-i-multiprobe-razrabotannogo-ooo-strim-/",
+    "app_guarantee_type": 0,
+    "total_guarantee_application": "0,00",
+    "company_name": "АО СИНТЕРРА МЕДИА",
+    "company_url": "/customers/ao-sinterra-media/",
+    "amount": null,
+    "currency_name": "RUB",
+    "date_published": "2026-09-29T16:58:00.000+03:00",
+    "lot_regions": [
+     "Москва"
+    ],
+    "date_last_update": null,
+    "lots_first_date_begin_auction": null,
+    "lots_count": 1,
+    "template": "common",
+    "mineral_type": null,
+    "section_category_name": "Торговый портал",
+    "rebranding_truncated_path": "/procedures/price_request/1017899-uslugi-tehnicheskoy-podderzhki-sistemy-i-programmnogo-obespecheniya-vplay-i-multiprobe-razrabotannogo-ooo-strim-/",
+    "custom_procedure_type_name": null,
+    "end_registration": "2026-10-09T12:00:00.000+03:00",
+    "guarantee_application_currency": "RUB",
+    "time_before_end_registration": -644467
+   },
+   "relationships": {
+    "unique_lot_companies": {
+     "data": [
+      {
+       "id": "9195",
+       "type": "company"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "included": [
+  {
+   "id": "10566",
+   "type": "company",
+   "attributes": {
+    "name": "ГАУЗ РКБ ИМ. Н.А. СЕМАШКО",
+    "slug": "gosudarstvennoe-avtonomnoe-uchrezhdenie-zdravoohraneniya-respublikanskaya-klinicheskaya-bolnitsa-im-nasemashko-ministerstva-zdravoohraneniya-respubliki-buryatiya"
+   }
+  },
+  {
+   "id": "12468",
+   "type": "company",
+   "attributes": {
+    "name": "ПАО «Форвард Энерго»",
+    "slug": "pao-fortum-1"
+   }
+  },
+  {
+   "id": "7281",
+   "type": "company",
+   "attributes": {
+    "name": "АО ГАЗПРОМ ГАЗОРАСПРЕДЕЛЕНИЕ ПЕТРОЗАВОДСК",
+    "slug": "ao-gazprom-gazoraspredelenie-petrozavodsk"
+   }
+  },
+  {
+   "id": "15683",
+   "type": "company",
+   "attributes": {
+    "name": "АО РАМПОРТ АЭРО",
+    "slug": "ao-ramport-aero"
+   }
+  },
+  {
+   "id": "11180",
+   "type": "company",
+   "attributes": {
+    "name": "МАУ ДО СШ ЦЕНТРАЛЬНАЯ",
+    "slug": "munitsipalnoe-avtonomnoe-uchrezhdenie-sportivnaya-shkola-tsentralnaya-engelsskogo-munitsipalnogo-rayona-saratovskoy-oblasti"
+   }
+  },
+  {
+   "id": "23478",
+   "type": "company",
+   "attributes": {
+    "name": "ГБУЗ СО ОТРАДНЕНСКАЯ ГОРОДСКАЯ БОЛЬНИЦА",
+    "slug": "gosudarstvennoe-byudzhetnoe-uchrezhdenie-zdravoohraneniya-samarskoy-oblasti-otradnenskaya-gorodskaya-bolnitsa"
+   }
+  },
+  {
+   "id": "25139",
+   "type": "company",
+   "attributes": {
+    "name": "ЦЕНТР НТР ПРИ ПРАВИТЕЛЬСТВЕ РОССИИ",
+    "slug": "federalnoe-gosudarstvennoe-byudzhetnoe-uchrezhdenie-tsentr-nauchno-tehnologicheskogo-razvitiya-pri-pravitelstve-rossiyskoy-federatsii"
+   }
+  },
+  {
+   "id": "24847",
+   "type": "company",
+   "attributes": {
+    "name": "МИАЦ",
+    "slug": "gosudarstvennoe-byudzhetnoe-uchrezhdenie-zdravoohraneniya-samarskiy-oblastnoy-meditsinskiy-informatsionno-analiticheskiy-tsentr"
+   }
+  },
+  {
+   "id": "14805",
+   "type": "company",
+   "attributes": {
+    "name": "СВЯЗЬСЕРВИС",
+    "slug": "ooo-svyazservis"
+   }
+  },
+  {
+   "id": "25424",
+   "type": "company",
+   "attributes": {
+    "name": "МБОУ СОШ № 7 ИМ. ОРЛОВА Б.Н.",
+    "slug": "munitsipalnoe-byudzhetnoe-obscheobrazovatelnoe-uchrezhdenie-srednyaya-obscheobrazovatelnaya-shkola-7-im-orlova-bn"
+   }
+  },
+  {
+   "id": "10859",
+   "type": "company",
+   "attributes": {
+    "name": "ГУП ЧУВАШСКОЙ РЕСПУБЛИКИ БОС МИНСТРОЯ ЧУВАШИИ",
+    "slug": "gosudarstvennoe-unitarnoe-predpriyatie-chuvashskoy-respubliki-biologicheskie-ochistnye-sooruzheniya-ministerstva-stroitelstva-arhitektury-i-zhilischno-kommunalnogo-hozyaystva-chuvashskoy-respubliki"
+   }
+  },
+  {
+   "id": "25871",
+   "type": "company",
+   "attributes": {
+    "name": "ГБУЗ КОД № 1",
+    "slug": "gosudarstvennoe-byudzhetnoe-uchrezhdenie-zdravoohraneniya-klinicheskiy-onkologicheskiy-dispanser-1-ministerstva-zdravoohraneniya-krasnodarskogo-kraya"
+   }
+  },
+  {
+   "id": "9195",
+   "type": "company",
+   "attributes": {
+    "name": "АО СИНТЕРРА МЕДИА",
+    "slug": "ao-sinterra-media"
+   }
+  },
+  {
+   "id": "21390",
+   "type": "company",
+   "attributes": {
+    "name": "МИНОБРАЗОВАНИЯ САМАРСКОЙ ОБЛАСТИ",
+    "slug": "ministerstvo-obrazovaniya-samarskoy-oblasti"
+   }
+  },
+  {
+   "id": "12103",
+   "type": "company",
+   "attributes": {
+    "name": "ЦИФРОВИЗАЦИЯ",
+    "slug": "ooo-tsifrovizatsiya"
+   }
+  },
+  {
+   "id": "13062",
+   "type": "company",
+   "attributes": {
+    "name": "МИРАНДА-МЕДИА",
+    "slug": "ooo-miranda-media"
+   }
+  },
+  {
+   "id": "3",
+   "type": "company",
+   "attributes": {
+    "name": "ГАЗПРОМ ТРАНСГАЗ ЕКАТЕРИНБУРГ",
+    "slug": "ooo-gazprom-transgaz-ekaterinburg-1"
+   }
+  },
+  {
+   "id": "4502",
+   "type": "company",
+   "attributes": {
+    "name": "ПАО РОСТЕЛЕКОМ",
+    "slug": "pao-mezhdugorodnoy-i-mezhdunarodnoy-elektricheskoy-svyazi-rostelekom"
+   }
+  }
+ ],
+ "meta": {
+  "total_pages": 1,
+  "total_count": 22,
+  "note": "software rows of a real full scan, 2026-11-27"
+ }
+}

@@ -1,0 +1,26 @@
+/* Design tokens, see DESIGN.md. Brand cues from softline.ru (colors, Manrope). */
+:root {
+  --c-brand: #a50f2d; --c-brand-hover: #be042f; --c-brand-soft: #f9e8ec;
+  --c-ink: #212424; --c-ink-2: #40454e; --c-muted: #697279;
+  --c-line: #d2dce5; --c-line-soft: #e5e9f1;
+  --c-bg: #f2f5f8; --c-surface: #ffffff; --c-surface-2: #f7f9fb;
+  --c-ok: #1f7a4d; --c-ok-soft: #e3f3ea;
+  --c-warn: #9a6300; --c-warn-soft: #fdf1d8;
+  --c-bad: #b3261e; --c-bad-soft: #fbe5e3;
+  --c-unknown: #697279; --c-unknown-soft: #eceff3;
+  --font: Manrope, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --fs-xs: 11px; --fs-s: 12px; --fs-m: 14px; --fs-l: 16px; --fs-xl: 20px; --fs-xxl: 26px;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
+  --r-s: 4px; --r-m: 8px;
+  --shadow: 0 1px 2px rgba(33,36,36,.06), 0 2px 8px rgba(33,36,36,.04);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --c-brand: #e0445f; --c-brand-hover: #ec6079; --c-brand-soft: #3a1a21;
+    --c-ink: #e8ecef; --c-ink-2: #c3cad1; --c-muted: #93a0ab;
+    --c-line: #343b42; --c-line-soft: #2a3036;
+    --c-bg: #15181b; --c-surface: #1e2226; --c-surface-2: #252a2f;
+    --c-ok: #5cc08c; --c-ok-soft: #173326; --c-warn: #e0a940; --c-warn-soft: #36290f;
+    --c-bad: #f0776e; --c-bad-soft: #3b1c1a; --c-unknown: #93a0ab; --c-unknown-soft: #2a3036;
+  }
+}

@@ -1,0 +1,135 @@
+import { describe, it, expect } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { mockFetch } from "../test/fetchMock.js";
+import { renderAt } from "../test/render.jsx";
+import detail from "../fixtures/deal_detail.json";
+import { Deal } from "./Deal.jsx";
+
+const mount = () => renderAt("/deals/1", "/deals/:id", <Deal />);
+const mountFast = () => renderAt("/deals/1", "/deals/:id", <Deal pollMs={5} />);
+
+describe("Сделка", () => {
+  it("shows facts with evidence quotes, source link and «не раскрыто» for nulls", async () => {
+    mockFetch({ "GET /api/deals/1": { body: detail } });
+    mount();
+    expect(await screen.findByRole("heading", { name: /Kaspersky Endpoint Security/ })).toBeInTheDocument();
+    const facts = screen.getByRole("region", { name: "Условия" });
+    expect(within(facts).getByText("Требования")).toBeInTheDocument();
+    expect(within(facts).getAllByText("не раскрыто").length).toBeGreaterThan(0);
+    expect(within(facts).getAllByText(/Оплата в течение 7 рабочих дней/).length).toBeGreaterThan(1);
+    expect(screen.getByRole("link", { name: /Открыть на площадке/ })).toHaveAttribute("href", "https://fixture.example/lots/FX-1001");
+  });
+
+  it("shows criteria C1-C5 with states and reasons", async () => {
+    mockFetch({ "GET /api/deals/1": { body: { ...detail, criteria: detail.criteria.map((c) => c.code === "C2" ? { ...c, state: "unknown", why: "Договор не приложен" } : c) } } });
+    mount();
+    const crit = await screen.findByRole("region", { name: "Критерии 5/5" });
+    const c2 = within(crit).getByText("Формат договора").closest("li");
+    expect(within(c2).getByText("не раскрыто")).toBeInTheDocument();
+    expect(within(c2).getByText("Договор не приложен")).toBeInTheDocument();
+    const c1 = within(crit).getByText("Оплата").closest("li");
+    expect(within(c1).getByText("да")).toBeInTheDocument();
+  });
+
+  it("shows the matched offer with confidence, margin and headroom", async () => {
+    const d = structuredClone(detail);
+    d.items[0].match.needs_check = true;
+    mockFetch({ "GET /api/deals/1": { body: d } });
+    mount();
+    const items = await screen.findByRole("region", { name: "Позиции" });
+    expect(within(items).getByText("KL4867RAQFR")).toBeInTheDocument();
+    expect(within(items).getByText("93%")).toBeInTheDocument();
+    expect(within(items).getByText("проверить")).toBeInTheDocument();
+    const m = screen.getByRole("region", { name: "Маржа" });
+    expect(within(m).getByText("27 000 ₽")).toBeInTheDocument();
+    expect(within(m).getByText("133 875 ₽")).toBeInTheDocument();
+    expect(within(m).getAllByText("оценка").length).toBeGreaterThan(0);
+  });
+
+  it("renders an unsafe source link as plain text", async () => {
+    const d = structuredClone(detail);
+    d.url = "javascript:alert(1)";
+    d.docs = [{ name: "ТЗ.docx", url: "javascript:alert(2)" }];
+    mockFetch({ "GET /api/deals/1": { body: d } });
+    mount();
+    await screen.findByRole("heading", { name: /Kaspersky Endpoint Security/ });
+    expect(screen.queryByRole("link", { name: /Открыть на площадке/ })).toBeNull();
+    expect(screen.getByText("Открыть на площадке")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "ТЗ.docx" })).toBeNull();
+  });
+
+  it("edits a unit price into a new revision and waits for the rebuilt files", async () => {
+    const rev2 = { ...detail.quote, id: 2, revision: 2, source: "manager", total_ex_vat: "150000.00", total_with_vat: "150000.00", files: [] };
+    const rebuilt = { ...rev2, files: [{ kind: "docx", url: "/api/files/kp/1/2.docx", size_bytes: 20000 }, { kind: "pdf", url: "/api/files/kp/1/2.pdf", size_bytes: 40000 }] };
+    let patched = false;
+    const { calls } = mockFetch({
+      "GET /api/deals/1": () => ({ body: patched ? { ...detail, quote: rebuilt, kp_status: "ready" } : detail }),
+      "PATCH /api/deals/1/prices": () => { patched = true; return { body: rev2 }; },
+    });
+    const user = userEvent.setup();
+    mountFast();
+    const kp = await screen.findByRole("region", { name: "КП" });
+    expect(within(kp).getByText(/Ревизия 1/)).toBeInTheDocument();
+    expect(within(kp).getByRole("link", { name: /DOCX/ })).toHaveAttribute("href", "/api/files/kp/1/1.docx");
+    const save = screen.getByRole("button", { name: "Сохранить цены" });
+    expect(save).toBeDisabled();
+    const input = screen.getByLabelText("Цена за единицу, позиция 1");
+    await user.clear(input);
+    await user.type(input, "3000");
+    expect(save).toBeEnabled();
+    await user.click(save);
+    expect(calls.find((c) => c.method === "PATCH").body).toEqual({ lines: [{ position: 0, unit_price: "3000" }] });
+    expect(await within(kp).findByText(/Ревизия 2/)).toBeInTheDocument();
+    expect(await within(kp).findByRole("link", { name: /PDF/ })).toHaveAttribute("href", "/api/files/kp/1/2.pdf");
+    expect(within(kp).getAllByText("150 000 ₽").length).toBe(2);
+  });
+
+  it("does not send a price edit that changes nothing", async () => {
+    const { calls } = mockFetch({ "GET /api/deals/1": { body: detail } });
+    const user = userEvent.setup();
+    mount();
+    const input = await screen.findByLabelText("Цена за единицу, позиция 1");
+    await user.clear(input);
+    await user.type(input, "3150");
+    const save = screen.getByRole("button", { name: "Сохранить цены" });
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+  });
+
+  it("queues a КП build, shows it is being built and polls until ready", async () => {
+    let gets = 0, done = false;
+    const { calls } = mockFetch({
+      "GET /api/deals/1": () => {
+        gets += 1;
+        if (gets === 1) return { body: { ...detail, quote: null, kp_status: "none" } };
+        return { body: done ? detail : { ...detail, quote: null, kp_status: "pending" } };
+      },
+      "POST /api/deals/1/kp": { status: 202, body: { deal_id: 1, kp_status: "pending" } },
+    });
+    const user = userEvent.setup();
+    mountFast();
+    await user.click(await screen.findByRole("button", { name: "Сформировать КП" }));
+    expect(calls.some((c) => c.method === "POST" && c.path === "/api/deals/1/kp")).toBe(true);
+    expect(await screen.findByText("КП формируется")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Сформировать КП" })).toBeDisabled();
+    await waitFor(() => expect(gets).toBeGreaterThanOrEqual(3));
+    done = true;
+    expect(await screen.findByText(/Ревизия 1/)).toBeInTheDocument();
+    expect(screen.queryByText("КП формируется")).toBeNull();
+  });
+
+  it("keeps the current quote while a rebuild is pending and reports a failed build", async () => {
+    let gets = 0;
+    mockFetch({
+      "GET /api/deals/1": () => ({ body: (gets += 1) === 1 ? detail : { ...detail, kp_status: "failed" } }),
+      "POST /api/deals/1/kp": { status: 202, body: { deal_id: 1, kp_status: "pending" } },
+    });
+    const user = userEvent.setup();
+    mountFast();
+    await user.click(await screen.findByRole("button", { name: "Пересобрать КП" }));
+    expect(await screen.findByText(/Ревизия 1/)).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось сформировать КП");
+  });
+});

@@ -1,0 +1,142 @@
+"""Worker stage handlers for the script rules: `prefilter` (collected -> prefiltered | excluded) and
+`score` (matched -> scored | review | excluded). Signature per the worker contract:
+`async def handler(session, lot, settings)`; `now` is injectable for tests.
+
+score reads: lot + lot_items, matches + catalog_skus, analyses `classify` and `read_docs` made from
+the lot's CURRENT content hash (older ones are ignored), rule settings. It writes:
+- lots.hard_checks ({"H1": state, ..., "_why": {...}}) and lots.stage;
+- deals (one per lot, upserted): criteria {"C1": {state, title, why, evidence?, flags?}, ...,
+  "_margin": margin detail}, met, offer_ex_vat, cost_ex_vat, margin, headroom, priority, reason,
+  review_required, lot_hash. A conclusive hard fail excludes the lot (stage + excluded_reason) and
+  KEEPS an existing deal row (its quotes and КП files hang off it by FK cascade): the deal is
+  neutralised (met, priority None, review_required False, reason = the exclusion). No deal is
+  created for a lot excluded before it had one. prefilter does the same when it excludes a lot that
+  already has a deal. Readers list deals only where lots.stage != 'excluded'.
+- vendor-level VAT for offers without VAT: from the catalog rows of the matched vendors
+  (`margin.vendor_vat_from_rows`), still flagged as inferred.
+Stage: review when a hard check is still unknown or C5 carries a flag (manual price, SKU check):
+the deal is shown, but no automatic КП. Otherwise scored.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from mprobot.core import stages
+from mprobot.core.margin import Offer, vendor_vat_from_rows
+from mprobot.core.prefilter import prefilter
+from mprobot.core.rule_config import load_rule_config
+from mprobot.core.score import Facts, ItemMatch, LotView, evaluate, hard_checks_json
+from mprobot.db.models import Analysis, CatalogSku, Deal, Lot, Match
+from mprobot.db.models import LotItem as LotItemRow
+
+
+async def _items(session: AsyncSession, lot: Lot) -> list[LotItemRow]:
+    return list((await session.execute(
+        select(LotItemRow).where(LotItemRow.lot_id == lot.id).order_by(LotItemRow.position))).scalars())
+
+
+async def prefilter_stage(session: AsyncSession, lot: Lot, settings, now: datetime | None = None) -> None:
+    now = now or datetime.now(UTC)
+    cfg = await load_rule_config(session, settings)
+    result = prefilter(LotView.from_row(lot, await _items(session, lot)), now, cfg)
+    lot.hard_checks = result.hard_checks
+    if result.excluded:
+        await _exclude(session, lot, result.reason, now)
+    else:
+        lot.excluded_reason = None
+        lot.stage = stages.PREFILTERED
+
+
+async def _exclude(session: AsyncSession, lot: Lot, reason: str | None, now: datetime) -> None:
+    """Exclude the lot; an existing deal row stays (quotes, КП files) but is neutralised."""
+    deal = (await session.execute(select(Deal).where(Deal.lot_id == lot.id))).scalar_one_or_none()
+    if deal is not None:
+        deal.met = None
+        deal.priority = None
+        deal.review_required = False
+        deal.reason = f"исключено: {reason}"
+        deal.lot_hash = lot.content_hash
+        deal.updated_at = now
+    lot.excluded_reason = reason
+    lot.stage = stages.EXCLUDED
+
+
+async def _vendor_vat(session: AsyncSession, items: list[ItemMatch]) -> dict:
+    vendors = {it.offer.vendor for it in items if it.offer is not None and it.offer.vat is None and it.offer.vendor}
+    if not vendors:
+        return {}
+    keys = {v.strip().casefold() for v in vendors}
+    rows = (await session.execute(
+        select(CatalogSku.vendor, CatalogSku.vat).where(
+            func.lower(func.btrim(CatalogSku.vendor)).in_(keys), CatalogSku.vat.is_not(None)))).all()
+    return vendor_vat_from_rows((r.vendor, r.vat) for r in rows)
+
+
+async def _facts(session: AsyncSession, lot: Lot) -> Facts:
+    rows = (await session.execute(
+        select(Analysis).where(Analysis.lot_id == lot.id, Analysis.task.in_(("classify", "read_docs")),
+                               Analysis.lot_hash == lot.content_hash).order_by(Analysis.id.desc())
+    )).scalars().all()
+    latest: dict[str, dict] = {}
+    for row in rows:
+        latest.setdefault(row.task, row.result if isinstance(row.result, dict) else {})
+    return Facts.from_analyses(latest.get("classify"), latest.get("read_docs"))
+
+
+async def _matches(session: AsyncSession, items: list[LotItemRow]) -> list[ItemMatch]:
+    ids = [i.id for i in items]
+    matches = {m.lot_item_id: m for m in (await session.execute(
+        select(Match).where(Match.lot_item_id.in_(ids)))).scalars()} if ids else {}
+    offer_ids = {m.offer_id for m in matches.values() if m.offer_id}
+    skus = {s.offer_id: s for s in (await session.execute(
+        select(CatalogSku).where(CatalogSku.offer_id.in_(offer_ids)))).scalars()} if offer_ids else {}
+    out = []
+    for item in items:
+        m = matches.get(item.id)
+        sku = skus.get(m.offer_id) if m and m.offer_id else None
+        offer = None if sku is None else Offer(
+            offer_id=sku.offer_id, sku=sku.sku, vendor=sku.vendor, family=sku.family, price=sku.price, vat=sku.vat,
+            price_includes_vat=sku.price_includes_vat, on_request=bool(sku.on_request))
+        out.append(ItemMatch(
+            name=item.name, qty=item.qty, matched=m is not None, offer=offer,
+            confidence=Decimal(m.confidence) if m is not None else None,
+            # a match pointing at an offer that is gone from the catalog needs a look
+            needs_check=True if m is None else (bool(m.needs_check) or (m.offer_id is not None and sku is None)),
+        ))
+    return out
+
+
+async def score_stage(session: AsyncSession, lot: Lot, settings, now: datetime | None = None) -> None:
+    now = now or datetime.now(UTC)
+    cfg = await load_rule_config(session, settings)
+    items = await _items(session, lot)
+    matches = await _matches(session, items)
+    result = evaluate(LotView.from_row(lot, items), await _facts(session, lot), matches, now, cfg,
+                      vendor_vat=await _vendor_vat(session, matches))
+    lot.hard_checks = hard_checks_json(result.hard)
+    if result.excluded_reason:
+        await _exclude(session, lot, result.excluded_reason, now)
+        return
+
+    criteria = {code: check.to_json() for code, check in result.criteria.items()}
+    criteria["_margin"] = result.margin.to_json()
+    m = result.margin
+    values = dict(
+        criteria=criteria, met=result.met, offer_ex_vat=m.offer_ex_vat, cost_ex_vat=m.cost_ex_vat, margin=m.margin,
+        headroom=m.headroom, priority=result.priority, reason=result.reason,
+        review_required=result.review_required, lot_hash=lot.content_hash, updated_at=now,
+    )
+    deal = (await session.execute(select(Deal).where(Deal.lot_id == lot.id))).scalar_one_or_none()
+    if deal is None:
+        session.add(Deal(lot_id=lot.id, **values))
+    else:
+        for key, value in values.items():
+            setattr(deal, key, value)
+    await session.flush()
+    lot.excluded_reason = None
+    lot.stage = stages.REVIEW if result.review_required else stages.SCORED

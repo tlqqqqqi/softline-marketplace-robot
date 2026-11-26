@@ -9,7 +9,9 @@ Pure tests never touch Postgres: the schema reset is a dependency of `engine` on
 """
 
 import asyncio
+import ipaddress
 import os
+import socket
 import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -42,6 +44,73 @@ def assert_disposable_db(url: str | None) -> None:
             f"refusing destructive DB tests against host={parts.hostname!r} port={parts.port!r} db={name!r}: "
             "only a local *_test database on 127.0.0.1:5433 is allowed"
         )
+
+
+# --- network guard -------------------------------------------------------------------------------
+# Tests never reach the internet: a plugin that slips past its fixtures (e.g. a Worker built with the
+# default descriptors) fails loudly instead of collecting live. Loopback and unix sockets stay open
+# (Postgres, local catchers). Mark a test `allow_network` only for a deliberate, owner-approved run.
+
+_LOCAL_NAMES = {"localhost", "localhost.localdomain"}
+
+
+def _is_local_host(host) -> bool:
+    if host is None:
+        return True
+    if isinstance(host, bytes):
+        host = host.decode()
+    host = str(host).strip("[]")
+    if host in _LOCAL_NAMES:
+        return True
+    try:
+        return ipaddress.ip_address(host.split("%")[0]).is_loopback
+    except ValueError:
+        return False
+
+
+class NetworkBlocked(RuntimeError):
+    pass
+
+
+_real_connect = socket.socket.connect
+_real_connect_ex = socket.socket.connect_ex
+_real_getaddrinfo = socket.getaddrinfo
+
+
+def _check_address(sock, address):
+    if sock.family in (socket.AF_INET, socket.AF_INET6) and not _is_local_host(address[0]):
+        raise NetworkBlocked(f"test tried to open a network connection to {address!r}")
+
+
+def _guarded_connect(self, address):
+    _check_address(self, address)
+    return _real_connect(self, address)
+
+
+def _guarded_connect_ex(self, address):
+    _check_address(self, address)
+    return _real_connect_ex(self, address)
+
+
+def _guarded_getaddrinfo(host, *args, **kwargs):
+    if not _is_local_host(host):
+        raise NetworkBlocked(f"test tried to resolve {host!r}")
+    return _real_getaddrinfo(host, *args, **kwargs)
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "allow_network: the test may open non-loopback connections")
+
+
+@pytest.fixture(autouse=True)
+def _block_network(request, monkeypatch):
+    if request.node.get_closest_marker("allow_network"):
+        yield
+        return
+    monkeypatch.setattr(socket.socket, "connect", _guarded_connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", _guarded_connect_ex)
+    monkeypatch.setattr(socket, "getaddrinfo", _guarded_getaddrinfo)
+    yield
 
 
 @pytest.fixture(scope="session")

@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://mprobot:mprobot@127.0.0.1:5433/mprobot"
     data_dir: Path = ROOT / "var"  # КП files, downloaded attachments
     catalog_dir: Path = ROOT / "crawl" / "raw" / "families"
+    catalog_jsonl: str = str(ROOT / "crawl" / "catalog.jsonl")  # os.pathsep-separated list of catalog files
 
     # --- egress
     # RU egress for `ru` platforms; empty = direct (the stand runs on a Russian VPS).
