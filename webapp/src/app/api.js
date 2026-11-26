@@ -1,0 +1,43 @@
+export class ApiError extends Error {
+  constructor(status, body) {
+    super(body && typeof body.detail === "string" ? body.detail : "HTTP " + status);
+    this.name = "ApiError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
+// Called on a 401 from any request (the shell sends the user to /login).
+let unauthorized = null;
+export function onUnauthorized(fn) { unauthorized = fn; return () => { if (unauthorized === fn) unauthorized = null; }; }
+
+export async function request(method, path, { body } = {}) {
+  const headers = { Accept: "application/json" };
+  if (method !== "GET") headers["X-Requested-With"] = "fetch";
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch(path, { method, headers, credentials: "same-origin", body: body === undefined ? undefined : JSON.stringify(body) });
+  let data = null;
+  if (res.status !== 204 && (res.headers.get("Content-Type") || "").includes("json")) {
+    try { data = await res.json(); } catch { data = null; }
+  }
+  if (!res.ok) {
+    if (res.status === 401 && unauthorized) unauthorized();
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}
+
+export const api = {
+  login: (login, password) => request("POST", "/api/login", { body: { login, password } }),
+  deals: (minFit) => request("GET", "/api/deals" + (minFit != null ? "?min_fit=" + minFit : "")),
+  deal: (id) => request("GET", "/api/deals/" + id),
+  editPrices: (id, lines) => request("PATCH", "/api/deals/" + id + "/prices", { body: { lines } }),
+  buildKp: (id) => request("POST", "/api/deals/" + id + "/kp"),
+  excluded: () => request("GET", "/api/excluded"),
+  stats: () => request("GET", "/api/stats"),
+  platforms: () => request("GET", "/api/platforms"),
+  settings: () => request("GET", "/api/settings"),
+  saveSettings: (s) => request("PUT", "/api/settings", { body: s }),
+};
+
+export const EXPORT_URL = "/api/export.xlsx";
