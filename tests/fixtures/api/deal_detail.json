@@ -1,0 +1,234 @@
+{
+  "id": 1,
+  "lot_id": 1,
+  "platform": "fixture",
+  "platform_title": "Тестовая площадка (fixture)",
+  "url": "https://fixture.example/lots/FX-1001",
+  "title": "Поставка лицензий антивирусного программного обеспечения Kaspersky Endpoint Security",
+  "customer_name": "ООО «Пример-Логистик»",
+  "region": "г. Москва",
+  "nmc": "184500.00",
+  "nmc_with_vat": true,
+  "published_at": "2030-03-02T07:15:00Z",
+  "kp_deadline": "2030-03-10T15:00:00Z",
+  "hours_left": 175.0,
+  "met": 5,
+  "priority": "0.8125",
+  "margin": "23625.00",
+  "headroom": "27000.00",
+  "reason": "Постоплата 7 р.д., договор заказчика без особых условий, ТЗ простое, все позиции есть в магазине.",
+  "review_required": false,
+  "kp_status": "ready",
+  "status": "new",
+  "customer_inn": "7701234567",
+  "procedure_type": "Запрос коммерческих предложений",
+  "msp_only": false,
+  "payment_text": "Оплата в течение 7 рабочих дней с даты подписания УПД",
+  "contract_text": "Договор поставки по форме заказчика",
+  "requirements_text": null,
+  "delivery_text": "Передача лицензий в течение 10 рабочих дней",
+  "kp_validity_text": "Срок действия КП не менее 30 дней",
+  "docs": [
+    {
+      "name": "Техническое задание.docx",
+      "url": "https://fixture.example/files/FX-1001/tz.docx"
+    }
+  ],
+  "evidence": {
+    "nmc": {
+      "quote": "НМЦ: 184500.00",
+      "source": "listing",
+      "url": "https://fixture.example/lots/FX-1001",
+      "captured_at": "2030-03-02T08:00:00Z",
+      "extractor": "fixture@v1"
+    },
+    "payment_text": {
+      "quote": "Оплата в течение 7 рабочих дней с даты подписания УПД",
+      "source": "listing",
+      "url": "https://fixture.example/lots/FX-1001",
+      "captured_at": "2030-03-02T08:00:00Z",
+      "extractor": "fixture@v1"
+    },
+    "kp_validity_text": {
+      "quote": "Срок действия КП не менее 30 дней",
+      "source": "attachment",
+      "url": "https://fixture.example/files/FX-1001/tz.docx",
+      "captured_at": "2030-03-02T08:00:00Z",
+      "extractor": "fixture@v1"
+    }
+  },
+  "hard_checks": [
+    {
+      "code": "H1",
+      "title": "Программное обеспечение",
+      "state": "pass",
+      "why": "Лицензии Kaspersky, ОКПД2 58.29.31",
+      "evidence": null
+    },
+    {
+      "code": "H2",
+      "title": "НМЦ до 1 млн ₽",
+      "state": "pass",
+      "why": "184 500 ₽ с НДС",
+      "evidence": {
+        "quote": "НМЦ: 184500.00",
+        "source": "listing",
+        "url": "https://fixture.example/lots/FX-1001",
+        "captured_at": "2030-03-02T08:00:00Z",
+        "extractor": "fixture@v1"
+      }
+    },
+    {
+      "code": "H3",
+      "title": "Только КП, не конкурс",
+      "state": "pass",
+      "why": "Запрос коммерческих предложений",
+      "evidence": null
+    },
+    {
+      "code": "H4",
+      "title": "Не только для МСП",
+      "state": "pass",
+      "why": "Ограничения для МСП нет",
+      "evidence": null
+    },
+    {
+      "code": "H5",
+      "title": "Успеваем подготовить КП",
+      "state": "pass",
+      "why": "До дедлайна 175 ч, запас 24 ч",
+      "evidence": null
+    }
+  ],
+  "criteria": [
+    {
+      "code": "C1",
+      "title": "Оплата",
+      "state": "pass",
+      "why": "Постоплата 7 рабочих дней",
+      "evidence": {
+        "quote": "Оплата в течение 7 рабочих дней с даты подписания УПД",
+        "source": "listing",
+        "url": "https://fixture.example/lots/FX-1001",
+        "captured_at": "2030-03-02T08:00:00Z",
+        "extractor": "fixture@v1"
+      }
+    },
+    {
+      "code": "C2",
+      "title": "Формат договора",
+      "state": "pass",
+      "why": "Договор поставки, особых условий нет",
+      "evidence": null
+    },
+    {
+      "code": "C3",
+      "title": "Сложность ТЗ",
+      "state": "pass",
+      "why": "Одна позиция, понятная редакция и срок",
+      "evidence": null
+    },
+    {
+      "code": "C4",
+      "title": "Время на подготовку",
+      "state": "pass",
+      "why": "Больше 3 рабочих дней",
+      "evidence": null
+    },
+    {
+      "code": "C5",
+      "title": "Есть в каталоге",
+      "state": "pass",
+      "why": "Все позиции найдены в магазине",
+      "evidence": null
+    }
+  ],
+  "items": [
+    {
+      "id": 1,
+      "position": 0,
+      "name": "Kaspersky Endpoint Security для бизнеса Расширенный, продление на 1 год",
+      "qty": "50.000",
+      "unit": "лицензия",
+      "unit_price": null,
+      "okpd2": "58.29.31.000",
+      "match": {
+        "sku": "KL4867RAQFR",
+        "catalog_name": "Kaspersky Endpoint Security для бизнеса – Расширенный Russian Edition. 50-99 Node 1 year Renewal",
+        "vendor": "Kaspersky",
+        "price": "3150.00",
+        "vat_rate": "0.00",
+        "price_includes_vat": true,
+        "url": "https://store.softline.ru/kaspersky/kaspersky-endpoint-security-dlya-biznesa-rasshirennyy/",
+        "confidence": 0.93,
+        "method": "llm",
+        "reason": "Редакция Расширенный, продление, 1 год, диапазон 50-99 узлов совпадает с 50 лицензиями",
+        "needs_check": false,
+        "alternatives": [
+          {
+            "sku": "KL4867RAQFS",
+            "name": "... 50-99 Node 1 year Base",
+            "price": "4380.00",
+            "score": 0.71
+          }
+        ]
+      }
+    }
+  ],
+  "margin_detail": {
+    "is_estimate": true,
+    "vat_basis": "ex_vat",
+    "offer_ex_vat": "157500.00",
+    "discount_pct": "15.00",
+    "cost_ex_vat": "133875.00",
+    "margin": "23625.00",
+    "margin_pct": "15.00",
+    "nmc_ex_vat": "184500.00",
+    "headroom": "27000.00"
+  },
+  "quote": {
+    "id": 1,
+    "revision": 1,
+    "status": "issued",
+    "source": "auto",
+    "total_ex_vat": "157500.00",
+    "vat_total": "0.00",
+    "total_with_vat": "157500.00",
+    "validity_days": 30,
+    "valid_until": "2030-04-01",
+    "created_at": "2030-03-02T08:05:00Z",
+    "lines": [
+      {
+        "position": 0,
+        "lot_item_id": 1,
+        "sku": "KL4867RAQFR",
+        "name": "Kaspersky Endpoint Security для бизнеса – Расширенный. 50-99 Node 1 year Renewal",
+        "qty": "50.000",
+        "unit": "лицензия",
+        "catalog_price": "3150.00",
+        "override_price": null,
+        "unit_price": "3150.00",
+        "vat_mode": "exempt",
+        "vat_rate": "0.00",
+        "line_ex_vat": "157500.00",
+        "line_vat": "0.00",
+        "line_total": "157500.00"
+      }
+    ],
+    "files": [
+      {
+        "kind": "docx",
+        "url": "/api/files/kp/1/1.docx",
+        "size_bytes": 24311
+      },
+      {
+        "kind": "pdf",
+        "url": "/api/files/kp/1/1.pdf",
+        "size_bytes": 51870
+      }
+    ]
+  },
+  "stage": "kp_ready",
+  "collected_at": "2030-03-02T08:00:00Z",
+  "changed_at": null
+}
