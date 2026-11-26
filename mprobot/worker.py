@@ -7,11 +7,17 @@ registered handler, one lot per transaction. A step without a handler is skipped
 Handler contract: `async def handler(session, lot: db.models.Lot, settings) -> None`; it writes its
 outputs and sets `lot.stage` (to `step.done`, `excluded` with a reason, or `review`) inside the
 given transaction. A raise rolls the lot back; the worker then records stage_error/stage_attempts.
+
+Wiring: `build_handlers()` imports each step's handler from the documented module path in
+`STAGE_HANDLER_PATHS` (`module:attribute`); a lane module that does not exist yet is skipped, so its
+lots wait. A module that exists but fails to import, or lacks the attribute, raises at start-up.
+Scheduled jobs (the daily e-mail digest) run at the end of every tick; they are idempotent per date.
 """
 
 from __future__ import annotations
 
 import asyncio
+import importlib
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
@@ -24,6 +30,7 @@ from mprobot.core import stages
 from mprobot.core.runner import collect_platform, ensure_platform, record_failed_run
 from mprobot.db.models import Lot, Platform
 from mprobot.db.session import make_engine, make_session_factory
+from mprobot.notify import daily
 from mprobot.sources.base import SourceDescriptor, TransportConfigError
 from mprobot.sources.http import build_client
 from mprobot.sources.registry import load_descriptors
@@ -35,12 +42,47 @@ MAX_STAGE_ATTEMPTS = 3
 BATCH = 50
 TICK_SECONDS = 30.0
 
+# step name -> "module:attribute" of its handler; lanes implement these paths
+STAGE_HANDLER_PATHS: dict[str, str] = {
+    "prefilter": "mprobot.core.prefilter:handle",
+    "classify": "mprobot.llm.tasks.classify:handle",
+    "read_docs": "mprobot.llm.tasks.read_docs:handle",
+    "match": "mprobot.core.match:handle",
+    "score": "mprobot.core.score:handle",
+    "kp": "mprobot.kp.stage:handle",
+    "notify": "mprobot.notify.stage:handle",
+}
+
+
+def _is_missing(exc: ModuleNotFoundError, module: str) -> bool:
+    """True when `module` itself (or a parent package) is absent, not one of its imports."""
+    return exc.name is not None and (module == exc.name or module.startswith(exc.name + "."))
+
+
+def build_handlers(paths: dict[str, str] | None = None) -> dict[str, Handler]:
+    handlers: dict[str, Handler] = {}
+    for step, target in (STAGE_HANDLER_PATHS if paths is None else paths).items():
+        module_name, _, attr = target.partition(":")
+        try:
+            module = importlib.import_module(module_name)
+        except ModuleNotFoundError as exc:
+            if _is_missing(exc, module_name):
+                logger.info("step %s: %s not present yet, lots wait", step, module_name)
+                continue
+            raise
+        handlers[step] = getattr(module, attr or "handle")
+    return handlers
+
 
 class Worker:
     def __init__(self, settings: Settings, session_factory: async_sessionmaker,
                  handlers: dict[str, Handler] | None = None,
-                 descriptors: dict[str, SourceDescriptor] | None = None) -> None:
+                 descriptors: dict[str, SourceDescriptor] | None = None,
+                 excel_builder: daily.ExcelBuilder | None = None,
+                 clock: Callable[[], datetime] | None = None) -> None:
         self.settings = settings
+        self.excel_builder = excel_builder
+        self.clock = clock or (lambda: datetime.now(UTC))
         self.sf = session_factory
         self.handlers = dict(handlers or {})
         self.descriptors = dict(descriptors) if descriptors is not None else load_descriptors()
@@ -114,6 +156,15 @@ class Worker:
         await self.collect_due()
         for step in stages.STEPS:
             await self.run_step(step)
+        await self.run_scheduled()
+
+    async def run_scheduled(self) -> None:
+        try:
+            sent = await daily.run_daily(self.sf, self.settings, now=self.clock(), excel_builder=self.excel_builder)
+            if sent:
+                logger.info("daily mail sent to %s", ", ".join(sent))
+        except Exception:  # noqa: BLE001 - a delivery problem never stops the pipeline
+            logger.exception("daily mail job failed")
 
     async def run_forever(self) -> None:
         while True:
@@ -128,7 +179,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     settings = get_settings()
     engine = make_engine(settings.database_url)
-    asyncio.run(Worker(settings, make_session_factory(engine)).run_forever())
+    asyncio.run(Worker(settings, make_session_factory(engine), handlers=build_handlers()).run_forever())
 
 
 if __name__ == "__main__":

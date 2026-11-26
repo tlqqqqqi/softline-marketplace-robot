@@ -1,0 +1,101 @@
+# Local prod-like stand on the Mac. From the repo root:
+#   (cd webapp && npm ci && npm run build)        # nginx serves webapp/dist
+#   docker compose --env-file .env -f deploy/compose.local.yml up -d --build
+#   open http://127.0.0.1:8088 (app), http://127.0.0.1:8025 (mailpit: every e-mail lands here)
+#   docker compose -f deploy/compose.local.yml down -v   # stop and wipe the stand DB
+# Host ports avoid the dev stack (5433) and ports busy on the owner's Mac (5000, 7000).
+# Mail goes to mailpit in catcher mode (local host, no SMTP password): the real Resend key is never passed in.
+# Only the keys below are passed into containers; .env is never copied into the image.
+# DAILY_MAIL_HOUR_MSK=0 makes the daily digest fire on the next worker tick (mail test).
+name: mprobot-local
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql+asyncpg://mprobot:mprobot@postgres:5432/mprobot
+  DATA_DIR: /data
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+  GOV_PROXY_URL: ${GOV_PROXY_URL:-}
+  RU_PROXY_URL: ${RU_PROXY_URL:-}
+  EGRESS_PROXY_URL: ${EGRESS_PROXY_URL:-}
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  MAIL_FROM: robot@mprobot.local
+  RECIPIENT: ${LOCAL_RECIPIENT:-manager@mprobot.local}
+  DAILY_MAIL_HOUR_MSK: ${DAILY_MAIL_HOUR_MSK:-9}
+  TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+  TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+  WEB_LOGIN: ${WEB_LOGIN:-}
+  WEB_PASSWORD: ${WEB_PASSWORD:-}
+  WEB_SESSION_SECRET: ${WEB_SESSION_SECRET:-local-stand-secret}
+  PUBLIC_BASE_URL: ${LOCAL_PUBLIC_BASE_URL:-http://127.0.0.1:8088}
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mprobot
+      POSTGRES_PASSWORD: mprobot
+      POSTGRES_DB: mprobot
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mprobot -d mprobot"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    build: {context: .., dockerfile: deploy/app.Dockerfile}
+    image: mprobot-app:local
+    environment: *app-env
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: "no"
+
+  web:
+    build: {context: .., dockerfile: deploy/app.Dockerfile}
+    image: mprobot-app:local
+    restart: unless-stopped
+    environment: *app-env
+    command: ["uvicorn", "mprobot.web.app:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+    volumes:
+      - kpdata:/data
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  worker:
+    # TODO(integrator): switch to deploy/worker.Dockerfile (lane 14, LibreOffice for КП PDF) once it is on main:
+    #   build: {context: .., dockerfile: deploy/worker.Dockerfile}
+    #   image: mprobot-worker:local
+    build: {context: .., dockerfile: deploy/app.Dockerfile}
+    image: mprobot-app:local
+    restart: unless-stopped
+    environment: *app-env
+    command: ["python", "-m", "mprobot.worker"]
+    volumes:
+      - kpdata:/data
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      mailpit: {condition: service_started}
+
+  mailpit:
+    image: axllent/mailpit:v1.21.8
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"  # web UI; SMTP :1025 stays on the compose network
+
+  nginx:
+    image: nginx:1.27
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8088:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../webapp/dist:/usr/share/nginx/html:ro
+    depends_on:
+      - web
+
+volumes:
+  pgdata:
+  kpdata:

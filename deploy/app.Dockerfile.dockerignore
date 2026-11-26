@@ -1,0 +1,10 @@
+# BuildKit picks this up for deploy/app.Dockerfile only (context = repo root).
+*
+!pyproject.toml
+!uv.lock
+!mprobot/
+!migrations/
+!certs/
+!alembic.ini
+**/__pycache__
+**/*.pyc
