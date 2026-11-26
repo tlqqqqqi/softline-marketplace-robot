@@ -668,9 +668,11 @@ async def test_handlers_plug_into_the_worker(session_factory):
 
     from mprobot.core.stage_rules import prefilter_stage
     from mprobot.db.models import Lot, Platform
+    from mprobot.sources.registry import load_descriptors
     from mprobot.worker import Worker
 
-    worker = Worker(Settings(_env_file=None), session_factory, handlers={"prefilter": prefilter_stage})
+    worker = Worker(Settings(_env_file=None), session_factory, handlers={"prefilter": prefilter_stage},
+                    descriptors={"fixture": load_descriptors()["fixture"]})
     await worker.seed_platforms()
     async with session_factory() as s, s.begin():
         await s.execute(update(Platform).where(Platform.name == "fixture").values(enabled=True))
