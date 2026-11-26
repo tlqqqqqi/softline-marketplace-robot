@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import mimetypes
 from decimal import Decimal
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Protocol
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.db.models import Deal, KpFile, Quote, QuoteLine, User
@@ -43,6 +45,10 @@ public = APIRouter(prefix="/api")
 private = APIRouter(prefix="/api", dependencies=[Depends(auth.require_user)])
 
 
+def _same(given: str, expected: str) -> bool:
+    return hmac.compare_digest(given.encode(), expected.encode())
+
+
 @public.post("/login", response_model=S.LoginOut)
 async def login(body: S.LoginIn, request: Request, response: Response,
                 session: AsyncSession = Depends(get_session)) -> S.LoginOut:
@@ -50,20 +56,20 @@ async def login(body: S.LoginIn, request: Request, response: Response,
     env_login, env_password = auth.env_credentials(settings)
     if not env_login or not env_password:
         raise HTTPException(status_code=503, detail="вход не настроен")
-    user = await session.scalar(select(User).where(User.login == env_login))
-    if user is None:
-        user = User(login=env_login, password_hash=auth.hash_password(env_password))
-        session.add(user)
-        await session.commit()
-    elif not auth.verify_password(env_password, user.password_hash):  # env password rotated
-        user.password_hash = auth.hash_password(env_password)
-        await session.commit()
-    if body.login != user.login or not auth.verify_password(body.password, user.password_hash):
+    if not (_same(body.login, env_login) & _same(body.password, env_password)):  # no write before this
         raise HTTPException(status_code=401, detail="неверный логин или пароль")
-    response.set_cookie(auth.COOKIE, auth.make_token(auth.session_secret(settings), user.login),
-                        max_age=auth.SESSION_SECONDS, httponly=True, samesite="lax",
+    user = await session.scalar(select(User).where(User.login == env_login))
+    if user is None or not auth.verify_password(env_password, user.password_hash):  # first login or rotated
+        password_hash = auth.hash_password(env_password)
+        await session.execute(pg_insert(User).values(login=env_login, password_hash=password_hash)
+                              .on_conflict_do_update(index_elements=[User.login],
+                                                     set_={"password_hash": password_hash}))
+        await session.commit()
+    secret = auth.session_secret(settings)
+    token = auth.make_token(secret, env_login, auth.credential_version(secret, env_login, env_password))
+    response.set_cookie(auth.COOKIE, token, max_age=auth.SESSION_SECONDS, httponly=True, samesite="lax",
                         secure=request.url.scheme == "https")
-    return S.LoginOut(login=user.login)
+    return S.LoginOut(login=env_login)
 
 
 @private.get("/me", response_model=S.LoginOut)
@@ -97,18 +103,26 @@ async def deal(deal_id: int, session: AsyncSession = Depends(get_session)) -> S.
     return detail
 
 
-async def _revise(request, session, deal_id: int, line_id: int, price: Decimal, by: str) -> S.QuoteOut:
+async def _lock_current_quote(session: AsyncSession, deal_id: int) -> tuple[Deal, Quote]:
+    """Locks the deal row (SELECT ... FOR UPDATE) before reading the current revision: edits serialize."""
+    deal_row = await session.scalar(select(Deal).where(Deal.id == deal_id).with_for_update())
+    if deal_row is None:
+        raise HTTPException(status_code=404, detail="сделка не найдена")
     quote = await views.current_quote(session, deal_id)
     if quote is None:
         raise HTTPException(status_code=404, detail="у сделки нет КП")
-    line = await session.get(QuoteLine, line_id)
-    if line is None or line.quote_id != quote.id:
-        raise HTTPException(status_code=404, detail="строка КП не найдена")
-    new_id = await request.app.state.quote_reviser(session, quote.id, line_id, price, by=by)
-    quote = await session.get(Quote, new_id)
-    deal_row = await session.get(Deal, deal_id)
+    return deal_row, quote
+
+
+async def _line_ids(session: AsyncSession, quote_id: int) -> dict[int, int]:
+    rows = await session.execute(select(QuoteLine.position, QuoteLine.id).where(QuoteLine.quote_id == quote_id))
+    return dict(rows.all())
+
+
+async def _finish(session: AsyncSession, deal_row: Deal, quote_id: int) -> S.QuoteOut:
     deal_row.kp_status = "pending"
-    await session.commit()
+    await session.commit()  # the only commit of an edit
+    quote = await session.get(Quote, quote_id)
     await session.refresh(quote)
     return await views.quote_out(session, quote)
 
@@ -117,26 +131,33 @@ async def _revise(request, session, deal_id: int, line_id: int, price: Decimal, 
 async def edit_line(deal_id: int, line_id: int, body: S.LinePriceEdit, request: Request,
                     user: str = Depends(auth.require_user),
                     session: AsyncSession = Depends(get_session)) -> S.QuoteOut:
-    return await _revise(request, session, deal_id, line_id, body.unit_price, user)
+    deal_row, quote = await _lock_current_quote(session, deal_id)
+    if line_id not in (await _line_ids(session, quote.id)).values():
+        raise HTTPException(status_code=404, detail="строка КП не найдена")
+    new_id = await request.app.state.quote_reviser(session, quote.id, line_id, body.unit_price, by=user)
+    return await _finish(session, deal_row, new_id)
 
 
 @private.patch("/deals/{deal_id}/prices", response_model=S.QuoteOut)
 async def edit_prices(deal_id: int, body: S.PriceEdit, request: Request, user: str = Depends(auth.require_user),
                       session: AsyncSession = Depends(get_session)) -> S.QuoteOut:
-    """Several lines by position: one revision per line, each on top of the previous one."""
-    quote = None
-    for edit in body.lines:
-        current = await views.current_quote(session, deal_id)
-        if current is None:
-            raise HTTPException(status_code=404, detail="у сделки нет КП")
-        line_id = await session.scalar(select(QuoteLine.id).where(
-            QuoteLine.quote_id == current.id, QuoteLine.position == edit.position))
-        if line_id is None:
-            raise HTTPException(status_code=404, detail=f"нет строки {edit.position}")
-        quote = await _revise(request, session, deal_id, line_id, edit.unit_price, user)
-    if quote is None:
+    """Several lines by position, all or nothing: every position is checked before the first write, then one
+    revision per line, each on top of the previous one, and a single commit."""
+    if not body.lines:
         raise HTTPException(status_code=422, detail="нет строк")
-    return quote
+    deal_row, quote = await _lock_current_quote(session, deal_id)
+    lines = await _line_ids(session, quote.id)
+    missing = sorted({e.position for e in body.lines} - lines.keys())
+    if missing:
+        raise HTTPException(status_code=404, detail=f"нет строк: {', '.join(map(str, missing))}")
+    quote_id = quote.id
+    for edit in body.lines:
+        line_id = lines.get(edit.position)
+        if line_id is None:  # the reviser dropped a line: nothing is committed
+            raise HTTPException(status_code=409, detail=f"строка {edit.position} пропала из ревизии")
+        quote_id = await request.app.state.quote_reviser(session, quote_id, line_id, edit.unit_price, by=user)
+        lines = await _line_ids(session, quote_id)
+    return await _finish(session, deal_row, quote_id)
 
 
 @private.post("/deals/{deal_id}/kp", response_model=S.KpRequestOut, status_code=202)
