@@ -36,7 +36,7 @@ import httpx
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt, wait_exponential_jitter
 from tenacity.wait import wait_base
 
-from mprobot.sources.base import RateLimitError, SourceDescriptor, TransportError
+from mprobot.sources.base import RateLimitError, SourceDescriptor, TransportConfigError, TransportError
 
 if TYPE_CHECKING:
     from mprobot.config import Settings
@@ -263,9 +263,13 @@ def build_client(settings: Settings, descriptor: SourceDescriptor) -> httpx.Asyn
     if descriptor.transport == "direct":
         return make_direct_client(descriptor.allowlist or None)
     if descriptor.transport == "gov":
-        gov_proxy = normalize_gov_proxy_url(settings.gov_proxy_url)
+        try:
+            gov_proxy = normalize_gov_proxy_url(settings.gov_proxy_url)
+        except ValueError as exc:
+            raise TransportConfigError(f"{descriptor.id}: GOV_PROXY_URL is invalid: {exc}") from exc
         if gov_proxy is None:
-            logger.warning("%s: GOV_PROXY_URL is empty, gov transport goes direct", descriptor.id)
+            # fail closed: state-adjacent platforms block hosting IPs, and going direct would expose ours
+            raise TransportConfigError(f"{descriptor.id}: gov transport needs GOV_PROXY_URL, which is empty")
         # local DNS only for a socks proxy that filters by domain name; an http proxy is fine with names
         local_resolve = gov_proxy is not None and gov_proxy.startswith("socks5")
         return make_ru_client(settings, descriptor.allowlist, proxy=gov_proxy, local_resolve=local_resolve)

@@ -21,9 +21,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from mprobot.config import Settings, get_settings
 from mprobot.core import stages
-from mprobot.core.runner import collect_platform, ensure_platform
+from mprobot.core.runner import collect_platform, ensure_platform, record_failed_run
 from mprobot.db.models import Lot, Platform
 from mprobot.db.session import make_engine, make_session_factory
+from mprobot.sources.base import SourceDescriptor, TransportConfigError
 from mprobot.sources.http import build_client
 from mprobot.sources.registry import load_descriptors
 
@@ -37,11 +38,12 @@ TICK_SECONDS = 30.0
 
 class Worker:
     def __init__(self, settings: Settings, session_factory: async_sessionmaker,
-                 handlers: dict[str, Handler] | None = None) -> None:
+                 handlers: dict[str, Handler] | None = None,
+                 descriptors: dict[str, SourceDescriptor] | None = None) -> None:
         self.settings = settings
         self.sf = session_factory
         self.handlers = dict(handlers or {})
-        self.descriptors = load_descriptors()
+        self.descriptors = dict(descriptors) if descriptors is not None else load_descriptors()
 
     async def seed_platforms(self) -> None:
         async with self.sf() as session, session.begin():
@@ -58,10 +60,17 @@ class Worker:
                 continue
             if platform.last_run_at and now - platform.last_run_at < timedelta(minutes=descriptor.schedule_minutes):
                 continue
-            client = build_client(self.settings, descriptor)
+            try:
+                client = build_client(self.settings, descriptor)
+            except TransportConfigError as exc:
+                logger.error("collect %s: %s", descriptor.id, exc)
+                await record_failed_run(self.sf, descriptor, f"TransportConfigError: {exc}")
+                continue
             try:
                 source = descriptor.factory(self.settings, client)
                 await collect_platform(self.sf, source, descriptor)
+            except Exception:  # noqa: BLE001 - one platform never stops the others; the run row has it
+                logger.exception("collect %s failed", descriptor.id)
             finally:
                 await client.aclose()
 
@@ -79,7 +88,10 @@ class Worker:
             try:
                 async with self.sf() as session, session.begin():
                     lot = (await session.execute(
-                        select(Lot).where(Lot.id == lot_id, Lot.stage == step.after).with_for_update(skip_locked=True)
+                        select(Lot).where(Lot.id == lot_id, Lot.stage == step.after)
+                        # NO KEY UPDATE: FK inserts from other transactions (DbCallLog -> llm_calls)
+                        # take KEY SHARE on this row; FOR UPDATE would deadlock them against us
+                        .with_for_update(skip_locked=True, key_share=True)
                     )).scalar_one_or_none()
                     if lot is None:
                         continue

@@ -131,3 +131,10 @@ async def test_build_client_follows_the_descriptor():
     assert isinstance(direct, httpx.AsyncClient)
     for client in (gov, ru, direct):
         await client.aclose()
+
+
+def test_gov_transport_fails_closed_without_proxy():
+    from mprobot.sources.base import TransportConfigError
+
+    with pytest.raises(TransportConfigError, match="GOV_PROXY_URL"):
+        build_client(_settings(gov_proxy_url=""), _desc("gov"))

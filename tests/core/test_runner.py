@@ -8,7 +8,7 @@ from sqlalchemy import func, select, text
 
 from mprobot.core.models import SourcePage
 from mprobot.core.runner import collect_platform
-from mprobot.db.models import Deal, Lot, LotItem, Platform, Quote, Run
+from mprobot.db.models import Deal, Lot, LotItem, Match, Platform, Quote, Run
 from mprobot.sources.base import ParseDriftError, TransportError
 from mprobot.sources.platforms.fixture import DEFAULT_PATH, DESCRIPTOR, FixtureSource
 
@@ -115,7 +115,11 @@ async def test_row_parse_errors_are_counted(session_factory, tmp_path):
         data["lots"].append({"id": "FX-BAD"})  # no url/title -> row error, 1 of 4 is under the drift ratio
 
     stats = await collect_platform(session_factory, FixtureSource(_page_copy(tmp_path, break_one)), DESCRIPTOR)
-    assert (stats.found, stats.new, stats.errors, stats.status) == (3, 3, 1, "ok")
+    assert (stats.found, stats.new, stats.errors, stats.status) == (3, 3, 1, "partial")
+    async with session_factory() as s:
+        run = (await s.execute(select(Run))).scalar_one()
+    assert run.status == "partial" and run.errors == 1
+    assert run.error_rows[0]["page"] == 1 and "KeyError" in run.error_rows[0]["error"]
 
 
 async def test_lots_of_other_platforms_are_untouched(session_factory):
@@ -127,3 +131,40 @@ async def test_lots_of_other_platforms_are_untouched(session_factory):
     stats = await collect_platform(session_factory, FixtureSource(), DESCRIPTOR)
     assert stats.new == 3
     assert await _count(session_factory, Lot) == 4
+
+
+async def _match_all(sf, external_id):
+    async with sf() as s, s.begin():
+        lot = (await s.execute(select(Lot).where(Lot.external_id == external_id))).scalar_one()
+        items = (await s.execute(select(LotItem).where(LotItem.lot_id == lot.id))).scalars().all()
+        for item in items:
+            s.add(Match(lot_item_id=item.id, sku=f"SKU-{item.position}", confidence=Decimal("0.9"), method="llm"))
+
+
+async def _matched_positions(sf, external_id):
+    async with sf() as s:
+        return sorted((await s.execute(
+            select(LotItem.position).join(Match, Match.lot_item_id == LotItem.id).join(Lot, Lot.id == LotItem.lot_id)
+            .where(Lot.external_id == external_id))).scalars().all())
+
+
+async def test_changed_item_loses_its_match_unchanged_item_keeps_it(session_factory, tmp_path):
+    await collect_platform(session_factory, FixtureSource(), DESCRIPTOR)
+    await _match_all(session_factory, "FX-1002")
+    await _match_all(session_factory, "FX-1001")
+    assert await _matched_positions(session_factory, "FX-1002") == [0, 1]
+
+    def edit(data):
+        data["lots"][1]["items"][1]["qty"] = "7"  # item 1 changed
+        data["lots"][0]["nmc"] = "180000.00"  # FX-1001 changed, its only item did not
+
+    stats = await collect_platform(session_factory, FixtureSource(_page_copy(tmp_path, edit)), DESCRIPTOR)
+    assert stats.changed == 2
+    assert await _matched_positions(session_factory, "FX-1002") == [0]
+    assert await _matched_positions(session_factory, "FX-1001") == [0]
+
+    def swap(data):
+        data["lots"][1]["items"].reverse()  # items moved: both positions now hold another item
+
+    await collect_platform(session_factory, FixtureSource(_page_copy(tmp_path, swap)), DESCRIPTOR)
+    assert await _matched_positions(session_factory, "FX-1002") == []

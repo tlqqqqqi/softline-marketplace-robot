@@ -7,6 +7,10 @@
 - the page's `next_cursor` is written to `platforms.cursor` in the SAME transaction as its lots, so
   a crash never advances the cursor past uncommitted lots;
 - a typed source error stops the run: status `partial` when some page committed, else `failed`;
+  row parse errors below the drift threshold also make the run `partial`, and the failed rows are
+  kept in `runs.error_rows` (capped) so nothing is lost silently;
+- items are rewritten by position; a match on an item whose content changed (or moved) is deleted
+  in the same transaction, so a match never points at a different item;
 - one `runs` row per run (found, new, changed, errors, duration).
 """
 
@@ -22,10 +26,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from mprobot.core import stages
 from mprobot.core.models import LotCandidate, content_hash
-from mprobot.db.models import Deal, Lot, LotItem, Platform, Quote, Run
+from mprobot.db.models import Deal, Lot, LotItem, Match, Platform, Quote, Run
 from mprobot.sources.base import BaseSource, SourceDescriptor, SourceError
 
 logger = logging.getLogger(__name__)
+
+MAX_ERROR_ROWS = 100
 
 
 @dataclass
@@ -38,6 +44,7 @@ class RunStats:
     changed: int = 0
     errors: int = 0
     error: str | None = None
+    error_rows: list | None = None
 
 
 def _now() -> datetime:
@@ -101,18 +108,24 @@ def _lot_fields(lot: LotCandidate, digest: str, extractor: str, now: datetime) -
 
 
 async def _write_items(session: AsyncSession, lot_id: int, lot: LotCandidate) -> None:
-    """Rewrite items by position in place (matches keep their lot_item_id), drop withdrawn tail."""
+    """Rewrite items by position, drop the withdrawn tail. An item whose content changed at its
+    position loses its match (same transaction); an unchanged item keeps it."""
     existing = {
         item.position: item
         for item in (await session.execute(select(LotItem).where(LotItem.lot_id == lot_id))).scalars()
     }
+    stale_match_items: list[int] = []
     for position, item in enumerate(lot.items):
         row = existing.pop(position, None)
+        new_values = (item.name, item.qty, item.unit, item.unit_price, item.okpd2)
         if row is None:
             row = LotItem(lot_id=lot_id, position=position)
             session.add(row)
-        row.name, row.qty, row.unit = item.name, item.qty, item.unit
-        row.unit_price, row.okpd2 = item.unit_price, item.okpd2
+        elif (row.name, row.qty, row.unit, row.unit_price, row.okpd2) != new_values:
+            stale_match_items.append(row.id)
+        row.name, row.qty, row.unit, row.unit_price, row.okpd2 = new_values
+    if stale_match_items:
+        await session.execute(delete(Match).where(Match.lot_item_id.in_(stale_match_items)))
     if existing:
         await session.execute(delete(LotItem).where(LotItem.id.in_([r.id for r in existing.values()])))
 
@@ -144,7 +157,9 @@ async def upsert_page(
         row.external_id: row
         for row in (
             await session.execute(
-                select(Lot).where(Lot.platform == platform, Lot.external_id.in_(list(by_id))).with_for_update()
+                select(Lot).where(Lot.platform == platform, Lot.external_id.in_(list(by_id)))
+                # NO KEY UPDATE: does not block FK inserts (llm_calls, analyses) from other transactions
+                .with_for_update(key_share=True)
             )
         ).scalars()
     }
@@ -179,6 +194,22 @@ async def upsert_page(
     return new, changed
 
 
+async def record_failed_run(
+    session_factory: async_sessionmaker, descriptor: SourceDescriptor, error: str
+) -> RunStats:
+    """A run that could not start (e.g. TransportConfigError): one `failed` runs row, platform error set."""
+    now = _now()
+    async with session_factory() as session, session.begin():
+        await ensure_platform(session, descriptor)
+        run = Run(platform=descriptor.id, status="failed", started_at=now, finished_at=now,
+                  errors=1, error=error, duration_ms=0)
+        session.add(run)
+        await session.execute(update(Platform).where(Platform.name == descriptor.id).values(
+            last_run_at=now, last_error=error, last_error_at=now))
+        await session.flush()
+        return RunStats(run_id=run.id, status="failed", errors=1, error=error)
+
+
 async def collect_platform(
     session_factory: async_sessionmaker, source: BaseSource, descriptor: SourceDescriptor
 ) -> RunStats:
@@ -196,6 +227,7 @@ async def collect_platform(
 
     extractor = f"{descriptor.id}@v{source.parser_version}"
     failure: BaseException | None = None
+    error_rows: list[dict] = []
     try:
         async for page in source.iter_pages(cursor):
             lots = source.parse(page)
@@ -211,6 +243,9 @@ async def collect_platform(
             stats.new += new
             stats.changed += changed
             stats.errors += getattr(lots, "errors", 0)
+            for detail in getattr(lots, "error_details", []):
+                if len(error_rows) < MAX_ERROR_ROWS:
+                    error_rows.append({"page": page.page_number, "error": detail})
     except SourceError as exc:
         failure = exc
         stats.errors += 1
@@ -222,13 +257,18 @@ async def collect_platform(
         stats.error = f"{type(exc).__name__}: {exc}"
         raise
     finally:
-        stats.status = "ok" if failure is None else ("partial" if stats.pages else "failed")
+        if failure is not None:
+            stats.status = "partial" if stats.pages else "failed"
+        else:
+            stats.status = "partial" if stats.errors else "ok"
+        stats.error_rows = error_rows
         finished = _now()
         async with session_factory() as session, session.begin():
             await session.execute(
                 update(Run).where(Run.id == stats.run_id).values(
                     status=stats.status, finished_at=finished, pages=stats.pages, found=stats.found,
                     new=stats.new, changed=stats.changed, errors=stats.errors, error=stats.error,
+                    error_rows=error_rows,
                     duration_ms=int((time.monotonic() - started) * 1000),
                 )
             )

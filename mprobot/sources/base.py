@@ -56,16 +56,26 @@ class RateLimitError(SourceError):
     """The platform answered HTTP 429; the runner decides how to back off."""
 
 
+class TransportConfigError(SourceError):
+    """The platform's transport cannot be built safely (e.g. gov transport without GOV_PROXY_URL).
+
+    Fail closed: the platform's run is recorded as failed, no request is made, others continue.
+    """
+
+
 class ParseDriftError(SourceError):
     """Page structure changed enough that the output cannot be trusted."""
 
 
 class ParsedLots(list):
-    """`parse` result: a plain list of LotCandidate plus the number of rows that failed."""
+    """`parse` result: a plain list of LotCandidate plus the rows that failed (count + short texts)."""
 
-    def __init__(self, lots: Iterable[LotCandidate] = (), errors: int = 0) -> None:
+    def __init__(
+        self, lots: Iterable[LotCandidate] = (), errors: int = 0, error_details: list[str] | None = None
+    ) -> None:
         super().__init__(lots)
         self.errors = errors
+        self.error_details = list(error_details or [])
 
 
 class BaseSource(ABC):
@@ -104,6 +114,7 @@ class BaseSource(ABC):
         """
         lots: list[LotCandidate] = []
         errors = 0
+        details: list[str] = []
         total = 0
         for row in rows:
             total += 1
@@ -111,13 +122,14 @@ class BaseSource(ABC):
                 lot = parse_one(row)
             except Exception as exc:  # noqa: BLE001 - counted, logged, judged below
                 errors += 1
+                details.append(f"row {total - 1}: {type(exc).__name__}: {exc}"[:300])
                 logger.warning("%s: row parse failed: %s: %s", self.name, type(exc).__name__, exc)
                 continue
             if lot is not None:
                 lots.append(lot)
         if total and errors / total > PARSE_DRIFT_RATIO:
             raise ParseDriftError(f"{self.name}: {errors}/{total} rows failed to parse")
-        return ParsedLots(lots, errors=errors)
+        return ParsedLots(lots, errors=errors, error_details=details)
 
     async def probe(self) -> ProbeResult:
         """Fetch and parse the first page. ok iff it yields at least one lot."""
