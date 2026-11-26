@@ -7,12 +7,23 @@ registered handler, one lot per transaction. A step without a handler is skipped
 Handler contract: `async def handler(session, lot: db.models.Lot, settings) -> None`; it writes its
 outputs and sets `lot.stage` (to `step.done`, `excluded` with a reason, or `review`) inside the
 given transaction. A raise rolls the lot back; the worker then records stage_error/stage_attempts.
+
+Wiring: `build_handlers()` imports each step's handler from `STAGE_HANDLER_PATHS` (`module:attribute`).
+A lane module or attribute that does not exist yet logs a WARNING and its lots wait (dev); with
+WORKER_STRICT_HANDLERS=1 that is fatal at start. A module that fails to import, or a handler that is not
+`async` with 3 positional params, is always fatal. `seed_platforms` also upserts the catalogue's inactive
+platforms via `mprobot.sources.inactive.upsert_inactive` when that module exists.
+Scheduled jobs (the daily e-mail digest) run at the end of every tick; they are idempotent per date.
 """
 
 from __future__ import annotations
 
 import asyncio
+import importlib
+import inspect
 import logging
+import os
+import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
@@ -24,6 +35,7 @@ from mprobot.core import stages
 from mprobot.core.runner import collect_platform, ensure_platform, record_failed_run
 from mprobot.db.models import Lot, Platform
 from mprobot.db.session import make_engine, make_session_factory
+from mprobot.notify import daily
 from mprobot.sources.base import SourceDescriptor, TransportConfigError
 from mprobot.sources.http import build_client
 from mprobot.sources.registry import load_descriptors
@@ -35,12 +47,124 @@ MAX_STAGE_ATTEMPTS = 3
 BATCH = 50
 TICK_SECONDS = 30.0
 
+# step name -> "module:attribute" of its handler (the real lane modules)
+STAGE_HANDLER_PATHS: dict[str, str] = {
+    "prefilter": "mprobot.core.stage_rules:prefilter_stage",
+    "classify": "mprobot.core.stage_llm:classify_stage",
+    "read_docs": "mprobot.core.stage_llm:read_docs_stage",
+    "match": "mprobot.core.stage_llm:match_stage",
+    "score": "mprobot.core.stage_rules:score_stage",
+    "kp": "mprobot.kp.stage:handle",
+    "notify": "mprobot.notify.stage:handle",
+}
+STRICT_ENV = "WORKER_STRICT_HANDLERS"
+INACTIVE_MODULE = "mprobot.sources.inactive"
+QUIET_LOGGERS = ("httpx", "httpcore")
+_TOKEN_RE = re.compile(r"bot\d+:[A-Za-z0-9_-]+")
+
+
+def _is_missing(exc: ModuleNotFoundError, module: str) -> bool:
+    """True when `module` itself (or a parent package) is absent, not one of its imports."""
+    return exc.name is not None and (module == exc.name or module.startswith(exc.name + "."))
+
+
+def _check_handler(step: str, target: str, fn: object) -> Handler:
+    if not inspect.iscoroutinefunction(fn):
+        raise TypeError(f"step {step}: {target} is not an async function")
+    try:
+        inspect.signature(fn).bind(None, None, None)
+    except TypeError:
+        raise TypeError(f"step {step}: {target} must take (session, lot, settings) positionally") from None
+    return fn  # type: ignore[return-value]
+
+
+def build_handlers(paths: dict[str, str] | None = None, *, strict: bool | None = None) -> dict[str, Handler]:
+    """Import every step's handler. A missing module or attribute is a WARNING and the step's lots wait (dev);
+    with WORKER_STRICT_HANDLERS=1 it is fatal. A broken import or an invalid callable is always fatal."""
+    if strict is None:
+        strict = os.environ.get(STRICT_ENV, "").strip() == "1"
+    handlers: dict[str, Handler] = {}
+    for step, target in (STAGE_HANDLER_PATHS if paths is None else paths).items():
+        module_name, _, attr = target.partition(":")
+        attr = attr or "handle"
+        try:
+            module = importlib.import_module(module_name)
+        except ModuleNotFoundError as exc:
+            if not _is_missing(exc, module_name):
+                raise
+            module = None
+        if module is None or not hasattr(module, attr):
+            what = f"module {module_name}" if module is None else f"{module_name} has no {attr}"
+            if strict:
+                raise RuntimeError(f"step {step}: {what} ({STRICT_ENV}=1)")
+            logger.warning("step %s: %s not present yet, lots wait", step, what)
+            continue
+        handlers[step] = _check_handler(step, target, getattr(module, attr))
+    return handlers
+
+
+def redact(text: str, token: str = "") -> str:
+    """Masks the exact configured token and any `bot<id>:<secret>` pattern."""
+    if token:
+        text = text.replace(token, "***")
+    return _TOKEN_RE.sub("bot***", text)
+
+
+class TokenRedactFilter(logging.Filter):
+    """Masks Telegram bot tokens in the message, the traceback and the stack of every record passing a handler."""
+
+    def __init__(self, token: str = "") -> None:
+        super().__init__()
+        self.token = token
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        clean = redact(message, self.token)
+        if clean != message:
+            record.msg = clean
+            record.args = None
+        if record.exc_info and not record.exc_text:
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        if record.exc_text:
+            record.exc_text = redact(record.exc_text, self.token)
+        if record.stack_info:
+            record.stack_info = redact(record.stack_info, self.token)
+        return True
+
+
+def quiet_http_loggers() -> None:
+    """httpx logs every request URL at INFO, and the Telegram URL carries the bot token."""
+    for name in QUIET_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
+def configure_logging(token: str = "") -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    quiet_http_loggers()
+    for handler in logging.getLogger().handlers:
+        handler.addFilter(TokenRedactFilter(token))
+
+
+def _optional(module_name: str, attr: str):
+    """`module.attr` when the (lane) module exists, else None."""
+    try:
+        module = importlib.import_module(module_name)
+    except ModuleNotFoundError as exc:
+        if _is_missing(exc, module_name):
+            return None
+        raise
+    return getattr(module, attr)
+
 
 class Worker:
     def __init__(self, settings: Settings, session_factory: async_sessionmaker,
                  handlers: dict[str, Handler] | None = None,
-                 descriptors: dict[str, SourceDescriptor] | None = None) -> None:
+                 descriptors: dict[str, SourceDescriptor] | None = None,
+                 excel_builder: daily.ExcelBuilder | None = None,
+                 clock: Callable[[], datetime] | None = None) -> None:
         self.settings = settings
+        self.excel_builder = excel_builder
+        self.clock = clock or (lambda: datetime.now(UTC))
         self.sf = session_factory
         self.handlers = dict(handlers or {})
         self.descriptors = dict(descriptors) if descriptors is not None else load_descriptors()
@@ -49,6 +173,11 @@ class Worker:
         async with self.sf() as session, session.begin():
             for descriptor in self.descriptors.values():
                 await ensure_platform(session, descriptor)
+            upsert_inactive = _optional(INACTIVE_MODULE, "upsert_inactive")
+            if upsert_inactive is not None:
+                result = upsert_inactive(session, skip_ids=self.descriptors.keys())
+                if inspect.isawaitable(result):
+                    await result
 
     async def collect_due(self) -> None:
         now = datetime.now(UTC)
@@ -104,7 +233,8 @@ class Worker:
                 logger.exception("step %s failed for lot %s", step.name, lot_id)
                 async with self.sf() as session, session.begin():
                     await session.execute(update(Lot).where(Lot.id == lot_id).values(
-                        stage_error=f"{step.name}: {type(exc).__name__}: {exc}"[:2000],
+                        stage_error=redact(f"{step.name}: {type(exc).__name__}: {exc}",
+                                           self.settings.telegram_bot_token.get_secret_value())[:2000],
                         stage_attempts=Lot.stage_attempts + 1,
                     ))
         return done
@@ -114,6 +244,15 @@ class Worker:
         await self.collect_due()
         for step in stages.STEPS:
             await self.run_step(step)
+        await self.run_scheduled()
+
+    async def run_scheduled(self) -> None:
+        try:
+            sent = await daily.run_daily(self.sf, self.settings, now=self.clock(), excel_builder=self.excel_builder)
+            if sent:
+                logger.info("daily mail sent to %s", ", ".join(sent))
+        except Exception:  # noqa: BLE001 - a delivery problem never stops the pipeline
+            logger.exception("daily mail job failed")
 
     async def run_forever(self) -> None:
         while True:
@@ -125,10 +264,10 @@ class Worker:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     settings = get_settings()
+    configure_logging(settings.telegram_bot_token.get_secret_value())
     engine = make_engine(settings.database_url)
-    asyncio.run(Worker(settings, make_session_factory(engine)).run_forever())
+    asyncio.run(Worker(settings, make_session_factory(engine), handlers=build_handlers()).run_forever())
 
 
 if __name__ == "__main__":
