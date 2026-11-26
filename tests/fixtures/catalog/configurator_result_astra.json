@@ -1,0 +1,514 @@
+{
+ "models": [
+  {
+   "id": 402782,
+   "name": "Astra Linux Special Edition 1.8, х86-64, «Усиленный» («Воронеж»), РУСБ.10015-01 (ФСТЭК), способ передачи электронный, для рабочей станции, на срок действия исключительного права, с включенными обновлениями Тип 1 на 12 мес.",
+   "description": null,
+   "short_description": "",
+   "in_cart": false,
+   "quantity_in_cart": null,
+   "cart_item_id": null,
+   "in_request": false,
+   "quantity_in_request": null,
+   "request_item_id": null,
+   "licenses": {
+    "488097": {
+     "id": 488097,
+     "name": "Astra Linux Special Edition 1.8, х86-64, «Усиленный» («Воронеж»), РУСБ.10015-01 (ФСТЭК), способ передачи электронный, для рабочей станции, на срок действия исключительного права, с включенными обновлениями Тип 1 на 12 мес.",
+     "sku": "OS2001X8618DIG000WS01-SO12",
+     "link": "/astralinux/os2001x8618dig000ws01-so12-488097/",
+     "min_quantity": 1,
+     "max_quantity": 9999,
+     "price": {
+      "without_discount": "21900",
+      "with_discount": "21900",
+      "discount": "0",
+      "percent_discount": "1",
+      "discount_in_percents": false
+     },
+     "labels": [
+      {
+       "id": 65,
+       "name": "Сравнить легко ⓘ",
+       "description": "<p>Воспользуйтесь удобной сравнительной таблицей по <a href=\"https://files.softline.com/fileStorage/tablica-sravneniia-redakcii-astra-linux-special-edition-ff2342befbc02365a0d15d88772239ec9c24989bed0a86b4c2a7fd235e163fff1206115478.pdf\">ссылке</a></p>\r\n",
+       "color": "v3"
+      },
+      {
+       "id": 81,
+       "name": "Тех. консультация ⓘ",
+       "description": "<p>Для данного продукта доступна консультация инженера по выбору и использованию по <a href=\"https://softline.ru/consulting/?utm_source=store&amp;utm_campaign=label&amp;utm_content=consult\">ссылке</a></p>\r\n",
+       "color": "v3"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 402813,
+   "name": "Astra Linux Special Edition 1.8, х86-64, «Максимальный» («Смоленск»), РУСБ.10015-01 (ФСТЭК), способ передачи электронный, для рабочей станции, на срок действия исключительного права, с включенными обновлениями Тип 1 на 12 мес.",
+   "description": null,
+   "short_description": "",
+   "in_cart": false,
+   "quantity_in_cart": null,
+   "cart_item_id": null,
+   "in_request": false,
+   "quantity_in_request": null,
+   "request_item_id": null,
+   "licenses": {
+    "488124": {
+     "id": 488124,
+     "name": "Astra Linux Special Edition 1.8, х86-64, «Максимальный» («Смоленск»), РУСБ.10015-01 (ФСТЭК), способ передачи электронный, для рабочей станции, на срок действия исключительного права, с включенными обновлениями Тип 1 на 12 мес.",
+     "sku": "OS2101X8618DIG000WS01-SO12",
+     "link": "/astralinux/os2101x8618dig000ws01-so12-488124/",
+     "min_quantity": 1,
+     "max_quantity": 9999,
+     "price": {
+      "without_discount": "30700",
+      "with_discount": "30700",
+      "discount": "0",
+      "percent_discount": "1",
+      "discount_in_percents": false
+     },
+     "labels": [
+      {
+       "id": 65,
+       "name": "Сравнить легко ⓘ",
+       "description": "<p>Воспользуйтесь удобной сравнительной таблицей по <a href=\"https://files.softline.com/fileStorage/tablica-sravneniia-redakcii-astra-linux-special-edition-ff2342befbc02365a0d15d88772239ec9c24989bed0a86b4c2a7fd235e163fff1206115478.pdf\">ссылке</a></p>\r\n",
+       "color": "v3"
+      },
+      {
+       "id": 81,
+       "name": "Тех. консультация ⓘ",
+       "description": "<p>Для данного продукта доступна консультация инженера по выбору и использованию по <a href=\"https://softline.ru/consulting/?utm_source=store&amp;utm_campaign=label&amp;utm_content=consult\">ссылке</a></p>\r\n",
+       "color": "v3"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 402807,
+   "name": "Astra Linux Special Edition» 1.8, х86-64, «Усиленный» («Воронеж»), РУСБ.10015-01 (ФСТЭК), способ передачи диск, для рабочей станции, на срок действия исключительного права, с включенными обновлениями Тип 1 на 12 мес.",
+   "description": null,
+   "short_description": "",
+   "in_cart": false,
+   "quantity_in_cart": null,
+   "cart_item_id": null,
+   "in_request": false,
+   "quantity_in_request": null,
+   "request_item_id": null,
+   "licenses": {
+    "488118": {
+     "id": 488118,
+     "name": "Astra Linux Special Edition» 1.8, х86-64, «Усиленный» («Воронеж»), РУСБ.10015-01 (ФСТЭК), способ передачи диск, для рабочей станции, на срок действия исключительного права, с включенными обновлениями Тип 1 на 12 мес.",
+     "sku": "OS2001X8618DSK000WR01-SO12",
+     "link": "/astralinux/os2001x8618dsk000wr01-so12-488118/",
+     "min_quantity": 1,
+     "max_quantity": 9999,
+     "price": {
+      "without_discount": "22300",
+      "with_discount": "22300",
+      "discount": "0",
+      "percent_discount": "1",
+      "discount_in_percents": false
+     },
+     "labels": [
+      {
+       "id": 65,
+       "name": "Сравнить легко ⓘ",
+       "description": "<p>Воспользуйтесь удобной сравнительной таблицей по <a href=\"https://files.softline.com/fileStorage/tablica-sravneniia-redakcii-astra-linux-special-edition-ff2342befbc02365a0d15d88772239ec9c24989bed0a86b4c2a7fd235e163fff1206115478.pdf\">ссылке</a></p>\r\n",
+       "color": "v3"
+      },
+      {
+       "id": 81,
+       "name": "Тех. консультация ⓘ",
+       "description": "<p>Для данного продукта доступна консультация инженера по выбору и использованию по <a href=\"https://softline.ru/consulting/?utm_source=store&amp;utm_campaign=label&amp;utm_content=consult\">ссылке</a></p>\r\n",
+       "color": "v3"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 402788,
+   "name": "Astra Linux Special Edition 1.8, х86-64, «Усиленный» («Воронеж»), РУСБ.10015-01 (ФСТЭК), способ передачи BOX, для рабочей станции, на срок действия исключительного права, с включенными обновлениями Тип 1 на 12 мес.",
+   "description": null,
+   "short_description": "",
+   "in_cart": false,
+   "quantity_in_cart": null,
+   "cart_item_id": null,
+   "in_request": false,
+   "quantity_in_request": null,
+   "request_item_id": null,
+   "licenses": {
+    "488103": {
+     "id": 488103,
+     "name": "Astra Linux Special Edition 1.8, х86-64, «Усиленный» («Воронеж»), РУСБ.10015-01 (ФСТЭК), способ передачи BOX, для рабочей станции, на срок действия исключительного права, с включенными обновлениями Тип 1 на 12 мес.",
+     "sku": "OS2001X8618BOX000WS01-SO12",
+     "link": "/astralinux/os2001x8618box000ws01-so12-488103/",
+     "min_quantity": 1,
+     "max_quantity": 9999,
+     "price": {
+      "without_discount": "32300",
+      "with_discount": "32300",
+      "discount": "0",
+      "percent_discount": "1",
+      "discount_in_percents": false
+     },
+     "labels": [
+      {
+       "id": 65,
+       "name": "Сравнить легко ⓘ",
+       "description": "<p>Воспользуйтесь удобной сравнительной таблицей по <a href=\"https://files.softline.com/fileStorage/tablica-sravneniia-redakcii-astra-linux-special-edition-ff2342befbc02365a0d15d88772239ec9c24989bed0a86b4c2a7fd235e163fff1206115478.pdf\">ссылке</a></p>\r\n",
+       "color": "v3"
+      },
+      {
+       "id": 81,
+       "name": "Тех. консультация ⓘ",
+       "description": "<p>Для данного продукта доступна консультация инженера по выбору и использованию по <a href=\"https://softline.ru/consulting/?utm_source=store&amp;utm_campaign=label&amp;utm_content=consult\">ссылке</a></p>\r\n",
+       "color": "v3"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 402819,
+   "name": "Astra Linux Special Edition 1.8, х86-64, «Максимальный» («Смоленск»), РУСБ.10015-01 (ФСТЭК), способ передачи BOX, для рабочей станции, на срок действия исключительного права, с включенными обновлениями Тип 1 на 12 мес.",
+   "description": null,
+   "short_description": "",
+   "in_cart": false,
+   "quantity_in_cart": null,
+   "cart_item_id": null,
+   "in_request": false,
+   "quantity_in_request": null,
+   "request_item_id": null,
+   "licenses": {
+    "488130": {
+     "id": 488130,
+     "name": "Astra Linux Special Edition 1.8, х86-64, «Максимальный» («Смоленск»), РУСБ.10015-01 (ФСТЭК), способ передачи BOX, для рабочей станции, на срок действия исключительного права, с включенными обновлениями Тип 1 на 12 мес.",
+     "sku": "OS2101X8618BOX000WR01-SO12",
+     "link": "/astralinux/os2101x8618box000wr01-so12-488130/",
+     "min_quantity": 1,
+     "max_quantity": 9999,
+     "price": {
+      "without_discount": "41100",
+      "with_discount": "41100",
+      "discount": "0",
+      "percent_discount": "1",
+      "discount_in_percents": false
+     },
+     "labels": [
+      {
+       "id": 65,
+       "name": "Сравнить легко ⓘ",
+       "description": "<p>Воспользуйтесь удобной сравнительной таблицей по <a href=\"https://files.softline.com/fileStorage/tablica-sravneniia-redakcii-astra-linux-special-edition-ff2342befbc02365a0d15d88772239ec9c24989bed0a86b4c2a7fd235e163fff1206115478.pdf\">ссылке</a></p>\r\n",
+       "color": "v3"
+      },
+      {
+       "id": 81,
+       "name": "Тех. консультация ⓘ",
+       "description": "<p>Для данного продукта доступна консультация инженера по выбору и использованию по <a href=\"https://softline.ru/consulting/?utm_source=store&amp;utm_campaign=label&amp;utm_content=consult\">ссылке</a></p>\r\n",
+       "color": "v3"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 402809,
+   "name": "Astra Linux Special Edition» 1.8, х86-64, «Усиленный» («Воронеж»), РУСБ.10015-01 (ФСТЭК), способ передачи диск, для рабочей станции, на срок действия исключительного права, с включенными обновлениями Тип 1 на 36 мес.",
+   "description": null,
+   "short_description": "",
+   "in_cart": false,
+   "quantity_in_cart": null,
+   "cart_item_id": null,
+   "in_request": false,
+   "quantity_in_request": null,
+   "request_item_id": null,
+   "licenses": {
+    "488120": {
+     "id": 488120,
+     "name": "Astra Linux Special Edition» 1.8, х86-64, «Усиленный» («Воронеж»), РУСБ.10015-01 (ФСТЭК), способ передачи диск, для рабочей станции, на срок действия исключительного права, с включенными обновлениями Тип 1 на 36 мес.",
+     "sku": "OS2001X8618DSK000WR01-SO36",
+     "link": "/astralinux/os2001x8618dsk000wr01-so36-488120/",
+     "min_quantity": 1,
+     "max_quantity": 9999,
+     "price": {
+      "without_discount": "38100",
+      "with_discount": "38100",
+      "discount": "0",
+      "percent_discount": "1",
+      "discount_in_percents": false
+     },
+     "labels": [
+      {
+       "id": 65,
+       "name": "Сравнить легко ⓘ",
+       "description": "<p>Воспользуйтесь удобной сравнительной таблицей по <a href=\"https://files.softline.com/fileStorage/tablica-sravneniia-redakcii-astra-linux-special-edition-ff2342befbc02365a0d15d88772239ec9c24989bed0a86b4c2a7fd235e163fff1206115478.pdf\">ссылке</a></p>\r\n",
+       "color": "v3"
+      },
+      {
+       "id": 81,
+       "name": "Тех. консультация ⓘ",
+       "description": "<p>Для данного продукта доступна консультация инженера по выбору и использованию по <a href=\"https://softline.ru/consulting/?utm_source=store&amp;utm_campaign=label&amp;utm_content=consult\">ссылке</a></p>\r\n",
+       "color": "v3"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "filters": {
+  "250472": {
+   "2811664": {
+    "active": false,
+    "disabled": false
+   },
+   "2811668": {
+    "active": false,
+    "disabled": false
+   },
+   "2811666": {
+    "active": false,
+    "disabled": false
+   },
+   "2811665": {
+    "active": false,
+    "disabled": false
+   }
+  },
+  "249325": {
+   "2791566": {
+    "active": false,
+    "disabled": false
+   },
+   "2791567": {
+    "active": false,
+    "disabled": false
+   },
+   "2791569": {
+    "active": false,
+    "disabled": false
+   }
+  },
+  "248383": {
+   "2268747": {
+    "active": false,
+    "disabled": false
+   },
+   "2268746": {
+    "active": false,
+    "disabled": false
+   },
+   "2268745": {
+    "active": false,
+    "disabled": false
+   },
+   "2268744": {
+    "active": false,
+    "disabled": false
+   }
+  },
+  "249717": {
+   "2793683": {
+    "active": false,
+    "disabled": false
+   },
+   "2793398": {
+    "active": false,
+    "disabled": false
+   }
+  },
+  "7552": {
+   "2268736": {
+    "active": false,
+    "disabled": false
+   },
+   "2266117": {
+    "active": false,
+    "disabled": false
+   },
+   "2268735": {
+    "active": false,
+    "disabled": false
+   },
+   "2268738": {
+    "active": false,
+    "disabled": false
+   },
+   "2268739": {
+    "active": false,
+    "disabled": false
+   },
+   "2812579": {
+    "active": false,
+    "disabled": false
+   }
+  },
+  "7557": {
+   "623597": {
+    "active": false,
+    "disabled": false
+   },
+   "624321": {
+    "active": false,
+    "disabled": false
+   }
+  },
+  "250528": {
+   "2812481": {
+    "active": false,
+    "disabled": false
+   },
+   "2812477": {
+    "active": false,
+    "disabled": false
+   },
+   "2812482": {
+    "active": false,
+    "disabled": false
+   },
+   "2812475": {
+    "active": false,
+    "disabled": false
+   }
+  },
+  "250529": {
+   "2812476": {
+    "active": false,
+    "disabled": false
+   },
+   "2812478": {
+    "active": false,
+    "disabled": false
+   },
+   "2812479": {
+    "active": false,
+    "disabled": false
+   }
+  },
+  "7562": {
+   "624328": {
+    "active": false,
+    "disabled": false
+   },
+   "623806": {
+    "active": false,
+    "disabled": false
+   }
+  },
+  "250940": {
+   "2812807": {
+    "active": false,
+    "disabled": false
+   },
+   "2812805": {
+    "active": false,
+    "disabled": false
+   }
+  },
+  "248115": {
+   "2791692": {
+    "active": false,
+    "disabled": false
+   },
+   "2278305": {
+    "active": false,
+    "disabled": false
+   },
+   "2268740": {
+    "active": false,
+    "disabled": false
+   },
+   "2266183": {
+    "active": false,
+    "disabled": false
+   }
+  }
+ },
+ "ecommerceProducts": [
+  {
+   "item_id": 2488097,
+   "item_list_name": "License Page",
+   "item_name": "Astra Linux Special Edition 1.8, х86-64, «Усиленный» («Воронеж»), РУСБ.10015-01 (ФСТЭК), способ передачи электронный, для рабочей станции, на срок действия исключительного права, с включенными обновлениями Тип 1 на 12 мес.",
+   "item_brand": "Группа Астра",
+   "item_category": "Операционные системы",
+   "item_category2": "Российские операционные системы (Импортозамещение)",
+   "super_category": "software",
+   "quantity": 1,
+   "index": 1,
+   "price": 21900,
+   "item_variant": "OS2001X8618DIG000WS01-SO12"
+  },
+  {
+   "item_id": 2488124,
+   "item_list_name": "License Page",
+   "item_name": "Astra Linux Special Edition 1.8, х86-64, «Максимальный» («Смоленск»), РУСБ.10015-01 (ФСТЭК), способ передачи электронный, для рабочей станции, на срок действия исключительного права, с включенными обновлениями Тип 1 на 12 мес.",
+   "item_brand": "Группа Астра",
+   "item_category": "Операционные системы",
+   "item_category2": "Российские операционные системы (Импортозамещение)",
+   "super_category": "software",
+   "quantity": 1,
+   "index": 2,
+   "price": 30700,
+   "item_variant": "OS2101X8618DIG000WS01-SO12"
+  },
+  {
+   "item_id": 2488118,
+   "item_list_name": "License Page",
+   "item_name": "Astra Linux Special Edition» 1.8, х86-64, «Усиленный» («Воронеж»), РУСБ.10015-01 (ФСТЭК), способ передачи диск, для рабочей станции, на срок действия исключительного права, с включенными обновлениями Тип 1 на 12 мес.",
+   "item_brand": "Группа Астра",
+   "item_category": "Операционные системы",
+   "item_category2": "Российские операционные системы (Импортозамещение)",
+   "super_category": "software",
+   "quantity": 1,
+   "index": 3,
+   "price": 22300,
+   "item_variant": "OS2001X8618DSK000WR01-SO12"
+  },
+  {
+   "item_id": 2488103,
+   "item_list_name": "License Page",
+   "item_name": "Astra Linux Special Edition 1.8, х86-64, «Усиленный» («Воронеж»), РУСБ.10015-01 (ФСТЭК), способ передачи BOX, для рабочей станции, на срок действия исключительного права, с включенными обновлениями Тип 1 на 12 мес.",
+   "item_brand": "Группа Астра",
+   "item_category": "Операционные системы",
+   "item_category2": "Российские операционные системы (Импортозамещение)",
+   "super_category": "software",
+   "quantity": 1,
+   "index": 4,
+   "price": 32300,
+   "item_variant": "OS2001X8618BOX000WS01-SO12"
+  },
+  {
+   "item_id": 2488130,
+   "item_list_name": "License Page",
+   "item_name": "Astra Linux Special Edition 1.8, х86-64, «Максимальный» («Смоленск»), РУСБ.10015-01 (ФСТЭК), способ передачи BOX, для рабочей станции, на срок действия исключительного права, с включенными обновлениями Тип 1 на 12 мес.",
+   "item_brand": "Группа Астра",
+   "item_category": "Операционные системы",
+   "item_category2": "Российские операционные системы (Импортозамещение)",
+   "super_category": "software",
+   "quantity": 1,
+   "index": 5,
+   "price": 41100,
+   "item_variant": "OS2101X8618BOX000WR01-SO12"
+  },
+  {
+   "item_id": 2488120,
+   "item_list_name": "License Page",
+   "item_name": "Astra Linux Special Edition» 1.8, х86-64, «Усиленный» («Воронеж»), РУСБ.10015-01 (ФСТЭК), способ передачи диск, для рабочей станции, на срок действия исключительного права, с включенными обновлениями Тип 1 на 36 мес.",
+   "item_brand": "Группа Астра",
+   "item_category": "Операционные системы",
+   "item_category2": "Российские операционные системы (Импортозамещение)",
+   "super_category": "software",
+   "quantity": 1,
+   "index": 6,
+   "price": 38100,
+   "item_variant": "OS2001X8618DSK000WR01-SO36"
+  }
+ ],
+ "pricesForFilters": {
+  "624328": "294",
+  "623806": "3100"
+ }
+}
