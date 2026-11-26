@@ -28,6 +28,11 @@ class LlmPermanentError(LlmError):
     """A provider or request failure which must not be retried immediately."""
 
 
+class LlmBudgetExhausted(LlmError):
+    """The caller's request budget is spent: raised before the request, never sent, never retried. The chain
+    does not catch it, so it ends the whole run."""
+
+
 class LlmBadOutputError(LlmError):
     """The model returned unusable or over-limit output.
 

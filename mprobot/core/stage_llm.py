@@ -16,17 +16,19 @@ Failures: classify and read_docs re-raise a chain that ran out of retries on tem
 5xx, 429) for the worker to retry, and on the last attempt record unknowns and move on. A permanent failure
 (bad output after the fallback, 4xx) is not retried: unknowns with status "failed" and needs_check at once.
 Downstream treats unknown as manager review. LLM off (no key) records unknowns at once. match never fails
-on the LLM: an unanswered item is a needs_check match.
+on the LLM's output: an unanswered item is a needs_check match; an outage after retries raises StageRetry
+like the other stages (on the last attempt the item becomes needs_check).
 
 Only analyses of the current lot version (`lot_hash == lots.content_hash`) are read. Attachment texts are
 cached per (lot id, content hash) in-process, so a worker retry does not download them again, and the whole
 fetch has one wall-time budget (`DOC_FETCH_BUDGET_SECONDS`) because it runs inside the worker's lot
 transaction.
 
-match: at most `MAX_MATCH_ITEMS` items and `MATCH_CALL_BUDGET` provider requests per lot; overflow items
-are needs_check without a call. Items already matched for the current lot version are skipped (the
-`match` analysis lists them). A model pick is accepted only after the deterministic catalog check
-(`validate_pick`: licence type, term, quantity band); fail or unknown -> needs_check.
+match: at most `MAX_MATCH_ITEMS` items and `MATCH_CALL_BUDGET` provider requests per lot, the budget checked
+before every request (retries and escalation included); overflow items are needs_check without a call.
+Items already matched for the current lot version are skipped (the `match` analysis lists them).
+A model pick is accepted only after the deterministic catalog check (`validate_pick`:
+licence type, term, quantity band); fail or unknown -> needs_check.
 """
 
 from __future__ import annotations
@@ -52,6 +54,7 @@ from mprobot.core.docs_text import DocText, fetch_doc_texts
 from mprobot.db.models import Analysis, Lot, LotItem, Match
 from mprobot.llm.calllog import DbCallLog
 from mprobot.llm.chain import ChainDead, LlmChain, make_chain, make_openrouter_client
+from mprobot.llm.errors import LlmBudgetExhausted
 from mprobot.llm.tasks import (
     CLASSIFY_SCHEMA_NAME,
     COMPLEXITY_FLAGS,
@@ -340,14 +343,22 @@ def default_validate_pick(item_text: str, qty: Any, offer: Mapping[str, Any]) ->
     return verdict.verdict, list(verdict.reasons)
 
 
-class _CountingProvider:
-    """Counts provider requests of one lot (the per-lot LLM budget)."""
+class _BudgetedProvider:
+    """The per-lot LLM budget, checked before EVERY provider request (retries and escalation included):
+    once `limit` requests are spent, the next one raises LlmBudgetExhausted instead of being sent."""
 
-    def __init__(self, inner: Any) -> None:
+    def __init__(self, inner: Any, limit: int) -> None:
         self.inner = inner
+        self.limit = limit
         self.calls = 0
 
+    @property
+    def spent(self) -> bool:
+        return self.calls >= self.limit
+
     async def complete(self, **kwargs: Any) -> Any:
+        if self.spent:
+            raise LlmBudgetExhausted(f"lot request budget of {self.limit} spent")
         self.calls += 1
         return await self.inner.complete(**kwargs)
 
@@ -356,6 +367,9 @@ def _method(pick: SkuPick, candidates: list) -> str:
     if not candidates:
         return "trgm"
     return "fallback" if pick.escalated else "llm"
+
+
+_BUDGET_REASON = "лимит запросов к модели на лот исчерпан: подберите вручную"
 
 
 def _no_call(reason: str) -> SkuPick:
@@ -382,7 +396,7 @@ async def match_stage(session: AsyncSession, lot: Lot, settings: Settings, *,
         chain = chains("big") if llm_on and items else None
         counter = None
         if chain is not None:
-            counter = _CountingProvider(chain.provider)
+            counter = _BudgetedProvider(chain.provider, MATCH_CALL_BUDGET)
             chain.provider = counter  # type: ignore[assignment]
         for position, item in enumerate(items):
             if item.id in done and item.id in existing:  # matched for this lot version already
@@ -397,11 +411,17 @@ async def match_stage(session: AsyncSession, lot: Lot, settings: Settings, *,
                 pick, final = _no_call("LLM выключен: выберите позицию из списка кандидатов"), False
             elif position >= MAX_MATCH_ITEMS:
                 pick, final = _no_call("слишком много позиций в лоте: подберите вручную"), False
-            elif counter is not None and counter.calls >= MATCH_CALL_BUDGET:
-                pick, final = _no_call("лимит запросов к модели на лот исчерпан: подберите вручную"), False
+            elif counter is not None and counter.spent:
+                pick, final = _no_call(_BUDGET_REASON), False
             else:
-                pick = await pick_sku({"name": item.name, "qty": item.qty, "unit": item.unit}, candidates,
-                                      chain=chain, lot_id=lot.id)
+                try:
+                    pick = await pick_sku({"name": item.name, "qty": item.qty, "unit": item.unit}, candidates,
+                                          chain=chain, lot_id=lot.id)
+                except LlmBudgetExhausted:
+                    pick = _no_call(_BUDGET_REASON)
+                except ChainDead as exc:  # pick_sku re-raises only an outage after retries
+                    _retry_or_fail("match", exc, lot)
+                    pick = _no_call("модель недоступна: подберите вручную")
                 if pick.offer_id is not None:
                     offer = next((c for c in candidates if str(c.get("offer_id")) == pick.offer_id), {})
                     verdict, reasons = check(item.name, item.qty, offer)

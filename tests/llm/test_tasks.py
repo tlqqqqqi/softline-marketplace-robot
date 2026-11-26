@@ -1,6 +1,7 @@
 """LLM tasks against recorded OpenRouter responses: parsing, evidence, escalation, refusal, NO_MATCH."""
 
 import json
+from decimal import Decimal
 
 import httpx
 import pytest
@@ -51,8 +52,8 @@ async def test_classify_parses_answer_keeps_only_verifiable_quotes_and_marks_dat
     log = MemoryCallLog()
     result, meta = await classify(LOT, chain=make_test_chain(log, primary=SMALL, effort=None), lot_id=None)
     assert isinstance(result, Classification)
-    assert (result.is_software, result.vendor, result.payment_type, result.payment_days) == (True, "ГК Астра",
-                                                                                            "postpay", 30)
+    assert (result.is_software, result.vendor, result.payment_days) == (True, "ГК Астра", 30)
+    assert result.payment_type == "unknown"  # its own quote is missing: the payment_days quote does not carry it
     assert [e.field for e in result.evidence] == ["payment_days"]  # the invented quote is dropped
     assert meta.model == SMALL
     [body] = bodies(route)
@@ -238,15 +239,17 @@ async def test_pick_sku_empty_shortlist_makes_no_call():
     assert not route.called and pick.offer_id is None and pick.needs_check
 
 
-FACTS = {"met": 5, "criteria": {"C1": "pass"}, "margin": "12 345.60", "days_left": 3, "vendor": "Kaspersky"}
+FACTS = {"met": 5, "criteria": {"C1": "pass"}, "margin": "12 345.60", "days_left": 3, "vendor": "Kaspersky",
+         "inn": "7701234567"}
+FIGURES = {"met": 5, "margin": Decimal("12345.60"), "days_left": 3}
 
 
 @respx.mock
 async def test_justify_renders_figures_from_named_facts():
     route = respx.post(OPENROUTER_URL).mock(return_value=ok(
         {"reason": "{met} из пяти: постоплата, маржа {margin} ₽,\nдо срока {days_left} дн."}, model=SMALL))
-    text = await justify(FACTS, chain=make_test_chain(MemoryCallLog(), primary=SMALL, effort=None))
-    assert text == "5 из пяти: постоплата, маржа 12 345.60 ₽, до срока 3 дн."
+    text = await justify(FACTS, figures=FIGURES, chain=make_test_chain(MemoryCallLog(), primary=SMALL, effort=None))
+    assert text == "5 из пяти: постоплата, маржа 12 345,60 ₽, до срока 3 дн."
     body = bodies(route)[0]
     assert body["response_format"]["json_schema"]["name"] == "justify_v1"
     assert "{margin_pct}" in body["messages"][0]["content"]  # the prompt asks for placeholders
@@ -259,8 +262,8 @@ async def test_justify_prose_with_its_own_price_never_reaches_the_output():
         ok({"reason": "{met} из пяти, маржа {margin} ₽"}, model=FALLBACK),
     ])
     log = MemoryCallLog()
-    text = await justify(FACTS, chain=make_test_chain(log, primary=SMALL, effort=None))
-    assert text == "5 из пяти, маржа 12 345.60 ₽" and "99" not in text
+    text = await justify(FACTS, figures=FIGURES, chain=make_test_chain(log, primary=SMALL, effort=None))
+    assert text == "5 из пяти, маржа 12 345,60 ₽" and "99" not in text
     assert [r.ok for r in log.records] == [False, True]
 
 
@@ -268,16 +271,35 @@ async def test_justify_prose_with_its_own_price_never_reaches_the_output():
 async def test_justify_unknown_or_non_numeric_placeholders_are_bad_output():
     respx.post(OPENROUTER_URL).mock(side_effect=[
         ok({"reason": "маржа {invented_field}"}, model=SMALL),
-        ok({"reason": "вендор {vendor}"}, model=FALLBACK),  # a name is not a figure
+        ok({"reason": "ИНН {inn}"}, model=FALLBACK),  # a fact string with digits is not on the allowlist
     ])
     with pytest.raises(ChainDead):
-        await justify(FACTS, chain=make_test_chain(MemoryCallLog(), primary=SMALL, effort=None))
+        await justify(FACTS, figures=FIGURES, chain=make_test_chain(MemoryCallLog(), primary=SMALL, effort=None))
+
+
+@respx.mock
+async def test_justify_without_figures_allows_no_placeholder():
+    respx.post(OPENROUTER_URL).mock(side_effect=[ok({"reason": "срок {days_left}"}, model=SMALL),
+                                                 ok({"reason": "постоплата, Kaspersky"}, model=FALLBACK)])
+    text = await justify(FACTS, chain=make_test_chain(MemoryCallLog(), primary=SMALL, effort=None))
+    assert text == "постоплата, Kaspersky"
+
+
+async def test_justify_refuses_non_numeric_figures_from_the_caller():
+    for bad in ({"margin": "12 345.60"}, {"flag": True}, {"x": 1.5}, {"y": Decimal("NaN")}):
+        with pytest.raises(ValueError):
+            await justify(FACTS, figures=bad, chain=make_test_chain(MemoryCallLog()))
 
 
 def test_render_reason_swaps_nothing_but_named_fields():
-    assert render_reason("критериев {criteria.met}", {"criteria": {"met": 1234}}) == "критериев 1 234"
+    assert render_reason("критериев {met}", {"met": 1234}) == "критериев 1 234"
+    assert render_reason("маржа {m}%", {"m": Decimal("-0.5")}) == "маржа -0,5%"
     with pytest.raises(ValueError):
         render_reason("маржа 12%", {"margin_pct": 12})
+    with pytest.raises(ValueError):
+        render_reason("критериев {criteria.met}", {"met": 1})  # malformed placeholder never leaks
+    with pytest.raises(KeyError):
+        render_reason("{inn}", {"met": 1})
 
 
 def test_classification_round_trips_through_json():
@@ -330,11 +352,18 @@ async def test_classify_consequential_facts_without_verified_quotes_are_unknown(
 
 
 @respx.mock
-async def test_classify_payment_quote_supports_both_payment_fields_and_unquoted_false_is_kept():
-    answer = {**CLS_ANSWER, "msp_only": False, "kp_only": None}
+async def test_classify_payment_fields_need_their_own_quotes_and_unquoted_false_is_kept():
+    answer = {**CLS_ANSWER, "msp_only": False, "kp_only": None, "evidence": [
+        {"field": "payment_days", "quote": "в течение 30 календарных дней"},
+        {"field": "payment_type", "quote": "с даты подписания УПД"}]}
     respx.post(OPENROUTER_URL).mock(return_value=ok(answer, model=SMALL))
     result, _ = await classify(LOT, chain=make_test_chain(MemoryCallLog(), primary=SMALL, effort=None))
     assert (result.payment_type, result.payment_days) == ("postpay", 30)
+    # a rejected payment_type quote is not rescued by the verified payment_days quote
+    answer["evidence"][1] = {"field": "payment_type", "quote": "предоплата 100%"}
+    respx.post(OPENROUTER_URL).mock(return_value=ok(answer, model=SMALL))
+    result, _ = await classify(LOT, chain=make_test_chain(MemoryCallLog(), primary=SMALL, effort=None))
+    assert (result.payment_type, result.payment_days) == ("unknown", 30)
     assert result.msp_only is False  # absence cannot be quoted
 
 
@@ -388,3 +417,14 @@ async def test_outage_after_retries_is_a_retryable_dead_chain():
     with pytest.raises(ChainDead) as dead:
         await classify(LOT, chain=make_test_chain(MemoryCallLog(), primary=SMALL, effort=None))
     assert dead.value.retryable is True
+
+
+@respx.mock
+async def test_pick_sku_outage_after_retries_propagates_but_bad_output_does_not():
+    respx.post(OPENROUTER_URL).mock(return_value=httpx.Response(503, json={"error": {"code": "down"}}))
+    with pytest.raises(ChainDead) as dead:
+        await pick_sku({"name": "x", "qty": "1"}, _candidates(), chain=make_test_chain(MemoryCallLog()))
+    assert dead.value.retryable
+    respx.post(OPENROUTER_URL).mock(side_effect=[refusal(), refusal(FALLBACK)])
+    pick = await pick_sku({"name": "x", "qty": "1"}, _candidates(), chain=make_test_chain(MemoryCallLog()))
+    assert pick.offer_id is None and pick.needs_check

@@ -395,3 +395,69 @@ async def test_stages_with_default_chain_log_llm_calls_and_link_analysis(session
         lot = await session.get(Lot, lot_id)
     assert [(c.stage, c.task, c.lot_id, c.ok) for c in calls] == [("classify", "classify", lot_id, True)]
     assert row.llm_call_id == calls[0].id and lot.stage == stages.CLASSIFIED
+
+
+def _retrying_factory(log, attempts=2):
+    def make(role):
+        chain = make_test_chain(log, primary=SMALL if role == "small" else BIG,
+                                effort=None if role == "small" else "low")
+        chain.attempts_per_model = attempts
+        return chain
+    return make
+
+
+@respx.mock
+async def test_match_budget_is_checked_before_every_request_including_retries_and_escalation(db_session,
+                                                                                             monkeypatch):
+    import mprobot.core.stage_llm as stage_llm
+
+    monkeypatch.setattr(stage_llm, "MATCH_CALL_BUDGET", 3)
+    route = respx.post(OPENROUTER_URL).mock(side_effect=[
+        ok({"offer_id": "OF-0", "confidence": 0.5, "reason": "?"}),  # item 0 primary, low
+        ok({"offer_id": "OF-1", "confidence": 0.9, "reason": "ok"}, model=FALLBACK),  # item 0 escalation
+        ok({"offer_id": "OF-2", "confidence": 0.5, "reason": "?"}),  # item 1 primary; escalation is over budget
+    ])
+    lot = await _lot(db_session, stage=stages.DOCS_READ, items=[f"KES позиция {i}" for i in range(3)])
+    await _catalog(db_session)
+    await match_stage(db_session, lot, SETTINGS, chain_factory=_factory(_Log()), shortlist=_shortlist_fn([]),
+                      validate=_passes)
+    rows = (await db_session.execute(
+        select(LotItem.position, Match).join(Match, Match.lot_item_id == LotItem.id)
+        .where(LotItem.lot_id == lot.id).order_by(LotItem.position))).all()
+    assert route.call_count == 3
+    assert [(p, m.offer_id, m.needs_check) for p, m in rows] == [(0, "OF-1", False), (1, "OF-2", True),
+                                                                (2, None, True)]
+    assert "лимит" in rows[2][1].reason
+
+
+@respx.mock
+async def test_match_budget_stops_retries_inside_one_item(db_session, monkeypatch):
+    import mprobot.core.stage_llm as stage_llm
+
+    monkeypatch.setattr(stage_llm, "MATCH_CALL_BUDGET", 3)
+    route = respx.post(OPENROUTER_URL).mock(side_effect=lambda request: _down())
+    lot = await _lot(db_session, stage=stages.DOCS_READ, items=("KES 1", "KES 2"))
+    await _catalog(db_session)
+    await match_stage(db_session, lot, SETTINGS, chain_factory=_retrying_factory(_Log()),
+                      shortlist=_shortlist_fn([]), validate=_passes)
+    assert route.call_count == 3  # 2 primary + 1 fallback attempt; the 4th request is never sent
+    matches = (await db_session.execute(select(Match))).scalars().all()
+    assert len(matches) == 2 and all(m.needs_check and m.offer_id is None for m in matches)
+    assert all("лимит" in m.reason for m in matches)
+    assert lot.stage == stages.MATCHED
+
+
+@respx.mock
+async def test_match_stage_outage_raises_stage_retry_until_the_last_attempt(db_session):
+    respx.post(OPENROUTER_URL).mock(side_effect=lambda request: _down())
+    lot = await _lot(db_session, stage=stages.DOCS_READ)
+    await _catalog(db_session)
+    with pytest.raises(StageRetry, match="match"):
+        await match_stage(db_session, lot, SETTINGS, chain_factory=_factory(_Log()), shortlist=_shortlist_fn([]),
+                          validate=_passes)
+    assert lot.stage == stages.DOCS_READ
+    lot.stage_attempts = 2  # last attempt
+    await match_stage(db_session, lot, SETTINGS, chain_factory=_factory(_Log()), shortlist=_shortlist_fn([]),
+                      validate=_passes)
+    match = (await db_session.execute(select(Match))).scalar_one()
+    assert lot.stage == stages.MATCHED and match.needs_check and match.offer_id is None

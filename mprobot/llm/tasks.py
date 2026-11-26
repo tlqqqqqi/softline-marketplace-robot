@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from mprobot.llm import prompts
 from mprobot.llm.chain import CallMeta, ChainDead, LlmChain, ModelSpec
+from mprobot.llm.errors import LlmBudgetExhausted
 from mprobot.llm.sanitize import sanitize_text
 
 NO_MATCH = "NO_MATCH"
@@ -232,8 +233,6 @@ def _verified(quote: str, haystack_norm: str) -> str | None:
 
 # ---------------------------------------------------------------- consequential facts need evidence
 
-# fields of one group support each other (the payment sentence states both type and days)
-_EVIDENCE_GROUPS = {"payment_type": "payment", "payment_days": "payment"}
 CONSEQUENTIAL_FIELDS = ("payment_type", "payment_days", "kp_only", "msp_only", *COMPLEXITY_FLAGS)
 _UNKNOWN = {"payment_type": "unknown"}
 
@@ -241,23 +240,19 @@ _UNKNOWN = {"payment_type": "unknown"}
 def _supported(result: BaseModel, kept_fields: set[str], rejected_fields: set[str]) -> dict[str, Any]:
     """Updates that reset consequential facts the evidence does not support.
 
-    A value is kept when a verified quote backs its field (or its group). Otherwise it becomes unknown,
+    A value is kept when a verified quote backs that very field (a payment_days quote does not carry
+    payment_type). Otherwise it becomes unknown,
     with one exception: `false` with no quote offered at all is kept, because absence (no MSP restriction,
     no on-site work) cannot be quoted. `false` whose quote was offered and rejected is unknown too.
     """
-    def group(name: str) -> str:
-        return _EVIDENCE_GROUPS.get(name, name)
-
-    kept = {group(f) for f in kept_fields}
-    rejected = {group(f) for f in rejected_fields}
     update: dict[str, Any] = {}
     for name in CONSEQUENTIAL_FIELDS:
         if name not in type(result).model_fields:
             continue
         value = getattr(result, name)
-        if value in (None, "unknown") or group(name) in kept:
+        if value in (None, "unknown") or name in kept_fields:
             continue
-        if value is False and group(name) not in rejected:
+        if value is False and name not in rejected_fields:
             continue
         update[name] = _UNKNOWN.get(name)
     return update
@@ -358,7 +353,11 @@ async def pick_sku(item: Mapping[str, Any], candidates: Sequence[Mapping[str, An
                    lot_id: int | None = None, escalate_to: ModelSpec | None = None,
                    stage: str = "match") -> SkuPick:
     """Pick one shortlist offer (or NO_MATCH) for a lot item. Big model; below CONFIDENCE_THRESHOLD or on invalid
-    output the fallback model answers; still below the threshold -> needs_check. Never raises ChainDead."""
+    output the fallback model answers; still below the threshold -> needs_check.
+
+    Raises a retryable ChainDead (outage after retries) of the first run so the stage can retry later, and
+    LlmBudgetExhausted when the caller's request budget ends before any answer. A permanent failure is a
+    needs_check pick. Once a first answer exists, a dead or budget-stopped escalation keeps that answer."""
     if not candidates:
         return SkuPick(offer_id=None, confidence=0.0, reason="в каталоге нет кандидатов", needs_check=True)
     views, seen = [], set()
@@ -386,60 +385,69 @@ async def pick_sku(item: Mapping[str, Any], candidates: Sequence[Mapping[str, An
     escalate = escalate_to or chain.fallback
     try:
         answer, meta = await chain.run(task="pick_sku", **run)
-    except ChainDead:
+    except ChainDead as exc:
+        if exc.retryable:
+            raise
         return SkuPick(offer_id=None, confidence=0.0, reason="модель не ответила", needs_check=True)
     first = _pick_from(answer, meta, escalated=meta.is_fallback)
     if not first.needs_check or first.escalated or escalate is None:
         return first
     try:
         answer2, meta2 = await chain.run(task="pick_sku_escalated", models=[escalate], is_fallback=True, **run)
-    except ChainDead:
+    except (ChainDead, LlmBudgetExhausted):
         return first
     return _pick_from(answer2, meta2, escalated=True)
 
 
 # ---------------------------------------------------------------- justify
 
-_PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_.]*)\}")
+_PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 _DIGIT = re.compile(r"\d")
-
-
-def _lookup(facts: Mapping[str, Any], path: str) -> Any:
-    value: Any = facts
-    for key in path.split("."):
-        if not isinstance(value, Mapping) or key not in value:
-            raise KeyError(path)
-        value = value[key]
-    return value
+Figure = int | Decimal
 
 
 def _figure(value: Any) -> str:
-    """A computed value as shown to the manager: integers with thin-space thousands, decimals as given."""
-    if isinstance(value, bool) or value is None:
-        raise ValueError("placeholder is not a number")
-    if isinstance(value, int):
-        return f"{value:,}".replace(",", " ")
-    if isinstance(value, (float, Decimal)):
-        return str(value).replace(".", ",")
-    if isinstance(value, str) and _DIGIT.search(value):
-        return value
-    raise ValueError("placeholder is not a number")
+    """A computed number as shown to the manager: space thousands, comma decimals. Only int and finite
+    Decimal are accepted; strings (even "12 345") and bools never are."""
+    if isinstance(value, bool) or not isinstance(value, (int, Decimal)):
+        raise ValueError("figure is not an int or Decimal")
+    if isinstance(value, Decimal) and not value.is_finite():
+        raise ValueError("figure is not finite")
+    text = f"{value:,}" if isinstance(value, int) else f"{value:,f}"
+    return text.replace(",", " ").replace(".", ",")
 
 
-def render_reason(template: str, facts: Mapping[str, Any]) -> str:
-    """Prose with {field} placeholders -> the line. The prose may not carry a digit of its own; every
-    figure comes from a named fact. Raises ValueError/KeyError on a raw digit or an unknown field."""
+def render_reason(template: str, figures: Mapping[str, Figure]) -> str:
+    """Prose with {name} placeholders -> the line. The prose may not carry a digit of its own; a placeholder
+    must name one of `figures` (the caller's explicit allowlist of computed numbers). Raises ValueError /
+    KeyError on a raw digit, an unknown name or a non-numeric value."""
     if _DIGIT.search(_PLACEHOLDER.sub("", template)):
         raise ValueError("reason prose carries its own figures")
-    return _PLACEHOLDER.sub(lambda m: _figure(_lookup(facts, m.group(1))), template)
+
+    def swap(m: re.Match[str]) -> str:
+        name = m.group(1)
+        if name not in figures:
+            raise KeyError(name)
+        return _figure(figures[name])
+
+    line = _PLACEHOLDER.sub(swap, template)
+    if "{" in line or "}" in line:  # a malformed placeholder ({a.b}, {1}) never leaks into the line
+        raise ValueError("malformed placeholder")
+    return line
 
 
-async def justify(facts: Mapping[str, Any], *, chain: LlmChain, lot_id: int | None = None,
-                  stage: str = "score") -> str:
-    """One Russian line from computed facts. The model writes prose with {field} placeholders (dotted paths
-    for nested facts); any digit in the prose is bad output (fallback model), and the figures are rendered
-    from `facts` after the call. Raises ChainDead when no model gives a clean line: the caller keeps its
-    deterministic reason."""
+async def justify(facts: Mapping[str, Any], *, chain: LlmChain, figures: Mapping[str, Figure] | None = None,
+                  lot_id: int | None = None, stage: str = "score") -> str:
+    """One Russian line from computed facts. `figures` is the explicit allowlist of named computed numbers
+    (int / Decimal, e.g. {"margin_pct": Decimal("12.5"), "met": 5}); the model writes {name} placeholders for
+    them, any digit in its prose is bad output (fallback model), and the numbers are rendered after the
+    call. Without `figures` the line carries no numbers. Raises ChainDead when no model gives a clean line:
+    the caller keeps its deterministic reason."""
+    allowed = dict(figures or {})
+    for name, value in allowed.items():
+        if not _PLACEHOLDER.fullmatch("{" + name + "}"):
+            raise ValueError(f"bad figure name: {name!r}")
+        _figure(value)  # the caller's figures must be numbers
 
     def parse(data: object) -> str:
         if not isinstance(data, dict) or not isinstance(data.get("reason"), str):
@@ -447,12 +455,13 @@ async def justify(facts: Mapping[str, Any], *, chain: LlmChain, lot_id: int | No
         template = " ".join(sanitize_text(data["reason"], max_chars=400).split())
         if not template:
             raise ValueError("empty reason")
-        line = render_reason(template, facts)
+        line = render_reason(template, allowed)
         if len(line) > 300:
             raise ValueError("reason too long")
         return line
 
-    msgs = prompts.messages(prompts.JUSTIFY_SYSTEM, "Факты сделки (JSON, посчитаны скриптом):", dict(facts))
+    payload = {"facts": dict(facts), "placeholders": {name: _figure(v) for name, v in allowed.items()}}
+    msgs = prompts.messages(prompts.JUSTIFY_SYSTEM, "Факты сделки (JSON, посчитаны скриптом):", payload)
     line, _ = await chain.run(stage=stage, task="justify", lot_id=lot_id, messages=msgs, schema=JUSTIFY_SCHEMA,
                               schema_name=JUSTIFY_SCHEMA_NAME, parse=parse)
     return line
