@@ -1,4 +1,5 @@
 import React from "react";
+import { safeHref } from "./links.js";
 
 // Loads data with fn(); reload() re-runs it. Errors other than 401 show an error state.
 export function useLoad(fn, deps) {
@@ -40,4 +41,10 @@ export function Section({ title, children, aside }) {
     <div className="card-head"><h2 id={id}>{title}</h2>{aside}</div>
     {children}
   </section>;
+}
+
+// A link to an outside page; an unsafe or missing URL renders as plain text.
+export function ExtLink({ href, children }) {
+  const safe = safeHref(href);
+  return safe ? <a href={safe} target="_blank" rel="noreferrer noopener">{children}</a> : <span>{children}</span>;
 }
