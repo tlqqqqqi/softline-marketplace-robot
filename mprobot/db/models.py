@@ -93,6 +93,8 @@ class Run(Base):
     new: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     changed: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     errors: Mapped[int] = mapped_column(Integer, server_default=text("0"))  # row parse errors + page failures
+    # the failed rows themselves (capped), so a `partial` run shows what was lost: [{"page", "error"}]
+    error_rows: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     duration_ms: Mapped[int | None] = mapped_column(Integer)
     error: Mapped[str | None] = mapped_column(Text)
 
@@ -117,7 +119,7 @@ class Lot(Base):
     region: Mapped[str | None] = mapped_column(Text)
     nmc: Mapped[Decimal | None] = mapped_column(Money)
     nmc_with_vat: Mapped[bool | None] = mapped_column(Boolean)
-    currency: Mapped[str] = mapped_column(String(3), server_default=text("'RUB'"))
+    currency: Mapped[str | None] = mapped_column(String(3))  # None = not stated
     published_at: Mapped[datetime | None] = mapped_column(TS)
     kp_deadline: Mapped[datetime | None] = mapped_column(TS)
     procedure_type: Mapped[str | None] = mapped_column(Text)
@@ -196,24 +198,34 @@ class Analysis(Base):
 
 
 class CatalogSku(Base):
+    """One priced store offer. Identity is `offer_id` (stable store licence id, else the offer URL);
+    `sku` is NOT unique: the same article can appear in several families or price bands."""
+
     __tablename__ = "catalog_skus"
     __table_args__ = (
+        Index("ix_catalog_skus_sku", "sku"),
         Index("ix_catalog_skus_sku_norm", "sku_norm"),
         Index("ix_catalog_skus_vendor", "vendor"),
         Index("ix_catalog_skus_name_trgm", "name", postgresql_using="gin", postgresql_ops={"name": "gin_trgm_ops"}),
+        CheckConstraint("vat IS NULL OR (vat >= 0 AND vat < 1)", name="vat_fraction"),
     )
 
     id: Mapped[int] = _pk()
-    sku: Mapped[str] = mapped_column(Text, unique=True)  # store article as shown
+    offer_id: Mapped[str] = mapped_column(Text, unique=True)  # str(licence_id), or url when no id
+    licence_id: Mapped[int | None] = mapped_column(BigInteger)
+    sku: Mapped[str] = mapped_column(Text)  # store article as shown (may be synthetic STORE-ID-...)
     sku_norm: Mapped[str] = mapped_column(Text)  # upper-case, no spaces/dashes: see catalog lane
     vendor: Mapped[str | None] = mapped_column(Text)
-    family: Mapped[str | None] = mapped_column(Text)
-    name: Mapped[str] = mapped_column(Text)
+    family: Mapped[str | None] = mapped_column(Text)  # family_slug
+    name: Mapped[str] = mapped_column(Text)  # full_name
     price: Mapped[Decimal | None] = mapped_column(Money)  # store retail price, RUB
-    vat_rate: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))  # 0, 20, 22; None = unknown
+    list_price: Mapped[Decimal | None] = mapped_column(Money)
+    currency: Mapped[str | None] = mapped_column(String(3))
+    vat: Mapped[Decimal | None] = mapped_column(Numeric(5, 4))  # fraction: 0.22, 0 (exempt); None = unknown
     price_includes_vat: Mapped[bool | None] = mapped_column(Boolean)
     min_qty: Mapped[int | None] = mapped_column(Integer)
     max_qty: Mapped[int | None] = mapped_column(Integer)
+    on_request: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     term_months: Mapped[int | None] = mapped_column(Integer)  # None = perpetual or unknown
     license_type: Mapped[str | None] = mapped_column(Text)  # new | renewal | upgrade | ...
     url: Mapped[str | None] = mapped_column(Text)
@@ -230,8 +242,9 @@ class Match(Base):
 
     id: Mapped[int] = _pk()
     lot_item_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("lot_items.id", ondelete="CASCADE"), unique=True)
-    catalog_sku_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("catalog_skus.id", ondelete="SET NULL"))
-    sku: Mapped[str | None] = mapped_column(Text)  # None = no match found
+    offer_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("catalog_skus.offer_id", ondelete="SET NULL", onupdate="CASCADE"))  # None = no match
+    sku: Mapped[str | None] = mapped_column(Text)  # snapshot of catalog_skus.sku
     confidence: Mapped[Decimal] = mapped_column(Numeric(4, 3))
     method: Mapped[str] = mapped_column(Text)
     reason: Mapped[str | None] = mapped_column(Text)
@@ -301,19 +314,22 @@ class QuoteLine(Base):
     __table_args__ = (
         UniqueConstraint("quote_id", "position", name="uq_quote_lines_quote_id_position"),
         CheckConstraint(_in("vat_mode", VAT_MODES), name="vat_mode"),
+        CheckConstraint("vat IS NULL OR (vat >= 0 AND vat < 1)", name="vat_fraction"),
     )
 
     id: Mapped[int] = _pk()
     quote_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("quotes.id", ondelete="CASCADE"))
     position: Mapped[int] = mapped_column(Integer)
     lot_item_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("lot_items.id", ondelete="SET NULL"))
+    offer_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("catalog_skus.offer_id", ondelete="SET NULL", onupdate="CASCADE"))
     sku: Mapped[str | None] = mapped_column(Text)
     name: Mapped[str] = mapped_column(Text)
     qty: Mapped[Decimal] = mapped_column(Qty)
     unit: Mapped[str | None] = mapped_column(Text)
     catalog_price: Mapped[Decimal | None] = mapped_column(Money)  # snapshot at quote time
     catalog_price_at: Mapped[datetime | None] = mapped_column(TS)
-    vat_rate: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    vat: Mapped[Decimal | None] = mapped_column(Numeric(5, 4))  # fraction, snapshot
     vat_mode: Mapped[str] = mapped_column(Text, server_default=text("'unknown'"))
     discount_pct: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
     override_price: Mapped[Decimal | None] = mapped_column(Money)  # manager edit, wins over catalog

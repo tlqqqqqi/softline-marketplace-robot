@@ -14,7 +14,7 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 # Opaque, JSON-serialisable per-platform cursor. The runner persists the value a page carries
@@ -35,9 +35,19 @@ def to_utc(name: str, value: datetime | None) -> datetime | None:
     return value.astimezone(UTC)
 
 
-def _check_decimal(name: str, value: object) -> None:
-    if value is not None and not isinstance(value, Decimal):
+MONEY_STEP = Decimal("0.01")  # numeric(14,2)
+QTY_STEP = Decimal("0.001")  # numeric(14,3)
+
+
+def _quantize(name: str, value: object, step: Decimal) -> Decimal | None:
+    """Type-check, reject NaN/Infinity, round half-up to the DB scale (so the hash matches the DB)."""
+    if value is None:
+        return None
+    if not isinstance(value, Decimal):
         raise TypeError(f"{name} must be Decimal or None, got {type(value).__name__}")
+    if not value.is_finite():
+        raise ValueError(f"{name} must be finite, got {value}")
+    return value.quantize(step, rounding=ROUND_HALF_UP)
 
 
 @dataclass(frozen=True)
@@ -80,8 +90,8 @@ class LotItem:
     def __post_init__(self) -> None:
         if not self.name:
             raise ValueError("LotItem.name must be non-empty")
-        _check_decimal("LotItem.qty", self.qty)
-        _check_decimal("LotItem.unit_price", self.unit_price)
+        object.__setattr__(self, "qty", _quantize("LotItem.qty", self.qty, QTY_STEP))
+        object.__setattr__(self, "unit_price", _quantize("LotItem.unit_price", self.unit_price, MONEY_STEP))
 
 
 @dataclass(frozen=True)
@@ -106,7 +116,7 @@ class LotCandidate:
     region: str | None = None
     nmc: Decimal | None = None
     nmc_with_vat: bool | None = None  # True = НМЦ includes VAT, False = without, None = unknown
-    currency: str = "RUB"
+    currency: str | None = None  # ISO code as disclosed ("RUB"); None = not stated
     published_at: datetime | None = None
     kp_deadline: datetime | None = None
     procedure_type: str | None = None  # raw platform text, e.g. «Запрос КП»
@@ -127,7 +137,7 @@ class LotCandidate:
                 raise ValueError(f"LotCandidate.{name} must be non-empty")
         for name in ("published_at", "kp_deadline"):
             object.__setattr__(self, name, to_utc(name, getattr(self, name)))
-        _check_decimal("LotCandidate.nmc", self.nmc)
+        object.__setattr__(self, "nmc", _quantize("LotCandidate.nmc", self.nmc, MONEY_STEP))
         items = tuple(self.items)
         docs = tuple(self.docs)
         for item in items:

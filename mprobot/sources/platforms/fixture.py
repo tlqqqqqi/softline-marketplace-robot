@@ -58,6 +58,7 @@ class FixtureSource(BaseSource):
             region=row.get("region"),
             nmc=_dec(row.get("nmc")),
             nmc_with_vat=row.get("nmc_with_vat"),
+            currency=row.get("currency"),
             published_at=_dt(row.get("published_at")),
             kp_deadline=_dt(row.get("kp_deadline")),
             procedure_type=row.get("procedure"),

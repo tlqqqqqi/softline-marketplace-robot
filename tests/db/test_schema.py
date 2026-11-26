@@ -16,9 +16,9 @@ async def test_pg_trgm_and_catalog_indexes(db_session):
 
 async def test_fuzzy_name_search_works(db_session):
     await db_session.execute(text(
-        "INSERT INTO catalog_skus (sku, sku_norm, name) VALUES "
-        "('KL4867RAKFR', 'KL4867RAKFR', 'Kaspersky Endpoint Security для бизнеса Расширенный'),"
-        "('DW-1', 'DW1', 'Dr.Web Desktop Security Suite')"))
+        "INSERT INTO catalog_skus (offer_id, sku, sku_norm, name) VALUES "
+        "('1', 'KL4867RAKFR', 'KL4867RAKFR', 'Kaspersky Endpoint Security для бизнеса Расширенный'),"
+        "('2', 'DW-1', 'DW1', 'Dr.Web Desktop Security Suite')"))
     best = (await db_session.execute(text(
         "SELECT sku FROM catalog_skus ORDER BY similarity(name, 'касперский endpoint расширенный') DESC LIMIT 1"
     ))).scalar()
@@ -70,3 +70,29 @@ async def test_quote_revisions_are_unique_per_deal(db_session):
     await db_session.execute(sql)
     with pytest.raises(IntegrityError):
         await db_session.execute(sql)
+
+
+_SKU = text("INSERT INTO catalog_skus (offer_id, sku, sku_norm, name, vat) VALUES (:o, 'KL1', 'KL1', 'n', :v)")
+
+
+async def test_catalog_identity_is_the_offer_not_the_sku(db_session):
+    await db_session.execute(_SKU, {"o": "140181", "v": 0.22})
+    await db_session.execute(_SKU, {"o": "140182", "v": 0})  # same sku, another offer: allowed
+    with pytest.raises(IntegrityError):
+        await db_session.execute(_SKU, {"o": "140181", "v": None})
+
+
+async def test_vat_is_a_fraction(db_session):
+    with pytest.raises(IntegrityError):
+        await db_session.execute(_SKU, {"o": "1", "v": 1.5})
+
+
+async def test_matches_and_quote_lines_reference_the_offer(db_session):
+    fks = (await db_session.execute(text(
+        "SELECT tc.table_name, kcu.column_name, ccu.table_name, ccu.column_name "
+        "FROM information_schema.table_constraints tc "
+        "JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name "
+        "JOIN information_schema.constraint_column_usage ccu ON tc.constraint_name = ccu.constraint_name "
+        "WHERE tc.constraint_type = 'FOREIGN KEY' AND ccu.table_name = 'catalog_skus'"))).all()
+    assert sorted(fks) == [("matches", "offer_id", "catalog_skus", "offer_id"),
+                           ("quote_lines", "offer_id", "catalog_skus", "offer_id")]

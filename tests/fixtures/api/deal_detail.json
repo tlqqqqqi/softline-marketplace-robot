@@ -9,6 +9,7 @@
   "region": "г. Москва",
   "nmc": "184500.00",
   "nmc_with_vat": true,
+  "currency": "RUB",
   "published_at": "2030-03-02T07:15:00Z",
   "kp_deadline": "2030-03-10T15:00:00Z",
   "hours_left": 175.0,
@@ -153,11 +154,12 @@
       "unit_price": null,
       "okpd2": "58.29.31.000",
       "match": {
+        "offer_id": "140181",
         "sku": "KL4867RAQFR",
         "catalog_name": "Kaspersky Endpoint Security для бизнеса – Расширенный Russian Edition. 50-99 Node 1 year Renewal",
         "vendor": "Kaspersky",
         "price": "3150.00",
-        "vat_rate": "0.00",
+        "vat": "0",
         "price_includes_vat": true,
         "url": "https://store.softline.ru/kaspersky/kaspersky-endpoint-security-dlya-biznesa-rasshirennyy/",
         "confidence": 0.93,
@@ -166,6 +168,7 @@
         "needs_check": false,
         "alternatives": [
           {
+            "offer_id": "140182",
             "sku": "KL4867RAQFS",
             "name": "... 50-99 Node 1 year Base",
             "price": "4380.00",
@@ -201,6 +204,7 @@
       {
         "position": 0,
         "lot_item_id": 1,
+        "offer_id": "140181",
         "sku": "KL4867RAQFR",
         "name": "Kaspersky Endpoint Security для бизнеса – Расширенный. 50-99 Node 1 year Renewal",
         "qty": "50.000",
@@ -209,7 +213,7 @@
         "override_price": null,
         "unit_price": "3150.00",
         "vat_mode": "exempt",
-        "vat_rate": "0.00",
+        "vat": "0",
         "line_ex_vat": "157500.00",
         "line_vat": "0.00",
         "line_total": "157500.00"

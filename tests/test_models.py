@@ -91,3 +91,22 @@ def test_content_hash_ignores_raw_and_evidence_but_not_material_fields():
 
 def test_content_hash_is_stable_for_equal_decimals():
     assert content_hash(_lot(nmc=Decimal("100.0"))) == content_hash(_lot(nmc=Decimal("100.00")))
+
+
+def test_money_and_qty_are_quantized():
+    lot = _lot(nmc=Decimal("100.005"), items=[LotItem(name="x", qty=Decimal("1.23456"), unit_price=Decimal("9.999"))])
+    assert lot.nmc == Decimal("100.01") and str(lot.nmc) == "100.01"
+    assert lot.items[0].qty == Decimal("1.235") and lot.items[0].unit_price == Decimal("10.00")
+
+
+@pytest.mark.parametrize("bad", [Decimal("NaN"), Decimal("Infinity"), Decimal("-Infinity"), Decimal("sNaN")])
+def test_non_finite_numbers_are_rejected(bad):
+    with pytest.raises(ValueError, match="finite"):
+        _lot(nmc=bad)
+    with pytest.raises(ValueError, match="finite"):
+        LotItem(name="x", qty=bad)
+
+
+def test_unknown_currency_stays_none():
+    lot = LotCandidate(platform="fixture", external_id="1", url="https://e.test/1", title="t")
+    assert lot.currency is None

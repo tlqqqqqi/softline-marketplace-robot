@@ -4,6 +4,7 @@ Conventions:
 - money and quantities are Decimal and serialise as JSON strings ("184500.00"); the UI formats them;
 - datetimes are ISO 8601 UTC ("2030-03-10T15:00:00Z"); the UI shows MSK;
 - None means "не раскрыто" (unknown), never zero;
+- VAT is a fraction ("0.22", "0" = exempt), as in the catalog crawl; None = unknown;
 - three-valued checks use `state` in {"pass", "fail", "unknown"};
 - margin and headroom are an estimate («оценка»), flagged by `is_estimate`.
 
@@ -53,6 +54,7 @@ class CheckOut(_Model):
 
 
 class AlternativeOut(_Model):
+    offer_id: str
     sku: str
     name: str
     price: Decimal | None
@@ -60,11 +62,12 @@ class AlternativeOut(_Model):
 
 
 class MatchOut(_Model):
-    sku: str | None  # None = nothing found
+    offer_id: str | None  # catalog_skus.offer_id; None = nothing found
+    sku: str | None
     catalog_name: str | None
     vendor: str | None
     price: Decimal | None  # store retail price per unit
-    vat_rate: Decimal | None
+    vat: Decimal | None  # fraction
     price_includes_vat: bool | None
     url: str | None
     confidence: float = Field(ge=0, le=1)
@@ -100,6 +103,7 @@ class MarginOut(_Model):
 class QuoteLineOut(_Model):
     position: int
     lot_item_id: int | None
+    offer_id: str | None
     sku: str | None
     name: str
     qty: Decimal
@@ -108,7 +112,7 @@ class QuoteLineOut(_Model):
     override_price: Decimal | None
     unit_price: Decimal
     vat_mode: Literal["included", "on_top", "exempt", "unknown"]
-    vat_rate: Decimal | None
+    vat: Decimal | None  # fraction
     line_ex_vat: Decimal
     line_vat: Decimal
     line_total: Decimal
@@ -146,6 +150,7 @@ class DealListItem(_Model):
     region: str | None
     nmc: Decimal | None
     nmc_with_vat: bool | None
+    currency: str | None
     published_at: datetime | None
     kp_deadline: datetime | None
     hours_left: float | None
