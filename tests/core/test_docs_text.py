@@ -69,6 +69,7 @@ def _docs(*names):
 async def _fetch(docs, tmp_path, **kw):
     kw.setdefault("max_bytes", 1_000_000)
     kw.setdefault("timeout", 5.0)
+    kw.setdefault("allowlist", frozenset({"files.example.ru"}))
     async with httpx.AsyncClient() as client:
         return await fetch_doc_texts(client, docs, tmp_root=tmp_path, **kw)
 
@@ -163,3 +164,45 @@ async def test_malformed_url_is_a_per_document_error(tmp_path):
     with respx.mock(assert_all_called=False):
         [t] = await _fetch([{"name": "x", "url": "https://[broken"}], tmp_path)
     assert t.error == "bad_url"
+
+
+async def test_foreign_host_is_not_fetched_and_recorded_off_allowlist(tmp_path):
+    with respx.mock(assert_all_called=False) as mock:
+        route = mock.get(url__regex=r".*")
+        texts = await _fetch([{"name": "x", "url": "https://evil.example.com/a.docx"},
+                              {"name": "y", "url": "https://FILES.example.ru.evil.com/b"}], tmp_path)
+    assert not route.called
+    assert [t.error for t in texts] == ["off_allowlist", "off_allowlist"]
+
+
+async def test_empty_allowlist_fetches_nothing(tmp_path):
+    with respx.mock(assert_all_called=False) as mock:
+        route = mock.get(url__regex=r".*")
+        [t] = await _fetch(_docs("a.docx"), tmp_path, allowlist=frozenset())
+    assert not route.called and t.error == "off_allowlist"
+
+
+async def test_client_allowlist_refusal_is_a_per_document_error(tmp_path):
+    from mprobot.sources.http import make_direct_client
+
+    client = make_direct_client(frozenset({"other.example.ru"}))  # the client's own hook refuses files.example.ru
+    try:
+        with respx.mock(assert_all_called=False):
+            [t] = await fetch_doc_texts(client, _docs("a.docx"), max_bytes=1_000_000, timeout=5.0,
+                                        allowlist=frozenset({"files.example.ru"}), tmp_root=tmp_path)
+    finally:
+        await client.aclose()
+    assert t.error == "off_allowlist" and t.text == ""
+
+
+@respx.mock
+async def test_lot_wall_time_budget_skips_remaining_documents(tmp_path):
+    async def slow(request):
+        await asyncio.sleep(0.4)
+        return httpx.Response(200, content=_docx_bytes())
+
+    for i in range(3):
+        respx.get(f"{BASE}/{i}").mock(side_effect=slow)
+    texts = await _fetch(_docs("a", "b", "c"), tmp_path, timeout=5.0, total_timeout=0.3)
+    assert texts[0].error == "timeout"  # the per-document budget is clipped to what the lot has left
+    assert [t.error for t in texts[1:]] == ["lot_budget", "lot_budget"]

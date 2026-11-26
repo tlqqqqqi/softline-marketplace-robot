@@ -8,7 +8,8 @@ import respx
 from llm_helpers import BIG, FALLBACK, SMALL, bodies, make_test_chain, ok, refusal
 
 from mprobot.llm.calllog import MemoryCallLog
-from mprobot.llm.chain import ChainDead
+from mprobot.llm.chain import ChainDead, ModelSpec
+from mprobot.llm.prompts import CLOSE, OPEN, data_block
 from mprobot.llm.providers import OPENROUTER_URL
 from mprobot.llm.tasks import (
     CLASSIFY_SCHEMA,
@@ -19,6 +20,7 @@ from mprobot.llm.tasks import (
     justify,
     pick_sku,
     read_docs,
+    render_reason,
 )
 
 LOT = {
@@ -120,9 +122,11 @@ DOC_ANSWER = {
     "onsite_work": True, "training": True, "integration": False, "custom_development": False,
     "extra_requirements_over_5_pages": False, "risks": ["обучение на объекте"],
     "evidence": [{"field": "kp_validity_min_days", "doc": 1, "quote": "не менее 60 (шестидесяти) календарных дней"},
-                 {"field": "delivery_days", "doc": 7, "quote": "10 рабочих дней"}],
+                 {"field": "delivery_days", "doc": 7, "quote": "10 рабочих дней"},
+                 {"field": "training", "doc": 1, "quote": "проводит обучение персонала"}],
 }
-DOC_TEXT = "6.1. Коммерческое предложение должно сохранять силу не менее 60 (шестидесяти) календарных дней."
+DOC_TEXT = ("6.1. Коммерческое предложение должно сохранять силу не менее 60 (шестидесяти) календарных дней. "
+            "6.2. Исполнитель проводит обучение персонала Заказчика.")
 
 
 @respx.mock
@@ -134,8 +138,9 @@ async def test_read_docs_fills_only_gaps_and_derives_complexity():
     assert isinstance(facts, DocFacts)
     assert facts.payment_type == "unknown" and facts.payment_days is None  # known already: not overwritten
     assert facts.kp_validity_min_days == 60 and facts.contract_format == "customer_template"
-    assert facts.tz_complexity == "complex"  # training -> complex by definition
-    assert [(e.field, e.doc) for e in facts.evidence] == [("kp_validity_min_days", 1)]  # doc 7 does not exist
+    assert facts.tz_complexity == "complex"  # quoted training -> complex by definition
+    assert facts.onsite_work is None  # true without a quote: unknown
+    assert [(e.field, e.doc) for e in facts.evidence] == [("kp_validity_min_days", 1), ("training", 1)]
     user = bodies(route)[0]["messages"][1]["content"]
     assert "[Д1] Проект договора.docx" in user and DOC_TEXT in user
     assert "payment_days" not in user.split("Нужно заполнить:")[1].split("\n")[0]
@@ -237,24 +242,42 @@ FACTS = {"met": 5, "criteria": {"C1": "pass"}, "margin": "12 345.60", "days_left
 
 
 @respx.mock
-async def test_justify_returns_one_line_from_facts():
+async def test_justify_renders_figures_from_named_facts():
     route = respx.post(OPENROUTER_URL).mock(return_value=ok(
-        {"reason": "5/5: постоплата, маржа 12 345,60 ₽,\nдо срока 3 дня"}, model=SMALL))
+        {"reason": "{met} из пяти: постоплата, маржа {margin} ₽,\nдо срока {days_left} дн."}, model=SMALL))
     text = await justify(FACTS, chain=make_test_chain(MemoryCallLog(), primary=SMALL, effort=None))
-    assert text == "5/5: постоплата, маржа 12 345,60 ₽, до срока 3 дня"
-    assert bodies(route)[0]["response_format"]["json_schema"]["name"] == "justify_v1"
+    assert text == "5 из пяти: постоплата, маржа 12 345.60 ₽, до срока 3 дн."
+    body = bodies(route)[0]
+    assert body["response_format"]["json_schema"]["name"] == "justify_v1"
+    assert "{margin_pct}" in body["messages"][0]["content"]  # the prompt asks for placeholders
 
 
 @respx.mock
-async def test_justify_with_invented_number_falls_back():
+async def test_justify_prose_with_its_own_price_never_reaches_the_output():
     respx.post(OPENROUTER_URL).mock(side_effect=[
-        ok({"reason": "маржа 99 000 ₽"}, model=SMALL),
-        ok({"reason": "5/5, Kaspersky, срок 3 дня"}, model=FALLBACK),
+        ok({"reason": "маржа 12 345,60 ₽, цена 99 000 ₽"}, model=SMALL),  # figures typed by the model
+        ok({"reason": "{met} из пяти, маржа {margin} ₽"}, model=FALLBACK),
     ])
     log = MemoryCallLog()
     text = await justify(FACTS, chain=make_test_chain(log, primary=SMALL, effort=None))
-    assert text == "5/5, Kaspersky, срок 3 дня"
+    assert text == "5 из пяти, маржа 12 345.60 ₽" and "99" not in text
     assert [r.ok for r in log.records] == [False, True]
+
+
+@respx.mock
+async def test_justify_unknown_or_non_numeric_placeholders_are_bad_output():
+    respx.post(OPENROUTER_URL).mock(side_effect=[
+        ok({"reason": "маржа {invented_field}"}, model=SMALL),
+        ok({"reason": "вендор {vendor}"}, model=FALLBACK),  # a name is not a figure
+    ])
+    with pytest.raises(ChainDead):
+        await justify(FACTS, chain=make_test_chain(MemoryCallLog(), primary=SMALL, effort=None))
+
+
+def test_render_reason_swaps_nothing_but_named_fields():
+    assert render_reason("критериев {criteria.met}", {"criteria": {"met": 1234}}) == "критериев 1 234"
+    with pytest.raises(ValueError):
+        render_reason("маржа 12%", {"margin_pct": 12})
 
 
 def test_classification_round_trips_through_json():
@@ -282,3 +305,86 @@ async def test_pick_sku_shows_licence_type_and_term_when_known():
     await pick_sku({"name": "x", "qty": "1"}, cands, chain=make_test_chain(MemoryCallLog()))
     user = bodies(route)[0]["messages"][1]["content"]
     assert '"license_type": "renewal"' in user and '"term_months": 12' in user
+
+
+def test_data_block_spreads_every_marker_run():
+    block = data_block("a >>>>> b <<< c >>> d <<<<<<< e")
+    inner = block[len(OPEN) + 1:-len(CLOSE) - 1]
+    assert "<<<" not in inner and ">>>" not in inner
+    assert block.count("<<<") == 1 and block.count(">>>") == 1
+    assert "> > > > >" in inner and "< < <" in inner
+
+
+CLS_UNQUOTED = {**CLS_ANSWER, "kp_only": True, "msp_only": True, "evidence": [
+    {"field": "msp_only", "quote": "только для субъектов МСП"},  # not in the lot: rejected
+]}
+
+
+@respx.mock
+async def test_classify_consequential_facts_without_verified_quotes_are_unknown():
+    respx.post(OPENROUTER_URL).mock(return_value=ok(CLS_UNQUOTED, model=SMALL))
+    result, _ = await classify(LOT, chain=make_test_chain(MemoryCallLog(), primary=SMALL, effort=None))
+    assert result.msp_only is None and result.kp_only is None
+    assert (result.payment_type, result.payment_days) == ("unknown", None)
+    assert result.is_software is True and result.vendor == "ГК Астра"  # not consequential: kept
+
+
+@respx.mock
+async def test_classify_payment_quote_supports_both_payment_fields_and_unquoted_false_is_kept():
+    answer = {**CLS_ANSWER, "msp_only": False, "kp_only": None}
+    respx.post(OPENROUTER_URL).mock(return_value=ok(answer, model=SMALL))
+    result, _ = await classify(LOT, chain=make_test_chain(MemoryCallLog(), primary=SMALL, effort=None))
+    assert (result.payment_type, result.payment_days) == ("postpay", 30)
+    assert result.msp_only is False  # absence cannot be quoted
+
+
+@respx.mock
+async def test_read_docs_flag_with_rejected_quote_is_unknown():
+    answer = {**DOC_ANSWER, "onsite_work": False, "training": False, "evidence": [
+        {"field": "onsite_work", "doc": 1, "quote": "выезд на объект не требуется"}]}  # not in the document
+    respx.post(OPENROUTER_URL).mock(return_value=ok(answer))
+    texts = [{"name": "d", "url": "u", "text": DOC_TEXT}]
+    facts, _ = await read_docs(LOT, texts, known=Classification.unknown(), chain=make_test_chain(MemoryCallLog()))
+    assert facts.onsite_work is None and facts.training is False
+    assert facts.tz_complexity == "unknown"  # never "simple" on an unsupported flag
+    assert facts.payment_type == "unknown" and facts.payment_days is None  # no payment quote at all
+
+
+@respx.mock
+async def test_pick_sku_escalation_is_logged_as_fallback_with_the_fallback_effort():
+    respx.post(OPENROUTER_URL).mock(side_effect=[
+        ok({"offer_id": "OF-0", "confidence": 0.5, "reason": "?"}),
+        ok({"offer_id": "OF-1", "confidence": 0.9, "reason": "ok"}, model=FALLBACK),
+    ])
+    log = MemoryCallLog()
+    chain = make_test_chain(log)
+    chain.fallback = ModelSpec(FALLBACK, "medium")
+    pick = await pick_sku({"name": "x", "qty": "1"}, _candidates(), chain=chain)
+    assert pick.escalated and pick.offer_id == "OF-1"
+    second = log.records[1]
+    assert (second.task, second.is_fallback, second.effort) == ("pick_sku_escalated", True, "medium")
+
+
+@respx.mock
+async def test_refusal_and_truncation_keep_usage_in_the_call_log():
+    usage = {"prompt_tokens": 120, "completion_tokens": 7, "cost": 0.0002}
+    respx.post(OPENROUTER_URL).mock(side_effect=[
+        httpx.Response(200, json={"model": SMALL, "usage": usage, "choices": [
+            {"finish_reason": "stop", "message": {"content": None, "refusal": "no"}}]}),
+        httpx.Response(200, json={"model": FALLBACK, "usage": usage, "choices": [
+            {"finish_reason": "length", "message": {"content": '{"reason": "обор'}}]}),
+    ])
+    log = MemoryCallLog()
+    with pytest.raises(ChainDead) as dead:
+        await justify(FACTS, chain=make_test_chain(log, primary=SMALL, effort=None))
+    assert dead.value.retryable is False
+    assert [(r.ok, r.tokens_in, r.tokens_out, str(r.cost_usd), r.resolved_model) for r in log.records] == [
+        (False, 120, 7, "0.0002", SMALL), (False, 120, 7, "0.0002", FALLBACK)]
+
+
+@respx.mock
+async def test_outage_after_retries_is_a_retryable_dead_chain():
+    respx.post(OPENROUTER_URL).mock(return_value=httpx.Response(503, json={"error": {"code": "down"}}))
+    with pytest.raises(ChainDead) as dead:
+        await classify(LOT, chain=make_test_chain(MemoryCallLog(), primary=SMALL, effort=None))
+    assert dead.value.retryable is True

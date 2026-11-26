@@ -4,8 +4,11 @@ real task code, must give the bench's expected values.
 The recorded answers predate the strict schemas, so each is adapted to the current schema before replay:
 fields the old prompt did not ask for become null/[] (classify: delivery_days, evidence; read_docs: the
 complexity flags other than onsite_work), and the old `sku` key becomes `offer_id` (bench candidates use
-the article as their id). `doc_contract` is the case the bench models got wrong (onsite work called
-"simple"); the explicit rule now derives "complex" from the same answer.
+the article as their id). The old answers carry no quotes, while consequential facts now need one, so the
+adapter quotes the source verbatim (the first 250 characters of the lot terms / document) for each such
+fact it replays: the replay tests values, the evidence rule has its own tests. `doc_contract` is the case
+the bench models got wrong (onsite work called "simple"); the explicit rule now derives "complex" from the
+same answer.
 """
 
 import json
@@ -17,9 +20,14 @@ from llm_helpers import BIG, SMALL, make_test_chain, ok
 
 from mprobot.llm.calllog import MemoryCallLog
 from mprobot.llm.providers import OPENROUTER_URL
-from mprobot.llm.tasks import NO_MATCH, Classification, classify, pick_sku, read_docs
+from mprobot.llm.tasks import CONSEQUENTIAL_FIELDS, NO_MATCH, Classification, classify, pick_sku, read_docs
 
 CASES = json.loads((Path(__file__).parents[1] / "fixtures" / "llm" / "bench_cases.json").read_text())
+
+
+def _quotes(answer, source, **extra):
+    return [{"field": f, "quote": source[:250], **extra} for f in CONSEQUENTIAL_FIELDS
+            if answer.get(f) not in (None, "unknown")]
 
 
 def _norm(value):
@@ -31,8 +39,8 @@ def _norm(value):
 async def test_classify_bench_case(case):
     answer = {k: v for k, v in case["recorded"].items() if k in Classification.model_fields}
     answer.setdefault("delivery_days", None)
-    answer.setdefault("evidence", [])
     answer.setdefault("risks", [])
+    answer["evidence"] = _quotes(answer, case["lot"]["terms"])
     respx.post(OPENROUTER_URL).mock(return_value=ok(answer, model=SMALL))
     result, _ = await classify(case["lot"], chain=make_test_chain(MemoryCallLog(), primary=SMALL, effort=None))
     got = result.model_dump()
@@ -57,6 +65,7 @@ async def test_read_docs_bench_case(case):
     if not rec["onsite_work"]:  # nothing beyond plain licence delivery in these documents
         answer.update(training=False, integration=False, custom_development=False,
                       extra_requirements_over_5_pages=False)
+    answer["evidence"] = _quotes(answer, case["doc"], doc=1)
     respx.post(OPENROUTER_URL).mock(return_value=ok(answer))
     texts = [{"name": "документ", "url": "https://p.example/doc", "text": case["doc"]}]
     facts, _ = await read_docs({"title": "лот"}, texts, known=Classification.unknown(),

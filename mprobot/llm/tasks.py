@@ -6,17 +6,19 @@ moves to its fallback model). Unknown stays unknown: every field may be null / "
 
 Post-checks the model cannot skip:
 - evidence quotes are kept only when they occur in the text the model was shown;
+- consequential facts (payment terms, kp_only, msp_only, ТЗ complexity flags) need a verified quote: without
+  one the value becomes unknown, never the model's word (`_supported`);
 - read_docs keeps only the fields it was asked to fill, and derives tz_complexity by a fixed rule;
 - pick_sku accepts only an offer_id from the shortlist (enum in the schema, checked again in code);
-- justify rejects any number that is not in the computed facts.
+- justify: the model's prose carries no figures at all; numbers enter only through {field} placeholders
+  rendered from the computed facts after the call.
 """
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Mapping, Sequence
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -228,6 +230,39 @@ def _verified(quote: str, haystack_norm: str) -> str | None:
     return q
 
 
+# ---------------------------------------------------------------- consequential facts need evidence
+
+# fields of one group support each other (the payment sentence states both type and days)
+_EVIDENCE_GROUPS = {"payment_type": "payment", "payment_days": "payment"}
+CONSEQUENTIAL_FIELDS = ("payment_type", "payment_days", "kp_only", "msp_only", *COMPLEXITY_FLAGS)
+_UNKNOWN = {"payment_type": "unknown"}
+
+
+def _supported(result: BaseModel, kept_fields: set[str], rejected_fields: set[str]) -> dict[str, Any]:
+    """Updates that reset consequential facts the evidence does not support.
+
+    A value is kept when a verified quote backs its field (or its group). Otherwise it becomes unknown,
+    with one exception: `false` with no quote offered at all is kept, because absence (no MSP restriction,
+    no on-site work) cannot be quoted. `false` whose quote was offered and rejected is unknown too.
+    """
+    def group(name: str) -> str:
+        return _EVIDENCE_GROUPS.get(name, name)
+
+    kept = {group(f) for f in kept_fields}
+    rejected = {group(f) for f in rejected_fields}
+    update: dict[str, Any] = {}
+    for name in CONSEQUENTIAL_FIELDS:
+        if name not in type(result).model_fields:
+            continue
+        value = getattr(result, name)
+        if value in (None, "unknown") or group(name) in kept:
+            continue
+        if value is False and group(name) not in rejected:
+            continue
+        update[name] = _UNKNOWN.get(name)
+    return update
+
+
 # ---------------------------------------------------------------- classify
 
 async def classify(lot: Mapping[str, Any], *, chain: LlmChain, lot_id: int | None = None,
@@ -240,13 +275,16 @@ async def classify(lot: Mapping[str, Any], *, chain: LlmChain, lot_id: int | Non
         stage=stage, task="classify", lot_id=lot_id, messages=msgs, schema=CLASSIFY_SCHEMA,
         schema_name=CLASSIFY_SCHEMA_NAME, parse=Classification.model_validate,
     )
-    kept = []
+    kept, rejected = [], set()
     for ev in result.evidence:
         q = _verified(ev.quote, shown)
         if q:
             kept.append(FieldQuote(field=ev.field, quote=q))
+        else:
+            rejected.add(ev.field)
     vendor = sanitize_text(result.vendor, max_chars=100).strip() if result.vendor else ""
-    return result.model_copy(update={"evidence": kept, "vendor": vendor or None}), meta
+    update = _supported(result, {e.field for e in kept}, rejected)
+    return result.model_copy(update={**update, "evidence": kept, "vendor": vendor or None}), meta
 
 
 # ---------------------------------------------------------------- read_docs
@@ -283,15 +321,18 @@ async def read_docs(lot: Mapping[str, Any], texts: Sequence[Any], *, known: Clas
             update[name] = "unknown" if name in ("payment_type", "contract_format") else None
     allowed = set(missing) | set(COMPLEXITY_FLAGS)
     doc_norm = [_norm(body) for body in bodies]
-    kept = []
+    kept, rejected = [], set()
     for ev in result.evidence:
-        if ev.field not in allowed or not 1 <= ev.doc <= len(texts):
+        if ev.field not in allowed:
             continue
-        q = _verified(ev.quote, doc_norm[ev.doc - 1])
+        q = _verified(ev.quote, doc_norm[ev.doc - 1]) if 1 <= ev.doc <= len(texts) else None
         if q:
             kept.append(DocQuote(field=ev.field, doc=ev.doc, quote=q))
+        else:
+            rejected.add(ev.field)
     update["evidence"] = kept
     facts = result.model_copy(update=update)
+    facts = facts.model_copy(update=_supported(facts, {e.field for e in kept}, rejected))
     facts = facts.model_copy(update={"tz_complexity": DocFacts.complexity_from(facts.model_dump())})
     return facts, meta
 
@@ -342,7 +383,7 @@ async def pick_sku(item: Mapping[str, Any], candidates: Sequence[Mapping[str, An
     schema = pick_sku_schema(ids)
     run = dict(stage=stage, lot_id=lot_id, messages=msgs, schema=schema, schema_name=PICK_SKU_SCHEMA_NAME,
                parse=parse)
-    escalate = escalate_to or (ModelSpec(chain.fallback.model, "low") if chain.fallback else None)
+    escalate = escalate_to or chain.fallback
     try:
         answer, meta = await chain.run(task="pick_sku", **run)
     except ChainDead:
@@ -351,7 +392,7 @@ async def pick_sku(item: Mapping[str, Any], candidates: Sequence[Mapping[str, An
     if not first.needs_check or first.escalated or escalate is None:
         return first
     try:
-        answer2, meta2 = await chain.run(task="pick_sku_escalated", models=[escalate], **run)
+        answer2, meta2 = await chain.run(task="pick_sku_escalated", models=[escalate], is_fallback=True, **run)
     except ChainDead:
         return first
     return _pick_from(answer2, meta2, escalated=True)
@@ -359,38 +400,56 @@ async def pick_sku(item: Mapping[str, Any], candidates: Sequence[Mapping[str, An
 
 # ---------------------------------------------------------------- justify
 
-_NUMBER = re.compile(r"\d+(?:[   ]\d{3})*(?:[.,]\d+)?")
+_PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_.]*)\}")
+_DIGIT = re.compile(r"\d")
 
 
-def _numbers(text: str) -> set[Decimal]:
-    out = set()
-    for raw in _NUMBER.findall(text):
-        cleaned = re.sub(r"[   ]", "", raw).replace(",", ".")
-        try:
-            out.add(Decimal(cleaned).normalize())
-        except InvalidOperation:
-            continue
-    return out
+def _lookup(facts: Mapping[str, Any], path: str) -> Any:
+    value: Any = facts
+    for key in path.split("."):
+        if not isinstance(value, Mapping) or key not in value:
+            raise KeyError(path)
+        value = value[key]
+    return value
+
+
+def _figure(value: Any) -> str:
+    """A computed value as shown to the manager: integers with thin-space thousands, decimals as given."""
+    if isinstance(value, bool) or value is None:
+        raise ValueError("placeholder is not a number")
+    if isinstance(value, int):
+        return f"{value:,}".replace(",", " ")
+    if isinstance(value, (float, Decimal)):
+        return str(value).replace(".", ",")
+    if isinstance(value, str) and _DIGIT.search(value):
+        return value
+    raise ValueError("placeholder is not a number")
+
+
+def render_reason(template: str, facts: Mapping[str, Any]) -> str:
+    """Prose with {field} placeholders -> the line. The prose may not carry a digit of its own; every
+    figure comes from a named fact. Raises ValueError/KeyError on a raw digit or an unknown field."""
+    if _DIGIT.search(_PLACEHOLDER.sub("", template)):
+        raise ValueError("reason prose carries its own figures")
+    return _PLACEHOLDER.sub(lambda m: _figure(_lookup(facts, m.group(1))), template)
 
 
 async def justify(facts: Mapping[str, Any], *, chain: LlmChain, lot_id: int | None = None,
                   stage: str = "score") -> str:
-    """One Russian line from computed facts. Any number not present in `facts` is bad output (fallback model).
-    Raises ChainDead when no model gives a clean line: the caller keeps its deterministic reason."""
-    dumped = json.dumps(facts, ensure_ascii=False, default=str)
-    allowed = _numbers(dumped)
+    """One Russian line from computed facts. The model writes prose with {field} placeholders (dotted paths
+    for nested facts); any digit in the prose is bad output (fallback model), and the figures are rendered
+    from `facts` after the call. Raises ChainDead when no model gives a clean line: the caller keeps its
+    deterministic reason."""
 
     def parse(data: object) -> str:
         if not isinstance(data, dict) or not isinstance(data.get("reason"), str):
             raise ValueError("reason missing")
-        line = " ".join(sanitize_text(data["reason"], max_chars=400).split())
-        if not line:
+        template = " ".join(sanitize_text(data["reason"], max_chars=400).split())
+        if not template:
             raise ValueError("empty reason")
+        line = render_reason(template, facts)
         if len(line) > 300:
             raise ValueError("reason too long")
-        invented = _numbers(line) - allowed
-        if invented:
-            raise ValueError("reason has numbers that are not in the facts")
         return line
 
     msgs = prompts.messages(prompts.JUSTIFY_SYSTEM, "Факты сделки (JSON, посчитаны скриптом):", dict(facts))

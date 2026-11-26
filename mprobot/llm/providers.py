@@ -132,8 +132,14 @@ class OpenRouterProvider:
         return self._parse(response)
 
     def _parse(self, response: httpx.Response) -> ProviderResult:
-        def bad(code: str) -> LlmBadOutputError:
-            return LlmBadOutputError(f"HTTP 200 (code={code})", provider=self.name)
+        usage: dict = {}
+        resolved: object = None
+
+        def bad(code: str, cls: type[LlmBadOutputError] = LlmBadOutputError) -> LlmBadOutputError:
+            return cls(f"HTTP 200 (code={code})", provider=self.name,
+                       resolved_model=resolved if isinstance(resolved, str) and resolved else None,
+                       tokens_in=_int_or_none(usage.get("prompt_tokens")),
+                       tokens_out=_int_or_none(usage.get("completion_tokens")), cost_usd=_cost(usage.get("cost")))
 
         try:
             payload = response.json()
@@ -143,6 +149,7 @@ class OpenRouterProvider:
             raise bad("invalid_payload")
         if isinstance(payload.get("error"), dict):  # OpenRouter can report upstream errors with 200
             raise LlmTemporaryError(f"HTTP 200 (code={payload['error'].get('code')})", provider=self.name)
+        usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
         resolved = payload.get("model")
         choices = payload.get("choices")
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
@@ -153,13 +160,12 @@ class OpenRouterProvider:
         if not isinstance(message, dict):
             raise bad("missing_message")
         if message.get("refusal") or finish == "content_filter":
-            raise LlmRefusalError("HTTP 200 (code=model_refusal)", provider=self.name)
+            raise bad("model_refusal", LlmRefusalError)
         if finish == "length":
             raise bad("truncated")
         content = message.get("content")
         if not isinstance(content, str) or not content.strip():
             raise bad("missing_content")
-        usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
         return ProviderResult(
             raw_json=content,
             resolved_model=resolved if isinstance(resolved, str) and resolved else "",

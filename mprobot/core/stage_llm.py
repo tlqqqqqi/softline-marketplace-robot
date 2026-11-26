@@ -12,19 +12,34 @@ Outputs read by the next lanes:
 - lots.evidence[field] gets {quote, source: llm|attachment, url, captured_at, extractor} for fields that
   had no evidence yet.
 
-Failures: classify and read_docs re-raise a dead chain for the worker to retry, and on the last attempt
-record unknowns and move on (downstream treats unknown as manager review). LLM off (no key) records
-unknowns at once. match never fails on the LLM: an unanswered item is a needs_check match.
+Failures: classify and read_docs re-raise a chain that ran out of retries on temporary errors (timeouts,
+5xx, 429) for the worker to retry, and on the last attempt record unknowns and move on. A permanent failure
+(bad output after the fallback, 4xx) is not retried: unknowns with status "failed" and needs_check at once.
+Downstream treats unknown as manager review. LLM off (no key) records unknowns at once. match never fails
+on the LLM: an unanswered item is a needs_check match.
+
+Only analyses of the current lot version (`lot_hash == lots.content_hash`) are read. Attachment texts are
+cached per (lot id, content hash) in-process, so a worker retry does not download them again, and the whole
+fetch has one wall-time budget (`DOC_FETCH_BUDGET_SECONDS`) because it runs inside the worker's lot
+transaction.
+
+match: at most `MAX_MATCH_ITEMS` items and `MATCH_CALL_BUDGET` provider requests per lot; overflow items
+are needs_check without a call. Items already matched for the current lot version are skipped (the
+`match` analysis lists them). A model pick is accepted only after the deterministic catalog check
+(`validate_pick`: licence type, term, quantity band); fail or unknown -> needs_check.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import inspect
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections import OrderedDict
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy import delete, select
@@ -54,10 +69,16 @@ from mprobot.llm.tasks import (
 ChainFactory = Callable[[str], LlmChain]
 FetchTexts = Callable[[Lot, Settings], Awaitable[list[DocText]]]
 Shortlist = Callable[..., Any]
+# (item_text, qty, offer as a dict) -> (verdict pass|fail|unknown, reasons)
+ValidatePick = Callable[[str, Any, Mapping[str, Any]], tuple[str, list[str]]]
 
 # mirrors worker.MAX_STAGE_ATTEMPTS (not imported: worker imports this module once wired)
 _MAX_ATTEMPTS = 3
 SHORTLIST_LIMIT = 20
+MAX_MATCH_ITEMS = 30
+MATCH_CALL_BUDGET = 12
+DOC_FETCH_BUDGET_SECONDS = 60.0
+_DOC_CACHE_SIZE = 64
 
 
 class StageRetry(RuntimeError):
@@ -117,12 +138,11 @@ async def _write_analysis(session: AsyncSession, lot: Lot, task: str, result: di
 
 
 async def _latest(session: AsyncSession, lot: Lot, task: str) -> Analysis | None:
-    rows = (await session.execute(select(Analysis).where(Analysis.lot_id == lot.id, Analysis.task == task)
-                                  .order_by(Analysis.id.desc()))).scalars().all()
-    for row in rows:  # prefer the current lot version
-        if row.lot_hash == lot.content_hash:
-            return row
-    return rows[0] if rows else None
+    """The analysis of the current lot version only: an older version's terms are never reused."""
+    return (await session.execute(
+        select(Analysis).where(Analysis.lot_id == lot.id, Analysis.task == task,
+                               Analysis.lot_hash == lot.content_hash)
+        .order_by(Analysis.id.desc()).limit(1))).scalars().first()
 
 
 def _add_evidence(lot: Lot, quotes: list[tuple[str, str, str]], source: str, extractor: str) -> None:
@@ -142,6 +162,12 @@ def _last_attempt(lot: Lot) -> bool:
     return (lot.stage_attempts or 0) + 1 >= _MAX_ATTEMPTS
 
 
+def _retry_or_fail(task: str, exc: ChainDead, lot: Lot) -> None:
+    """Raise StageRetry for a retryable dead chain unless this is the last attempt; return to record failure."""
+    if exc.retryable and not _last_attempt(lot):
+        raise StageRetry(f"{task}: {exc}") from exc
+
+
 # ---------------------------------------------------------------- classify
 
 async def classify_stage(session: AsyncSession, lot: Lot, settings: Settings, *,
@@ -155,10 +181,10 @@ async def classify_stage(session: AsyncSession, lot: Lot, settings: Settings, *,
                 result, meta = await classify(lot_payload(lot, items), chain=chains("small"), lot_id=lot.id)
                 status, call_id = "ok", meta.call_id
             except ChainDead as exc:
-                if not _last_attempt(lot):
-                    raise StageRetry(f"classify: {exc}") from exc
+                _retry_or_fail("classify", exc, lot)
                 result, status, call_id = Classification.unknown(), "failed", None
-    await _write_analysis(session, lot, "classify", {**result.model_dump(mode="json"), "status": status},
+    await _write_analysis(session, lot, "classify", {**result.model_dump(mode="json"), "status": status,
+                                                     "needs_check": status == "failed"},
                           CLASSIFY_SCHEMA_NAME, call_id)
     _add_evidence(lot, [(e.field, e.quote, lot.url) for e in result.evidence], "llm", CLASSIFY_SCHEMA_NAME)
     lot.stage = stages.CLASSIFIED
@@ -179,10 +205,41 @@ async def _default_fetch_texts(lot: Lot, settings: Settings) -> list[DocText]:
     except TransportConfigError:
         return []
     try:
+        # only the platform's own hosts: an empty allowlist (fixture/direct) fetches nothing
         return await fetch_doc_texts(client, lot.docs or [], max_bytes=settings.attachment_max_bytes,
-                                     timeout=settings.attachment_timeout_seconds, limiter=RateLimiter(1.0))
+                                     timeout=settings.attachment_timeout_seconds,
+                                     allowlist=descriptor.allowlist, total_timeout=DOC_FETCH_BUDGET_SECONDS,
+                                     limiter=RateLimiter(1.0))
     finally:
         await client.aclose()
+
+
+class DocTextCache:
+    """Extracted attachment texts per (lot id, content hash), so a worker retry does not refetch. Bounded LRU,
+    in-process (a restart refetches once)."""
+
+    def __init__(self, size: int = _DOC_CACHE_SIZE) -> None:
+        self.size = size
+        self._data: OrderedDict[tuple[int, str], list[DocText]] = OrderedDict()
+
+    def get(self, lot: Lot) -> list[DocText] | None:
+        key = (lot.id, lot.content_hash)
+        if key in self._data:
+            self._data.move_to_end(key)
+            return self._data[key]
+        return None
+
+    def put(self, lot: Lot, texts: list[DocText]) -> None:
+        self._data[(lot.id, lot.content_hash)] = texts
+        self._data.move_to_end((lot.id, lot.content_hash))
+        while len(self._data) > self.size:
+            self._data.popitem(last=False)
+
+    def drop(self, lot: Lot) -> None:
+        self._data.pop((lot.id, lot.content_hash), None)
+
+
+DOC_TEXT_CACHE = DocTextCache()
 
 
 def _known_terms(lot_row: Analysis | None) -> Classification:
@@ -212,18 +269,25 @@ def _merged(known: Classification, facts: DocFacts | None) -> tuple[dict, list[s
 
 
 async def read_docs_stage(session: AsyncSession, lot: Lot, settings: Settings, *,
-                          chain_factory: ChainFactory | None = None, fetch_texts: FetchTexts | None = None) -> None:
+                          chain_factory: ChainFactory | None = None, fetch_texts: FetchTexts | None = None,
+                          doc_cache: DocTextCache | None = None) -> None:
+    cache = DOC_TEXT_CACHE if doc_cache is None else doc_cache
     known = _known_terms(await _latest(session, lot, "classify"))
     facts: DocFacts | None = None
     texts: list[DocText] = []
     call_id = None
+    needs_check = False
     if not lot.docs:
         status = "no_docs"
     elif chain_factory is None and not settings.llm_enabled:
         status = "skipped"
     else:
         # tz_complexity comes only from documents, so a lot with docs is always read
-        texts = await (fetch_texts or _default_fetch_texts)(lot, settings)
+        cached = cache.get(lot)
+        if cached is None:
+            cached = await (fetch_texts or _default_fetch_texts)(lot, settings)
+            cache.put(lot, cached)
+        texts = cached
         readable = [t for t in texts if t.text.strip()]
         if not readable:
             status = "docs_unavailable"
@@ -234,16 +298,16 @@ async def read_docs_stage(session: AsyncSession, lot: Lot, settings: Settings, *
                                                   lot_id=lot.id)
                     status, call_id = "ok", meta.call_id
                 except ChainDead as exc:
-                    if not _last_attempt(lot):
-                        raise StageRetry(f"read_docs: {exc}") from exc
-                    status = "failed"
+                    _retry_or_fail("read_docs", exc, lot)
+                    status, needs_check = "failed", True
             if facts is not None:
                 _add_evidence(lot, [(e.field, e.quote, readable[e.doc - 1].url) for e in facts.evidence],
                               "attachment", READ_DOCS_SCHEMA_NAME)
     merged, filled = _merged(known, facts)
     result = {"status": status, "facts": merged, "filled_from_docs": filled, "docs": [t.ref() for t in texts],
-              "doc_risks": facts.risks if facts else []}
+              "doc_risks": facts.risks if facts else [], "needs_check": needs_check}
     await _write_analysis(session, lot, "read_docs", result, READ_DOCS_SCHEMA_NAME, call_id)
+    cache.drop(lot)
     lot.stage = stages.DOCS_READ
 
 
@@ -255,32 +319,98 @@ def _default_shortlist() -> Shortlist:
     return shortlist
 
 
+def _as_dict(candidate: Any) -> dict:
+    """A shortlist row as a plain dict (mapping, or the catalog's Candidate dataclass)."""
+    if isinstance(candidate, Mapping):
+        return dict(candidate)
+    if dataclasses.is_dataclass(candidate) and not isinstance(candidate, type):
+        return dataclasses.asdict(candidate)
+    return dict(vars(candidate))
+
+
+def default_validate_pick(item_text: str, qty: Any, offer: Mapping[str, Any]) -> tuple[str, list[str]]:
+    """The catalog lane's deterministic check; without it (not merged yet) every pick is 'unknown'."""
+    try:
+        from mprobot.catalog.validate import OfferFacts, validate_pick
+    except ImportError:
+        return "unknown", ["проверка позиции каталога недоступна"]
+    row = SimpleNamespace(**{k: offer.get(k) for k in ("license_type", "term_months", "min_qty", "max_qty", "name",
+                                                         "seats", "perpetual")}, raw=offer.get("raw") or {})
+    verdict = validate_pick(item_text, None if qty is None else float(qty), OfferFacts.from_row(row))
+    return verdict.verdict, list(verdict.reasons)
+
+
+class _CountingProvider:
+    """Counts provider requests of one lot (the per-lot LLM budget)."""
+
+    def __init__(self, inner: Any) -> None:
+        self.inner = inner
+        self.calls = 0
+
+    async def complete(self, **kwargs: Any) -> Any:
+        self.calls += 1
+        return await self.inner.complete(**kwargs)
+
+
 def _method(pick: SkuPick, candidates: list) -> str:
     if not candidates:
         return "trgm"
     return "fallback" if pick.escalated else "llm"
 
 
+def _no_call(reason: str) -> SkuPick:
+    return SkuPick(offer_id=None, confidence=0.0, needs_check=True, reason=reason)
+
+
 async def match_stage(session: AsyncSession, lot: Lot, settings: Settings, *,
-                      chain_factory: ChainFactory | None = None, shortlist: Shortlist | None = None) -> None:
+                      chain_factory: ChainFactory | None = None, shortlist: Shortlist | None = None,
+                      validate: ValidatePick | None = None) -> None:
     search = shortlist or _default_shortlist()
+    check = validate or default_validate_pick
     terms = await _latest(session, lot, "read_docs") or await _latest(session, lot, "classify")
     vendor = None
     if terms is not None:
         vendor = (terms.result.get("facts") or terms.result).get("vendor")
     items = await _items(session, lot)
+    done_row = await _latest(session, lot, "match")
+    done = set((done_row.result.get("decided") or []) if done_row else [])
+    existing = set((await session.execute(select(Match.lot_item_id).where(
+        Match.lot_item_id.in_([i.id for i in items])))).scalars().all()) if items else set()
+    decided: list[int] = []
     llm_on = chain_factory is not None or settings.llm_enabled
     async with _chains(session, settings, chain_factory) as chains:
         chain = chains("big") if llm_on and items else None
-        for item in items:
+        counter = None
+        if chain is not None:
+            counter = _CountingProvider(chain.provider)
+            chain.provider = counter  # type: ignore[assignment]
+        for position, item in enumerate(items):
+            if item.id in done and item.id in existing:  # matched for this lot version already
+                decided.append(item.id)
+                continue
             found = search(session, item.name, item.qty, vendor_hint=vendor, limit=SHORTLIST_LIMIT)
-            candidates = list(await found if inspect.isawaitable(found) else found)
-            if chain is None:
-                pick = SkuPick(offer_id=None, confidence=0.0, needs_check=True,
-                               reason="LLM выключен: выберите позицию из списка кандидатов")
+            candidates = [_as_dict(c) for c in (await found if inspect.isawaitable(found) else found)]
+            final = True  # the item got its answer (a re-run skips it)
+            if not candidates:
+                pick = _no_call("в каталоге нет кандидатов")
+            elif chain is None:
+                pick, final = _no_call("LLM выключен: выберите позицию из списка кандидатов"), False
+            elif position >= MAX_MATCH_ITEMS:
+                pick, final = _no_call("слишком много позиций в лоте: подберите вручную"), False
+            elif counter is not None and counter.calls >= MATCH_CALL_BUDGET:
+                pick, final = _no_call("лимит запросов к модели на лот исчерпан: подберите вручную"), False
             else:
                 pick = await pick_sku({"name": item.name, "qty": item.qty, "unit": item.unit}, candidates,
                                       chain=chain, lot_id=lot.id)
+                if pick.offer_id is not None:
+                    offer = next((c for c in candidates if str(c.get("offer_id")) == pick.offer_id), {})
+                    verdict, reasons = check(item.name, item.qty, offer)
+                    if verdict != "pass":
+                        note = "; ".join(reasons) or "проверка не пройдена"
+                        pick = pick.model_copy(update={"needs_check": True,
+                                                       "reason": f"{pick.reason} [проверка: {verdict}: {note}]"})
+                if pick.model is None:
+                    final = False  # no model answered: worth another try
             sku = next((c.get("sku") for c in candidates if str(c.get("offer_id")) == pick.offer_id), None)
             values = dict(
                 offer_id=pick.offer_id, sku=sku, confidence=Decimal(str(round(pick.confidence, 3))),
@@ -292,7 +422,13 @@ async def match_stage(session: AsyncSession, lot: Lot, settings: Settings, *,
                 .on_conflict_do_update(index_elements=[Match.lot_item_id],
                                        set_={**values, "created_at": datetime.now(UTC)})
             )
+            if final:
+                decided.append(item.id)
+    await _write_analysis(session, lot, "match", {"decided": decided,
+                                                  "llm_requests": counter.calls if counter else 0},
+                          PICK_SKU_SCHEMA_NAME, None)
     lot.stage = stages.MATCHED
 
 
-__all__ = ["PICK_SKU_SCHEMA_NAME", "StageRetry", "classify_stage", "lot_payload", "match_stage", "read_docs_stage"]
+__all__ = ["DOC_TEXT_CACHE", "MATCH_CALL_BUDGET", "MAX_MATCH_ITEMS", "PICK_SKU_SCHEMA_NAME", "DocTextCache",
+           "StageRetry", "classify_stage", "default_validate_pick", "lot_payload", "match_stage", "read_docs_stage"]

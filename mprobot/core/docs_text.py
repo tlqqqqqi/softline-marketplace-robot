@@ -5,6 +5,10 @@ download and extraction (60 s), a PDF page cap, an xlsx row cap, a character cap
 (entry count and declared uncompressed size) before docx/xlsx are opened. Files go to a private temp
 directory named by index (never by the untrusted document name) and are deleted afterwards.
 
+Only hosts on the caller's exact-host allowlist are fetched (http/https): a foreign or missing allowlist
+gives `error="off_allowlist"` without any request, and a client hook that still refuses the URL is caught
+the same way. `total_timeout` caps the wall time of the whole lot (later documents get `lot_budget`).
+
 A failure never raises: the `DocText` carries `error` and empty text, so the lot stays reviewable.
 """
 
@@ -27,6 +31,7 @@ DEFAULT_MAX_DOCS = 5
 DEFAULT_MAX_PAGES = 30
 DEFAULT_MAX_CHARS = 40_000
 DEFAULT_MAX_UNZIPPED = 100 * 1024 * 1024
+DEFAULT_TOTAL_TIMEOUT = 60.0
 _MAX_ZIP_ENTRIES = 5000
 _MAX_SHEET_ROWS = 5000
 
@@ -40,7 +45,8 @@ class DocText:
     text: str
     pages: int | None = None  # pdf: pages read
     truncated: bool = False
-    error: str | None = None  # bad_url | timeout | unsupported | unsafe_archive | no_text | download: .. | extract: ..
+    # bad_url | off_allowlist | timeout | lot_budget | unsupported | unsafe_archive | no_text | download: | extract:
+    error: str | None = None
     size_bytes: int | None = None
 
     def ref(self) -> dict:
@@ -185,7 +191,7 @@ def _doc_value(doc: Any, name: str) -> Any:
 
 async def _one(client: SourceHttpClient, index: int, name: str, url: str, workdir: Path, *, max_bytes: int,
                timeout: float, max_pages: int, max_chars: int, max_unzipped_bytes: int,
-               limiter: RateLimiter | None) -> DocText:
+               limiter: RateLimiter | None, allowlist: frozenset[str]) -> DocText:
     def fail(error: str, **kw: Any) -> DocText:
         return DocText(index=index, name=name, url=url, kind=kw.pop("kind", None), text="", error=error, **kw)
 
@@ -196,6 +202,8 @@ async def _one(client: SourceHttpClient, index: int, name: str, url: str, workdi
         return fail("bad_url")
     if parts.scheme not in ("http", "https") or not host:
         return fail("bad_url")
+    if host.lower() not in allowlist:
+        return fail("off_allowlist")
     dest = workdir / f"{index}.bin"
     deadline = time.monotonic() + timeout
 
@@ -209,6 +217,10 @@ async def _one(client: SourceHttpClient, index: int, name: str, url: str, workdi
                                                         attempts=2, budget_remaining=left)
         except TimeoutError:
             return fail("timeout")
+        except RuntimeError as exc:  # the client's fail-closed allowlist hook (e.g. a redirect off the list)
+            if "fail-closed" in str(exc):
+                return fail("off_allowlist")
+            return fail(f"download: {type(exc).__name__}")
         except (TransportError, RateLimitError) as exc:
             if left() <= 0:
                 return fail("timeout")
@@ -241,6 +253,8 @@ async def fetch_doc_texts(
     *,
     max_bytes: int,
     timeout: float,
+    allowlist: frozenset[str] | set[str],
+    total_timeout: float = DEFAULT_TOTAL_TIMEOUT,
     max_docs: int = DEFAULT_MAX_DOCS,
     max_pages: int = DEFAULT_MAX_PAGES,
     max_chars: int = DEFAULT_MAX_CHARS,
@@ -248,14 +262,23 @@ async def fetch_doc_texts(
     limiter: RateLimiter | None = None,
     tmp_root: Path | None = None,
 ) -> list[DocText]:
-    """Text of the first `max_docs` attachments (`docs`: mappings or DocRef with name + url), one at a time."""
+    """Text of the first `max_docs` attachments (`docs`: mappings or DocRef with name + url), one at a time.
+
+    `allowlist`: exact lowercase hosts that may be fetched; empty = nothing is fetched. `timeout` is per
+    document, `total_timeout` for the whole call."""
+    hosts = frozenset(h.lower() for h in allowlist)
+    deadline = time.monotonic() + total_timeout
     out: list[DocText] = []
     with tempfile.TemporaryDirectory(prefix="mprobot-docs-", dir=tmp_root) as tmp:
         workdir = Path(tmp)
         for index, doc in enumerate(list(docs)[:max_docs]):
             name = str(_doc_value(doc, "name") or f"документ {index + 1}")[:300]
             url = str(_doc_value(doc, "url") or "")
-            out.append(await _one(client, index, name, url, workdir, max_bytes=max_bytes, timeout=timeout,
-                                  max_pages=max_pages, max_chars=max_chars, max_unzipped_bytes=max_unzipped_bytes,
-                                  limiter=limiter))
+            left = deadline - time.monotonic()
+            if left <= 0:
+                out.append(DocText(index=index, name=name, url=url, kind=None, text="", error="lot_budget"))
+                continue
+            out.append(await _one(client, index, name, url, workdir, max_bytes=max_bytes,
+                                  timeout=min(timeout, left), max_pages=max_pages, max_chars=max_chars,
+                                  max_unzipped_bytes=max_unzipped_bytes, limiter=limiter, allowlist=hosts))
     return out
