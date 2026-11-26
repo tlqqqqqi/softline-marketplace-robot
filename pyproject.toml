@@ -1,0 +1,52 @@
+[project]
+name = "mprobot"
+version = "0.1.0"
+description = "Робот по работе с маркетплейсами ПО: сбор лотов, квалификация, подбор SKU, КП"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "sqlalchemy[asyncio]>=2.0",
+    "asyncpg",
+    "alembic",
+    "httpx[socks]",
+    "selectolax",
+    "tenacity",
+    "pydantic-settings",
+    "python-dotenv",
+    "python-dateutil",
+    "fastapi",
+    "uvicorn",
+    "python-docx",
+    "openpyxl",
+    "pypdf",
+    "certifi",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "respx",
+    "ruff",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["mprobot"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = ["bench", "crawl"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC"]
+ignore = ["B008"]
