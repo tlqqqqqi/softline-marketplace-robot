@@ -20,3 +20,4 @@ handoffs/
 !.env.example
 crawl/recon/
 crawl/families.jsonl
+crawl/drive/
