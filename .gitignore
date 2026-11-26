@@ -22,3 +22,4 @@ crawl/recon/
 crawl/families.jsonl
 crawl/drive/
 .worktrees/
+LANE_REPORT.md
