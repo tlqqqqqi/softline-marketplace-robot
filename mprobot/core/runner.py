@@ -25,6 +25,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from mprobot.core import stages
+from mprobot.core.locks import lock_lot_chain
 from mprobot.core.models import LotCandidate, content_hash
 from mprobot.db.models import Deal, Lot, LotItem, Match, Platform, Quote, Run
 from mprobot.sources.base import BaseSource, SourceDescriptor, SourceError
@@ -131,6 +132,8 @@ async def _write_items(session: AsyncSession, lot_id: int, lot: LotCandidate) ->
 
 
 async def mark_kp_stale(session: AsyncSession, lot_id: int) -> None:
+    # the shared lock order Lot -> Deal -> Quote (as quote revision writers and КП issue take it)
+    await lock_lot_chain(session, lot_id=lot_id)
     deal_ids = select(Deal.id).where(Deal.lot_id == lot_id).scalar_subquery()
     await session.execute(
         update(Quote).where(Quote.deal_id.in_(deal_ids), Quote.status.in_(("draft", "issued"))).values(status="stale")
