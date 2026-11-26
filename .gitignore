@@ -10,3 +10,11 @@ docs/
 bench/brief.md
 bench/second-opinion.txt
 /*.xlsx
+crawl/catalog.jsonl
+crawl/captures/
+AGENTS.md
+CLAUDE.md
+handoffs/
+.claude/
+.env.*
+!.env.example
