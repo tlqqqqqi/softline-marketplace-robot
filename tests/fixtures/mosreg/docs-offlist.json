@@ -1,0 +1,7 @@
+[
+  {"FileName": "Декларация.docx", "Url": "https://easuz.mosreg.ru/file/1.docx"},
+  {"FileName": "relative.pdf", "Url": "/files/2.pdf"},
+  {"FileName": "bad.exe", "Url": "https://evil.example.com/x.exe"},
+  {"FileName": "plain.doc", "Url": "http://easuz.mosreg.ru/plain.doc"},
+  {"FileName": "lookalike.doc", "Url": "https://easuz.mosreg.ru.evil.ru/y.doc"}
+]
