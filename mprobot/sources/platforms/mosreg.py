@@ -111,9 +111,9 @@ def parse_card(html: str) -> dict:
 
 def region_from_address(address: str) -> str | None:
     """«140405, Московская обл, Коломна г, ...» -> «Московская область»; «г. Москва» -> «Москва»."""
-    if re.search(r"московск\w*(\s+обл|,)", address, re.IGNORECASE):
+    if re.search(r"московская\s+обл", address, re.IGNORECASE):
         return "Московская область"
-    if re.search(r"(^|[\s,])г\.?\s*москва\b", address, re.IGNORECASE):
+    if re.search(r"(^|[\s,])(г\.?\s*москва|москва\s+г\.?)(?=[\s,]|$)", address, re.IGNORECASE):
         return "Москва"
     return None
 

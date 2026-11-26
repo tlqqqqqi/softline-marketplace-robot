@@ -262,3 +262,13 @@ async def test_iter_pages_walks_queries_and_pages_and_fetch_card():
 def test_descriptor_is_registered_direct():
     assert load_descriptors()["mosreg"] is DESCRIPTOR
     assert DESCRIPTOR.transport == "direct" and "api.market.mosreg.ru" in DESCRIPTOR.allowlist
+
+
+def test_region_from_address_city_vs_oblast():
+    from mprobot.sources.platforms.mosreg import region_from_address
+
+    assert region_from_address("108811, г. Московский, г. Москва, ул. Хабарова, 2") == "Москва"
+    assert region_from_address("101000, Москва г, Тверская ул, 1") == "Москва"
+    assert region_from_address("140405, Московская обл, Коломна г, ул. Ленина") == "Московская область"
+    assert region_from_address("143000, Московская область, г. Одинцово") == "Московская область"
+    assert region_from_address("190000, г. Санкт-Петербург") is None
