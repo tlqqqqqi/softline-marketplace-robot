@@ -1,8 +1,9 @@
 """Async Postgres fixtures.
 
-The URL comes from TEST_DATABASE_URL, then DATABASE_URL (process env first, then this checkout's
-.env written by scripts/bootstrap.sh). Only a local database on the shared dev server
-(127.0.0.1|localhost:5433) is accepted, because the session fixture drops the public schema.
+The URL comes ONLY from TEST_DATABASE_URL (process env first, then this checkout's .env, written by
+scripts/bootstrap.sh); there is no fallback to DATABASE_URL. Because the session fixture drops the
+public schema, only a local database on the shared dev server (127.0.0.1|localhost:5433) whose
+name ends in `_test` is accepted.
 
 Pure tests never touch Postgres: the schema reset is a dependency of `engine` only.
 """
@@ -24,21 +25,22 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _ENV_FILE = dotenv_values(PROJECT_ROOT / ".env")
 
 
-def _resolve(name: str) -> str | None:
-    return os.environ.get(name) or _ENV_FILE.get(name)
+def resolve_test_url(environ, env_file) -> str | None:
+    return environ.get("TEST_DATABASE_URL") or env_file.get("TEST_DATABASE_URL")
 
 
-URL = _resolve("TEST_DATABASE_URL") or _resolve("DATABASE_URL")
+URL = resolve_test_url(os.environ, _ENV_FILE)
 
 
 def assert_disposable_db(url: str | None) -> None:
     if not url:
-        raise RuntimeError("no TEST_DATABASE_URL/DATABASE_URL: run scripts/bootstrap.sh first")
+        raise RuntimeError("no TEST_DATABASE_URL: run scripts/bootstrap.sh first")
     parts = urlsplit(url)
-    if parts.hostname not in {"127.0.0.1", "localhost"} or parts.port != 5433:
+    name = parts.path.lstrip("/")
+    if parts.hostname not in {"127.0.0.1", "localhost"} or parts.port != 5433 or not name.endswith("_test"):
         raise RuntimeError(
-            f"refusing destructive DB tests against host={parts.hostname!r} port={parts.port!r}: "
-            "only the local dev server on 5433 is allowed"
+            f"refusing destructive DB tests against host={parts.hostname!r} port={parts.port!r} db={name!r}: "
+            "only a local *_test database on 127.0.0.1:5433 is allowed"
         )
 
 

@@ -36,9 +36,11 @@ uv run uvicorn mprobot.web.app:app --reload   # API, /api/health
 uv run python -m mprobot.worker               # воркер
 ```
 
-Каждый git worktree получает свою базу на общем dev-сервере: `scripts/bootstrap.sh` в корне
-worktree. Перед удалением worktree: `scripts/bootstrap.sh --drop`. Скрипт меняет в `.env` только
-`DATABASE_URL` и `TEST_DATABASE_URL`, остальные строки не трогает.
+Каждый git worktree получает на общем dev-сервере две базы: рабочую и отдельную `<имя>_test`
+(`scripts/bootstrap.sh` в корне worktree). Тесты работают только с `TEST_DATABASE_URL` и
+отказываются чистить базу, имя которой не оканчивается на `_test`. Перед удалением worktree:
+`scripts/bootstrap.sh --drop`. В `.env` скрипт только дописывает недостающие `DATABASE_URL` и
+`TEST_DATABASE_URL`; существующие строки (в том числе секреты) никогда не меняются.
 
 Проверка каркаса целиком (свежий worktree, установка из lock-файла, миграция с нуля, двойной сбор
 тестовой площадки): `scripts/exit_test.sh`.
