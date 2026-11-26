@@ -153,7 +153,8 @@ def test_card_enrichment_fills_every_card_field(trade_id):
     assert out.kp_deadline is not None and out.kp_deadline.tzinfo is not None
     assert out.payment_text is None and "проект контракта" in out.evidence["payment_text"].quote
     assert len(out.docs) == n_docs
-    assert all(d.url.startswith(("https://easuz.mosreg.ru/", "https://api.zakupki.mos.ru/")) and d.name for d in out.docs)
+    hosts = ("https://easuz.mosreg.ru/", "https://api.zakupki.mos.ru/")
+    assert all(d.url.startswith(hosts) and d.name for d in out.docs)
     assert len(out.items) == len(items)
     for item, (prefix, qty, unit, price) in zip(out.items, items, strict=True):
         assert item.name.startswith(prefix)
@@ -197,7 +198,8 @@ async def test_iter_pages_walks_queries_and_pages_and_fetch_card():
         [p async for p in source.iter_pages({"q": 1, "page": 1})]
         assert bodies == [("b", 1)]
 
-        respx.get(card_url("3805170")).mock(return_value=httpx.Response(200, text=(FIX / "card-3805170.html").read_text()))
+        card_html = (FIX / "card-3805170.html").read_text()
+        respx.get(card_url("3805170")).mock(return_value=httpx.Response(200, text=card_html))
         respx.get(f"{API}/api/Trade/3805170/GetTradeDocuments").mock(
             return_value=httpx.Response(200, content=(FIX / "docs-3805170.json").read_bytes()))
         lot = {x.external_id: x for x in _lots()}["3805170"]
