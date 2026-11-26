@@ -1,25 +1,33 @@
 """Quote revisions on a real DB: mixed-VAT quote, price edit -> revision 2, both DOCX match API totals."""
 
+import asyncio
+import hashlib
+import re
+import stat
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
 from kp_docx_reader import read_kp
-from sqlalchemy import select
+from pypdf import PdfReader
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
+import mprobot.kp.render as render
 from mprobot.config import Settings
 from mprobot.db.models import Analysis, CatalogSku, Deal, KpFile, Lot, LotItem, Match, Platform, Quote
-from mprobot.kp.quote import QuoteError, create_quote, edit_prices, quote_out
-from mprobot.kp.render import issue_quote
+from mprobot.kp.pdf import soffice_binary
+from mprobot.kp.quote import QuoteConflict, QuoteError, create_quote, edit_prices, quote_out
+from mprobot.kp.render import fmt_money, issue_quote
 
 D = Decimal
 TODAY = date(2026, 11, 27)
 
 
-async def _seed(session, *, deadline=None) -> int:
-    session.add(Platform(name="etpgpb", title="ЭТП ГПБ", transport="direct"))
+async def _seed(session, *, deadline=None, met=5, needs_check=False, platform="etpgpb") -> int:
+    session.add(Platform(name=platform, title="ЭТП ГПБ", transport="direct"))
     await session.flush()
-    lot = Lot(platform="etpgpb", external_id="ZK-15", url="https://x/15", title="Лицензии",
+    lot = Lot(platform=platform, external_id="ZK-15", url="https://x/15", title="Лицензии",
               customer_name="ООО «Ромашка»", content_hash="h1",
               kp_deadline=deadline or datetime.now(UTC) + timedelta(days=3))
     session.add(lot)
@@ -41,14 +49,14 @@ async def _seed(session, *, deadline=None) -> int:
     await session.flush()
     for item, offer in zip(items, ("o1", "o2", "o3"), strict=True):
         session.add(Match(lot_item_id=item.id, offer_id=offer, confidence=D("0.95"), method="article",
-                          needs_check=False))
+                          needs_check=needs_check and offer == "o2"))
     session.add_all([
         Analysis(lot_id=lot.id, task="classify", prompt_version="v1", lot_hash="h1",
                  result={"payment_type": "postpay", "payment_days": 30, "kp_validity_min_days": 30}),
         Analysis(lot_id=lot.id, task="read_docs", prompt_version="v1", lot_hash="h1",
                  result={"delivery_days": 10, "payment_days": None}),
     ])
-    deal = Deal(lot_id=lot.id, met=5)
+    deal = Deal(lot_id=lot.id, met=met)
     session.add(deal)
     await session.flush()
     return deal.id
@@ -75,7 +83,8 @@ async def test_mixed_vat_quote_revisions_and_docx(db_session, settings):
     docx1 = settings.data_dir / next(f.path for f in files1 if f.kind == "docx")
     assert docx1.name == "KP_etpgpb_ZK-15_romashka_r1.docx"
 
-    q2 = await edit_prices(db_session, deal_id, {1: D("10000.00")}, settings, created_by="jury", today=TODAY)
+    q2 = await edit_prices(db_session, deal_id, {1: D("10000.00")}, settings, base_revision=1, created_by="jury",
+                           today=TODAY)
     files2 = await issue_quote(db_session, q2, settings, pdf=False)
     out2 = await quote_out(db_session, q2)
     assert (out2.revision, out2.source) == (2, "manager")
@@ -116,12 +125,14 @@ async def test_incomplete_quote_has_no_totals_and_is_not_rendered(db_session, se
     deal_id = await _seed(db_session)
     sku = (await db_session.execute(select(CatalogSku).where(CatalogSku.offer_id == "o2"))).scalar_one()
     sku.price = None
-    q = await create_quote(db_session, deal_id, settings, today=TODAY)
+    with pytest.raises(QuoteError, match="SUP-1"):  # the automatic path never builds an unpriced КП
+        await create_quote(db_session, deal_id, settings, today=TODAY)
+    q = await create_quote(db_session, deal_id, settings, source="manager", today=TODAY)  # a draft for review
     assert q.total_with_vat is None and "SUP-1" in (q.note or "")
     with pytest.raises(QuoteError):
         await issue_quote(db_session, q, settings, pdf=False)
     # the manager prices the line -> revision 2 is complete
-    q2 = await edit_prices(db_session, deal_id, {1: D("10000.00")}, settings, today=TODAY)
+    q2 = await edit_prices(db_session, deal_id, {1: D("10000.00")}, settings, base_revision=1, today=TODAY)
     assert q2.total_with_vat == D("196540.00")
 
 
@@ -129,7 +140,7 @@ async def test_edit_unknown_position_and_past_deadline_refused(db_session, setti
     deal_id = await _seed(db_session, deadline=datetime.now(UTC) - timedelta(hours=1))
     q = await create_quote(db_session, deal_id, settings, today=TODAY)
     with pytest.raises(QuoteError):
-        await edit_prices(db_session, deal_id, {9: D("1.00")}, settings, today=TODAY)
+        await edit_prices(db_session, deal_id, {9: D("1.00")}, settings, base_revision=1, today=TODAY)
     with pytest.raises(QuoteError, match="срок"):
         await issue_quote(db_session, q, settings, pdf=False)
     assert (await db_session.execute(select(Quote).where(Quote.deal_id == deal_id))).scalars().all() == [q]
@@ -153,5 +164,173 @@ async def test_revise_line_price_api_entry(db_session, settings, monkeypatch):
     assert (q2.revision, q2.source, q2.created_by, q2.total_with_vat) == (2, "manager", "jury", D("196540.00"))
     await db_session.refresh(q1)
     assert q1.status == "superseded"
-    with pytest.raises(QuoteError):  # the old revision is no longer editable
+    with pytest.raises(QuoteConflict):  # the old revision is no longer editable
         await revise_line_price(db_session, q1.id, line_id, D("1.00"), by="jury")
+
+
+FAKE_SOFFICE = """#!/bin/sh
+out=""; last=""
+while [ $# -gt 0 ]; do
+  if [ "$1" = "--outdir" ]; then out="$2"; shift; fi
+  last="$1"; shift
+done
+name=$(basename "$last" .docx)
+printf '%%PDF-1.4 fake %s' "$name" > "$out/$name.pdf"
+"""
+
+
+@pytest.fixture
+def fake_soffice(tmp_path, monkeypatch):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    exe = bin_dir / "soffice"
+    exe.write_text(FAKE_SOFFICE)
+    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
+    return exe
+
+
+def _published(settings) -> list:
+    root = settings.data_dir / "kp"
+    return sorted(p for p in root.rglob("*") if p.is_file()) if root.exists() else []
+
+
+async def test_auto_quote_needs_5_of_5_and_verified_matches(db_session, settings):
+    deal_id = await _seed(db_session, met=4)
+    with pytest.raises(QuoteError, match="5/5"):
+        await create_quote(db_session, deal_id, settings, today=TODAY)
+    draft = await create_quote(db_session, deal_id, settings, source="manager", today=TODAY)
+    assert draft.source == "manager" and draft.revision == 1
+    deal = await db_session.get(Deal, deal_id)
+    deal.met = 5
+    q = await create_quote(db_session, deal_id, settings, today=TODAY)
+    deal.met = 4  # the deal dropped below 5/5 before the files were made
+    await db_session.flush()
+    with pytest.raises(QuoteError, match="5/5"):
+        await issue_quote(db_session, q, settings, pdf=False)
+
+
+async def test_auto_quote_refuses_a_match_that_needs_check(db_session, settings):
+    deal_id = await _seed(db_session, needs_check=True)
+    with pytest.raises(QuoteError, match="SUP-1"):
+        await create_quote(db_session, deal_id, settings, today=TODAY)
+    assert (await create_quote(db_session, deal_id, settings, source="manager", today=TODAY)).revision == 1
+
+
+async def test_price_edit_on_an_old_base_is_a_conflict(db_session, settings):
+    deal_id = await _seed(db_session)
+    await create_quote(db_session, deal_id, settings, today=TODAY)
+    await edit_prices(db_session, deal_id, {1: D("10.00")}, settings, base_revision=1, today=TODAY)
+    with pytest.raises(QuoteConflict):
+        await edit_prices(db_session, deal_id, {2: D("20.00")}, settings, base_revision=1, today=TODAY)
+    assert len((await db_session.execute(select(Quote).where(Quote.deal_id == deal_id))).scalars().all()) == 2
+
+
+async def test_revision_writers_wait_for_the_deal_lock(engine, settings):
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    async with maker() as s:
+        deal_id = await _seed(s, platform="lockplat")
+        await s.commit()
+    try:
+        async with maker() as first, maker() as second:
+            q1 = await create_quote(first, deal_id, settings, source="manager", today=TODAY)
+            racing = asyncio.create_task(create_quote(second, deal_id, settings, source="manager", today=TODAY))
+            await asyncio.sleep(0.3)
+            assert not racing.done()  # waits for the first writer's deal lock
+            await first.commit()
+            q2 = await asyncio.wait_for(racing, 10)  # not a duplicate revision 1
+            await second.commit()
+            assert (q1.revision, q2.revision) == (1, 2)
+    finally:
+        async with maker() as s:
+            await s.execute(delete(Platform).where(Platform.name == "lockplat"))
+            await s.execute(delete(CatalogSku).where(CatalogSku.offer_id.in_(["o1", "o2", "o3"])))
+            await s.commit()
+
+
+async def test_stale_or_changed_lot_quote_is_not_issued(db_session, settings):
+    deal_id = await _seed(db_session)
+    q = await create_quote(db_session, deal_id, settings, today=TODAY)
+    q.status = "stale"
+    await db_session.flush()
+    with pytest.raises(QuoteError):
+        await issue_quote(db_session, q, settings, pdf=False)
+    q.status = "draft"
+    lot = (await db_session.execute(select(Lot))).scalar_one()
+    lot.content_hash = "h2"
+    await db_session.flush()
+    with pytest.raises(QuoteError, match="изменил"):
+        await issue_quote(db_session, q, settings, pdf=False)
+    assert (await db_session.execute(select(KpFile))).scalars().all() == []
+    assert _published(settings) == []
+
+
+async def test_revision_superseded_while_rendering_is_not_issued(db_session, settings, monkeypatch):
+    deal_id = await _seed(db_session)
+    q1 = await create_quote(db_session, deal_id, settings, today=TODAY)
+    original = render.build_document
+
+    async def build_then_edit(session, quote, **kw):
+        doc = await original(session, quote, **kw)
+        await edit_prices(session, deal_id, {1: D("10.00")}, settings, base_revision=1, today=TODAY)
+        return doc
+
+    monkeypatch.setattr(render, "build_document", build_then_edit)
+    with pytest.raises(QuoteError, match="заменена"):
+        await issue_quote(db_session, q1, settings, pdf=False)
+    await db_session.refresh(q1)
+    assert q1.status == "superseded"
+    assert (await db_session.execute(select(KpFile))).scalars().all() == []
+    assert _published(settings) == []
+
+
+async def test_deadline_passing_during_render_blocks_issue(db_session, settings):
+    start = datetime.now(UTC)
+    deal_id = await _seed(db_session, deadline=start + timedelta(minutes=1))
+    q = await create_quote(db_session, deal_id, settings, today=TODAY)
+    ticks = iter([start, start + timedelta(minutes=2)])
+    with pytest.raises(QuoteError, match="срок"):
+        await issue_quote(db_session, q, settings, pdf=False, clock=lambda: next(ticks))
+    await db_session.refresh(q)
+    assert q.status == "draft"
+    assert (await db_session.execute(select(KpFile))).scalars().all() == []
+    assert _published(settings) == []
+
+
+async def test_each_issue_attempt_publishes_immutable_files(db_session, settings, fake_soffice):
+    deal_id = await _seed(db_session)
+    q = await create_quote(db_session, deal_id, settings, today=TODAY)
+    first = {f.kind: (f.path, f.sha256) for f in await issue_quote(db_session, q, settings)}
+    assert set(first) == {"docx", "pdf"}
+    second = {f.kind: (f.path, f.sha256) for f in await issue_quote(db_session, q, settings)}
+    for kind in ("docx", "pdf"):
+        assert first[kind][0] != second[kind][0]
+        assert "r1" in first[kind][0]
+        for path, sha in (first[kind], second[kind]):  # every published file still matches its hash
+            assert hashlib.sha256((settings.data_dir / path).read_bytes()).hexdigest() == sha
+    rows = (await db_session.execute(select(KpFile).where(KpFile.quote_id == q.id))).scalars().all()
+    assert {(r.kind, r.path, r.sha256) for r in rows} == {(k, *v) for k, v in second.items()}
+    assert not [p for p in (settings.data_dir / "kp").rglob("*") if ".staging" in p.name]
+
+
+@pytest.mark.skipif(soffice_binary() is None, reason="LibreOffice not installed (runs in the worker image)")
+async def test_pdf_of_both_mixed_vat_revisions_matches_the_persisted_amounts(db_session, settings):
+    deal_id = await _seed(db_session)
+    q1 = await create_quote(db_session, deal_id, settings, today=TODAY)
+    files1 = await issue_quote(db_session, q1, settings)
+    out1 = await quote_out(db_session, q1)
+    q2 = await edit_prices(db_session, deal_id, {1: D("10000.00")}, settings, base_revision=1, today=TODAY)
+    files2 = await issue_quote(db_session, q2, settings)
+    out2 = await quote_out(db_session, q2)
+    assert out1.total_with_vat != out2.total_with_vat
+    for files, out in ((files1, out1), (files2, out2)):
+        pdf = settings.data_dir / next(f.path for f in files if f.kind == "pdf")
+        text = re.sub(r"\s", "", " ".join(page.extract_text() for page in PdfReader(pdf).pages))
+        expected = [out.total_with_vat, out.vat_total]
+        expected += [ln.line_total for ln in out.lines]
+        expected += [ln.line_vat for ln in out.lines if ln.vat_mode != "exempt"]
+        for amount in expected:
+            assert re.sub(r"\s", "", fmt_money(amount)) in text, amount
+        assert "БезНДС" in text
+        other = out2 if out is out1 else out1
+        assert re.sub(r"\s", "", fmt_money(other.total_with_vat)) not in text

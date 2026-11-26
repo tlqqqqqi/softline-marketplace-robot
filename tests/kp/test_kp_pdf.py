@@ -38,3 +38,16 @@ def test_pdf_has_cyrillic_text(tmp_path):
     assert "Уважаемый заказчик" in text
     assert "Ромашка" in text
     assert "157" in text and "Итого" in text
+
+
+def test_an_old_pdf_left_in_place_is_not_accepted(tmp_path, monkeypatch):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    exe = bin_dir / "soffice"
+    exe.write_text("#!/bin/sh\nexit 0\n")  # "succeeds" without writing anything
+    exe.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
+    docx = render_docx(_doc(), tmp_path / "out" / "kp.docx")
+    (tmp_path / "out" / "kp.pdf").write_bytes(b"%PDF-old")
+    with pytest.raises(PdfUnavailable, match="new"):
+        convert_to_pdf(docx, tmp_path / "out")

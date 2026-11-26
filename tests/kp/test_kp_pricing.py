@@ -5,8 +5,16 @@ from decimal import Decimal
 
 import pytest
 
-from mprobot.kp.quote import LineInput, payment_terms_text, price_line, validity
-from mprobot.kp.render import kp_filename
+from mprobot.kp.quote import (
+    LineInput,
+    display_price,
+    gross_unit_price,
+    payment_terms_text,
+    price_line,
+    price_problem,
+    validity,
+)
+from mprobot.kp.render import fmt_price, kp_filename
 
 D = Decimal
 
@@ -76,3 +84,35 @@ def test_filename_is_ascii_safe():
     name = kp_filename("etpgpb", "ЗК/2026-15", "ООО «Ромашка и Ко»", 2)
     assert name == "KP_etpgpb_ZK-2026-15_romashka-i-ko_r2.docx"
     assert kp_filename("x", "1", None, 1, "pdf") == "KP_x_1_customer_r1.pdf"
+
+
+def test_ex_vat_override_keeps_precision_through_qty():
+    # 0.03 x 100 at 22%: rounding the gross unit first would give 4.00 gross / 3.28 ex VAT
+    a = price_line(_line(qty=D("100"), catalog_price=None, override_price=D("0.03")))
+    assert (a.unit_price, a.line_ex_vat, a.line_vat, a.line_total) == (D("0.03"), D("3.00"), D("0.66"), D("3.66"))
+
+
+def test_fractional_qty_line_and_displayed_unit_price():
+    line = _line(qty=D("0.5"), catalog_price=D("0.01"))
+    a = price_line(line)
+    assert a.line_total == D("0.01")  # 0.005 half up
+    assert display_price(gross_unit_price(line), line.qty, a.line_total) == D("0.01")  # not 0.01 / 0.5 = 0.02
+
+
+def test_displayed_unit_price_gains_digits_to_stay_consistent():
+    line = _line(qty=D("100"), catalog_price=None, override_price=D("0.03"))
+    a = price_line(line)
+    price = display_price(gross_unit_price(line), line.qty, a.line_total)
+    assert price == D("0.0366")
+    assert (price * line.qty).quantize(D("0.01")) == a.line_total
+    assert fmt_price(price) == "0,0366"
+    assert fmt_price(D("1234.5")) == "1\u00a0234,50"  # grouped with a no-break space
+
+
+def test_unknown_vat_basis_is_unpriced_unless_overridden():
+    assert price_line(_line(price_includes_vat=None)) is None
+    a = price_line(_line(price_includes_vat=None, override_price=D("10.00"), qty=D("2")))
+    assert (a.line_ex_vat, a.line_vat, a.line_total) == (D("20.00"), D("4.40"), D("24.40"))
+    # a 0% line has no basis question
+    assert price_line(_line(price_includes_vat=None, vat=D("0"))).line_total == D("100.00")
+    assert price_problem(_line(price_includes_vat=None)) == "A: не известно, включён ли НДС в цену"

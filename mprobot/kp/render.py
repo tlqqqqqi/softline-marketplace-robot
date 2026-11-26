@@ -1,7 +1,13 @@
 """Render a quote revision into the КП DOCX (and PDF), store the files and link them to the quote.
 
-The document shows prices with VAT, as the template does: «Цена» = line total / qty (exact for whole
-quantities, see quote.py), «Сумма» = line total, «В т.ч. НДС» = line VAT or «Без НДС» for exempt lines.
+The document shows prices with VAT, as the template does: «Цена» = the line's gross unit price from its
+snapshots (2 dp, more digits only when needed so that price x qty gives the sum), «Сумма» = line total,
+«В т.ч. НДС» = line VAT or «Без НДС» for exempt lines.
+
+Issue is two-phase: render into a fresh staging directory, then, under the deal lock, re-check that the
+revision is still the latest, not stale or superseded, built from the current lot version, and that the
+КП deadline has not passed by a fresh clock; only then move the files into an immutable per-attempt
+directory (`kp/<deal>/r<revision>-<attempt>/`) and write `kp_files` and the statuses.
 """
 
 from __future__ import annotations
@@ -9,12 +15,16 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import os
 import re
+import shutil
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
+from uuid import uuid4
 
 from docx import Document
 from docx.oxml.ns import qn
@@ -27,7 +37,13 @@ from mprobot.kp.pdf import PdfUnavailable, convert_to_pdf
 from mprobot.kp.quote import (
     MSK,
     QuoteError,
+    auto_gate,
+    current_quote,
     delivery_terms_text,
+    display_price,
+    gross_unit_price,
+    line_input,
+    lock_deal,
     lot_classification,
     money,
     payment_terms_text,
@@ -64,8 +80,8 @@ class KpDocument:
     vat_total: Decimal
 
 
-def fmt_money(value: Decimal) -> str:
-    whole, frac = f"{money(value):.2f}".split(".")
+def _group(text: str) -> str:
+    whole, frac = text.split(".")
     sign = "-" if whole.startswith("-") else ""
     digits = whole.lstrip("-")
     groups = []
@@ -73,6 +89,16 @@ def fmt_money(value: Decimal) -> str:
         groups.insert(0, digits[-3:])
         digits = digits[:-3]
     return f"{sign}{' '.join(groups)},{frac}"
+
+
+def fmt_money(value: Decimal) -> str:
+    return _group(f"{money(value):.2f}")
+
+
+def fmt_price(value: Decimal) -> str:
+    """A unit price: 2 dp, or as many as it carries (see quote.display_price)."""
+    places = max(2, -value.normalize().as_tuple().exponent)
+    return _group(f"{value:.{places}f}")
 
 
 def fmt_qty(value: Decimal) -> str:
@@ -106,33 +132,36 @@ def kp_filename(platform: str, external_id: str, customer: str | None, revision:
     return f"KP_{_slug(platform, 30) or 'platform'}_{ext_id}_{customer_slug}_r{revision}.{ext}"
 
 
+_PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
+_XML_INVALID = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
+def xml_safe(text: str) -> str:
+    """Drop characters XML 1.0 cannot carry (lxml refuses them); markup itself is escaped by lxml."""
+    return _XML_INVALID.sub("", text)
+
+
 def _replace_in(element, mapping: dict[str, str]) -> None:
+    """One pass per text node: known placeholders of the TEMPLATE text only; inserted text is never rescanned."""
+    def sub(m: re.Match) -> str:
+        return xml_safe(mapping[m.group(1)]) if m.group(1) in mapping else m.group(0)
+
     for t in element.iter(qn("w:t")):
         if t.text and "{" in t.text:
-            for key, value in mapping.items():
-                t.text = t.text.replace("{" + key + "}", value)
+            t.text = _PLACEHOLDER.sub(sub, t.text)
 
 
 def render_docx(doc: KpDocument, path: Path, template: Path = TEMPLATE_PATH) -> Path:
     if not doc.lines:
         raise QuoteError("в КП нет позиций")
     word = Document(str(template))
-    table = next(t for t in word.tables if t.rows[0].cells[0].text.strip() == "Артикул")
-    proto = table.rows[1]._tr
-    for line in doc.lines:
-        row = deepcopy(proto)
-        _replace_in(row, {
-            "sku": line.sku or "",
-            "name": line.name,
-            "qty": fmt_qty(line.qty),  # the template column has no unit
-            "price": fmt_money(line.price),
-            "total": fmt_money(line.total),
-            "vat": "Без НДС" if line.exempt else fmt_money(line.vat),
-        })
-        proto.addprevious(row)
-    proto.getparent().remove(proto)
-
-    mapping = {
+    body = word.element.body
+    if not any(line.exempt for line in doc.lines):
+        for p in word.paragraphs:
+            if "{vat_note}" in p.text:
+                p._element.getparent().remove(p._element)
+    # letter placeholders first, while the item row is still the bare prototype (its keys are left alone)
+    _replace_in(body, {
         "customer": doc.customer or "Заказчику",
         "date": fmt_date(doc.issued_on),
         "payment": doc.payment,
@@ -141,13 +170,21 @@ def render_docx(doc: KpDocument, path: Path, template: Path = TEMPLATE_PATH) -> 
         "grand_total": fmt_money(doc.total),
         "grand_vat": fmt_money(doc.vat_total),
         "vat_note": VAT_EXEMPT_NOTE,
-    }
-    body = word.element.body
-    if not any(line.exempt for line in doc.lines):
-        for p in word.paragraphs:
-            if "{vat_note}" in p.text:
-                p._element.getparent().remove(p._element)
-    _replace_in(body, mapping)
+    })
+    table = next(t for t in word.tables if t.rows[0].cells[0].text.strip() == "Артикул")
+    proto = table.rows[1]._tr
+    for line in doc.lines:
+        row = deepcopy(proto)
+        _replace_in(row, {
+            "sku": line.sku or "",
+            "name": line.name,
+            "qty": fmt_qty(line.qty),  # the template column has no unit
+            "price": fmt_price(line.price),
+            "total": fmt_money(line.total),
+            "vat": "Без НДС" if line.exempt else fmt_money(line.vat),
+        })
+        proto.addprevious(row)
+    proto.getparent().remove(proto)
     path.parent.mkdir(parents=True, exist_ok=True)
     word.save(str(path))
     return path
@@ -158,12 +195,13 @@ async def build_document(session: AsyncSession, quote: Quote, *, issued_on: date
         raise QuoteError("КП не готово: " + (quote.note or "не все позиции оценены"))
     deal = await session.get(Deal, quote.deal_id)
     lot = await session.get(Lot, deal.lot_id)
-    cls = await lot_classification(session, lot.id)
-    lines = [
-        KpLine(sku=ln.sku, name=ln.name, qty=ln.qty, unit=ln.unit, price=money(ln.line_total / ln.qty),
-               total=ln.line_total, vat=ln.line_vat, exempt=ln.vat_mode == "exempt")
-        for ln in await quote_lines(session, quote.id)
-    ]
+    cls = await lot_classification(session, lot.id, quote.lot_hash)
+    lines = []
+    for ln in await quote_lines(session, quote.id):
+        gross = gross_unit_price(line_input(ln))
+        price = display_price(gross, ln.qty, ln.line_total) if gross is not None else money(ln.line_total / ln.qty)
+        lines.append(KpLine(sku=ln.sku, name=ln.name, qty=ln.qty, unit=ln.unit, price=price, total=ln.line_total,
+                            vat=ln.line_vat, exempt=ln.vat_mode == "exempt"))
     created = quote.created_at or datetime.now(UTC)
     return KpDocument(
         customer=lot.customer_name, issued_on=issued_on or created.astimezone(MSK).date(),
@@ -186,35 +224,68 @@ async def _store(session: AsyncSession, quote: Quote, kind: str, path: Path, dat
     return row
 
 
-async def issue_quote(
-    session: AsyncSession, quote: Quote, settings: Settings, *, pdf: bool = True, now: datetime | None = None,
-) -> list[KpFile]:
-    """Render DOCX (+ PDF when LibreOffice is present), store `kp_files`, mark the quote issued.
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
 
-    Refuses a superseded or incomplete revision and a lot whose КП deadline has passed.
-    """
+
+async def _check_issuable(session: AsyncSession, quote: Quote, deal: Deal, lot: Lot, now: datetime) -> None:
     await session.refresh(quote)
     if quote.status == "superseded":
         raise QuoteError(f"ревизия {quote.revision} заменена более новой")
-    deal = await session.get(Deal, quote.deal_id)
-    lot = await session.get(Lot, deal.lot_id)
-    now = now or datetime.now(UTC)
+    if quote.status == "stale":
+        raise QuoteError(f"ревизия {quote.revision} устарела: закупка изменилась")
+    latest = await current_quote(session, quote.deal_id)
+    if latest is None or latest.id != quote.id:
+        raise QuoteError(f"ревизия {quote.revision} заменена более новой")
+    if quote.lot_hash != lot.content_hash:
+        raise QuoteError(f"закупка изменилась после расчёта ревизии {quote.revision}: пересчитайте КП")
+    if quote.source == "auto":
+        auto_gate(deal)
     if lot.kp_deadline is not None and lot.kp_deadline <= now:
         raise QuoteError("срок подачи КП истёк")
+
+
+async def issue_quote(
+    session: AsyncSession, quote: Quote, settings: Settings, *, pdf: bool = True,
+    clock: Callable[[], datetime] = _utcnow,
+) -> list[KpFile]:
+    """Render DOCX (+ PDF when LibreOffice is present), store `kp_files`, mark the quote issued.
+
+    Refuses a stale, superseded, not-latest or incomplete revision, one built from an older lot version,
+    an automatic one whose deal is no longer 5/5, and a lot whose КП deadline has passed (checked before
+    rendering and again, by a fresh `clock()`, under the deal lock right before publishing). Does not commit.
+    """
+    deal = await session.get(Deal, quote.deal_id, populate_existing=True)
+    lot = await session.get(Lot, deal.lot_id, populate_existing=True)
+    await _check_issuable(session, quote, deal, lot, clock())
     doc = await build_document(session, quote)
     data_dir = Path(settings.data_dir)
     folder = data_dir / "kp" / str(deal.id)
-    docx_path = await asyncio.to_thread(
-        render_docx, doc, folder / kp_filename(lot.platform, lot.external_id, lot.customer_name, quote.revision))
-    files = [await _store(session, quote, "docx", docx_path, data_dir)]
-    if pdf:
-        try:
-            pdf_path = await asyncio.to_thread(convert_to_pdf, docx_path, folder)
-            files.append(await _store(session, quote, "pdf", pdf_path, data_dir))
-        except PdfUnavailable as exc:
-            log.warning("КП %s r%s: PDF skipped: %s", deal.id, quote.revision, exc)
-    quote.status = "issued"
-    deal.kp_status = "ready"
-    deal.updated_at = now
-    await session.flush()
-    return files
+    staging = folder / f".staging-{uuid4().hex}"
+    try:
+        docx_path = await asyncio.to_thread(
+            render_docx, doc, staging / kp_filename(lot.platform, lot.external_id, lot.customer_name, quote.revision))
+        rendered = [("docx", docx_path)]
+        if pdf:
+            try:
+                rendered.append(("pdf", await asyncio.to_thread(convert_to_pdf, docx_path, staging)))
+            except PdfUnavailable as exc:
+                log.warning("КП %s r%s: PDF skipped: %s", deal.id, quote.revision, exc)
+
+        deal, lot = await lock_deal(session, quote.deal_id)
+        now = clock()
+        await _check_issuable(session, quote, deal, lot, now)
+        final = folder / f"r{quote.revision}-{uuid4().hex[:12]}"
+        final.mkdir(parents=True)
+        files = []
+        for kind, path in rendered:
+            target = final / path.name
+            os.replace(path, target)
+            files.append(await _store(session, quote, kind, target, data_dir))
+        quote.status = "issued"
+        deal.kp_status = "ready"
+        deal.updated_at = now
+        await session.flush()
+        return files
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
