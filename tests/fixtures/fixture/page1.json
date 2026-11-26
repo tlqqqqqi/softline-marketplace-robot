@@ -1,0 +1,69 @@
+{
+  "page": 1,
+  "lots": [
+    {
+      "id": "FX-1001",
+      "url": "https://fixture.example/lots/FX-1001",
+      "title": "Поставка лицензий антивирусного программного обеспечения Kaspersky Endpoint Security",
+      "customer": {"name": "ООО «Пример-Логистик»", "inn": "7701234567"},
+      "region": "г. Москва",
+      "nmc": "184500.00",
+      "nmc_with_vat": true,
+      "published_at": "2030-03-02T10:15:00+03:00",
+      "kp_deadline": "2030-03-10T18:00:00+03:00",
+      "procedure": "Запрос коммерческих предложений",
+      "msp_only": false,
+      "payment": "Оплата в течение 7 рабочих дней с даты подписания УПД",
+      "contract": "Договор поставки по форме заказчика",
+      "delivery": "Передача лицензий в течение 10 рабочих дней",
+      "kp_validity": "Срок действия КП не менее 30 дней",
+      "items": [
+        {"name": "Kaspersky Endpoint Security для бизнеса Расширенный, продление на 1 год", "qty": "50", "unit": "лицензия", "okpd2": "58.29.31.000"}
+      ],
+      "docs": [{"name": "Техническое задание.docx", "url": "https://fixture.example/files/FX-1001/tz.docx"}]
+    },
+    {
+      "id": "FX-1002",
+      "url": "https://fixture.example/lots/FX-1002",
+      "title": "Право использования ПО: Dr.Web и операционная система РЕД ОС",
+      "customer": {"name": "АО «Тестовый Завод»", "inn": "6601234560"},
+      "region": "Свердловская область",
+      "nmc": "96000",
+      "nmc_with_vat": false,
+      "published_at": "2030-03-03T09:00:00+05:00",
+      "kp_deadline": "2030-03-12T12:00:00+05:00",
+      "procedure": "Запрос цен",
+      "msp_only": null,
+      "payment": "Постоплата 30 календарных дней",
+      "contract": null,
+      "delivery": null,
+      "kp_validity": null,
+      "items": [
+        {"name": "Dr.Web Desktop Security Suite, 1 год", "qty": "20", "unit": "ПК", "unit_price": "1500.00", "okpd2": "58.29.31.000"},
+        {"name": "РЕД ОС, редакция Рабочая станция, бессрочная", "qty": "5", "unit": "шт", "okpd2": "58.29.11.000"}
+      ],
+      "docs": []
+    },
+    {
+      "id": "FX-1003",
+      "url": "https://fixture.example/lots/FX-1003",
+      "title": "Лицензии на офисное программное обеспечение МойОфис",
+      "customer": {"name": "МУП «Водоканал-Пример»", "inn": null},
+      "region": null,
+      "nmc": null,
+      "nmc_with_vat": null,
+      "published_at": null,
+      "kp_deadline": "2030-03-15T15:00:00+00:00",
+      "procedure": "Запрос КП",
+      "msp_only": true,
+      "payment": null,
+      "contract": null,
+      "delivery": null,
+      "kp_validity": null,
+      "items": [
+        {"name": "МойОфис Стандартный, бессрочная лицензия", "qty": "12", "unit": "шт"}
+      ],
+      "docs": []
+    }
+  ]
+}
