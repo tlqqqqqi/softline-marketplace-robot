@@ -3,7 +3,11 @@ from sqlalchemy import func, select, update
 from mprobot.config import Settings
 from mprobot.core import stages
 from mprobot.db.models import Lot, Platform
+from mprobot.sources.platforms.fixture import DESCRIPTOR
 from mprobot.worker import Worker
+
+# real plugins would make live calls; worker tests run on the offline fixture platform only
+OFFLINE = {"fixture": DESCRIPTOR}
 
 
 async def test_run_once_collects_enabled_platforms_and_runs_registered_steps(session_factory):
@@ -13,7 +17,8 @@ async def test_run_once_collects_enabled_platforms_and_runs_registered_steps(ses
         seen.append(lot.external_id)
         lot.stage = stages.PREFILTERED
 
-    worker = Worker(Settings(_env_file=None), session_factory, handlers={"prefilter": prefilter})
+    worker = Worker(Settings(_env_file=None), session_factory, handlers={"prefilter": prefilter},
+                    descriptors=OFFLINE)
     await worker.run_once()  # fixture platform is seeded disabled: nothing collected
     async with session_factory() as s:
         assert (await s.execute(select(func.count()).select_from(Lot))).scalar_one() == 0
@@ -32,7 +37,8 @@ async def test_step_failure_is_recorded_on_the_lot(session_factory):
     async def boom(session, lot, settings):
         raise RuntimeError("bad")
 
-    worker = Worker(Settings(_env_file=None), session_factory, handlers={"prefilter": boom})
+    worker = Worker(Settings(_env_file=None), session_factory, handlers={"prefilter": boom},
+                    descriptors=OFFLINE)
     await worker.seed_platforms()
     async with session_factory() as s, s.begin():
         await s.execute(update(Platform).where(Platform.name == "fixture").values(enabled=True))
@@ -88,7 +94,8 @@ async def test_handler_logging_an_llm_call_does_not_deadlock(session_factory):
                         schema_name="s", parse=lambda d: d["x"])
         lot.stage = stages.PREFILTERED
 
-    worker = Worker(Settings(_env_file=None), session_factory, handlers={"prefilter": classify})
+    worker = Worker(Settings(_env_file=None), session_factory, handlers={"prefilter": classify},
+                    descriptors=OFFLINE)
     await worker.seed_platforms()
     async with session_factory() as s, s.begin():
         await s.execute(update(Platform).where(Platform.name == "fixture").values(enabled=True))
