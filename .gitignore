@@ -21,3 +21,4 @@ handoffs/
 crawl/recon/
 crawl/families.jsonl
 crawl/drive/
+.worktrees/
