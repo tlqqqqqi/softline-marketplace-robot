@@ -68,7 +68,7 @@ class Settings(BaseSettings):
     smtp_user: str = "resend"
     smtp_password: SecretStr = SecretStr("")  # Resend API key
     mail_from: str = ""
-    mail_to: str = ""  # comma-separated recipients
+    recipient: str = ""  # RECIPIENT: report e-mail recipient(s), comma-separated; empty = e-mail off
     daily_mail_hour_msk: int = 9
     telegram_bot_token: SecretStr = SecretStr("")
     telegram_chat_id: str = ""
@@ -79,9 +79,22 @@ class Settings(BaseSettings):
     web_session_secret: SecretStr = SecretStr("")
     public_base_url: str = ""
 
+    # Missing optional secrets switch the feature off instead of crashing the process.
     @property
     def mail_recipients(self) -> list[str]:
-        return [r.strip() for r in self.mail_to.split(",") if r.strip()]
+        return [r.strip() for r in self.recipient.split(",") if r.strip()]
+
+    @property
+    def email_enabled(self) -> bool:
+        return bool(self.mail_recipients and self.smtp_password.get_secret_value() and self.mail_from)
+
+    @property
+    def telegram_enabled(self) -> bool:
+        return bool(self.telegram_bot_token.get_secret_value() and self.telegram_chat_id)
+
+    @property
+    def llm_enabled(self) -> bool:
+        return bool(self.openrouter_api_key.get_secret_value())
 
 
 @lru_cache(maxsize=1)

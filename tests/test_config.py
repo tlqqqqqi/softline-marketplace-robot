@@ -54,3 +54,17 @@ def test_env_example_copied_verbatim_is_loadable(tmp_path):
     env.write_text((ROOT / ".env.example").read_text())
     s = Settings(_env_file=env)
     assert s.fit_threshold == 4 and s.llm_small_effort is None
+
+
+def test_missing_optional_secrets_switch_features_off():
+    s = _settings()
+    assert not s.email_enabled and not s.telegram_enabled and not s.llm_enabled
+
+
+def test_owner_variable_names_are_read(monkeypatch):
+    monkeypatch.setenv("RECIPIENT", "a@example.com, b@example.com")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "1:x")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    s = _settings()
+    assert s.mail_recipients == ["a@example.com", "b@example.com"]
+    assert s.llm_enabled and not s.telegram_enabled  # chat id still missing

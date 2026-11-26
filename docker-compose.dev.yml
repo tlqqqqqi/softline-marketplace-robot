@@ -1,0 +1,15 @@
+# One shared dev Postgres for the main checkout and every worktree (each gets its own database,
+# see scripts/bootstrap.sh). Data lives in tmpfs: a restart wipes it, bootstrap recreates it.
+name: mprobot-dev
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mprobot
+      POSTGRES_PASSWORD: mprobot
+      POSTGRES_DB: mprobot
+    ports:
+      - "127.0.0.1:5433:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
