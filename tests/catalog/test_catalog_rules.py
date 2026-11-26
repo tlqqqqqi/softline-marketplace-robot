@@ -1,10 +1,13 @@
 import pytest
 
 from mprobot.catalog.rules import (
+    SeatNeed,
+    band_fits,
     detect_vendor_slugs,
     extract_articles,
     license_type,
     seat_band,
+    seat_need,
     sku_norm,
     term_info,
 )
@@ -47,6 +50,10 @@ def test_term_info(text, months, perpetual):
     ("Предоставление доступа к сервисам Яндекс 360 для бизнеса, тариф Продвинутый", "new", "subscription"),
     ("Сертификат на сопровождение Кибер Бэкап. Продление", "new", "renewal"),
     ("Лицензия Microsoft Office LTSC Professional Plus 2021", None, None),
+    ("Продлённая лицензия Kaspersky Endpoint Security на 1 год", "new", "renewal"),
+    ("Продлённая лицензия Kaspersky Endpoint Security на 1 год", None, "renewal"),
+    ("Продление лицензии Dr.Web на 1 год", None, "renewal"),
+    ("Новая лицензия Kaspersky Endpoint Security", None, "new"),
     ("Неисключительное право использования СКЗИ КриптоПро CSP 5.0 (бессрочная лицензия)", None, "new"),
 ])
 def test_license_type(text, default, kind):
@@ -88,3 +95,22 @@ def test_extract_articles_finds_store_articles_and_skips_words():
 ])
 def test_detect_vendor(text, hint, slugs):
     assert detect_vendor_slugs(text, hint) == slugs
+
+
+@pytest.mark.parametrize("seats, lo, hi, need, fits", [
+    (None, 100, 150, SeatNeed(150, 249, True), False),  # an offer capped at 150 does not cover 150-249
+    (None, 150, 249, SeatNeed(150, 249, True), True),
+    (None, 1, None, SeatNeed(150, 249, True), True),
+    ((67, 67), 1, 1, SeatNeed(67, 67, True), True),
+    ((67, 67), 1, 1, SeatNeed(1, 1, False), None),  # order quantity is not a package size
+    ((5, 9), 1, 1, SeatNeed(150, 249, True), False),
+    (None, None, None, SeatNeed(5, 5, True), None),
+])
+def test_band_fits_covers_the_whole_requested_interval(seats, lo, hi, need, fits):
+    assert band_fits(seats, lo, hi, need) == fits
+
+
+def test_seat_need_keeps_the_interval_and_where_it_came_from():
+    assert seat_need("KES на 24 месяца, 150-249 узлов", 1) == SeatNeed(150, 249, True)
+    assert seat_need("KES на 24 месяца", 180) == SeatNeed(180, 180, False)
+    assert seat_need("KES", None) is None

@@ -98,10 +98,68 @@ async def test_candidate_carries_price_vat_band_for_the_picker(catalog):
 
 async def test_inactive_and_on_request_rows_are_hidden(catalog, tmp_path):
     from sqlalchemy import text
-    await catalog.execute(text("UPDATE catalog_skus SET raw = raw || '{\"inactive\": true}' "
-                               "WHERE sku = 'LBW-BC-12M-67-B3'"))
+    await catalog.execute(text("UPDATE catalog_skus SET active = false WHERE sku = 'LBW-BC-12M-67-B3'"))
     cands = await shortlist(catalog, "Dr.Web LBW-BC-12M-67-B3", 1)
     assert "LBW-BC-12M-67-B3" not in {c.sku for c in cands}
     assert all(not c.on_request for c in await shortlist(catalog, "Яндекс 360", 1, limit=200))
     shown = await shortlist(catalog, "Яндекс 360", 1, limit=200, include_on_request=True)
     assert any(c.on_request and c.price is None for c in shown)
+
+
+async def _clone(session, src_sku: str, **changes) -> None:
+    """Insert a copy of the offer with `src_sku`, under a new offer id, with some columns changed."""
+    from sqlalchemy import select
+
+    from mprobot.db.models import CatalogSku
+    src = (await session.execute(select(CatalogSku).where(CatalogSku.sku == src_sku).limit(1))).scalar_one()
+    cols = {c.name: getattr(src, c.key) for c in CatalogSku.__table__.columns if c.name != "id"}
+    cols.update(changes)
+    session.add(CatalogSku(**cols))
+    await session.flush()
+
+
+async def test_normalised_key_collision_prefers_the_literal_article(catalog):
+    # 'LBW-BC12M-67B3' normalises to the same key as the real 'LBW-BC-12M-67-B3'
+    await _clone(catalog, "LBW-BC-12M-67-B3", offer_id="clash-1", licence_id=None, sku="LBW-BC12M-67B3")
+    cands = await shortlist(catalog, "Dr.Web LBW-BC-12M-67-B3", 1)
+    exact = [c for c in cands if c.match != "trgm"]
+    assert [c.sku for c in exact] == ["LBW-BC-12M-67-B3"] and exact[0].score == 1.0
+
+
+async def test_unresolved_collision_is_flagged_ambiguous(catalog):
+    await _clone(catalog, "KL4210RASDQ", offer_id="clash-2", licence_id=None, family="other-family")
+    cands = await shortlist(catalog, "Поставка KL4210RASDQ, 180 узлов", 180)
+    tied = [c for c in cands if c.sku == "KL4210RASDQ"]
+    assert len(tied) == 2 and all(c.match == "exact_ambiguous" and c.score < 1.0 for c in tied)
+
+
+async def test_collision_resolved_by_vendor_and_band(catalog):
+    await _clone(catalog, "KL4210RASDQ", offer_id="clash-3", licence_id=None, vendor_slug="drweb", vendor="X")
+    by_vendor = await shortlist(catalog, "Kaspersky KL4210RASDQ, 180 узлов", 180)
+    assert [c.offer_id for c in by_vendor if c.match != "trgm"] == ["503598"]
+    await _clone(catalog, "KL4210RASDQ", offer_id="clash-4", licence_id=None, min_qty=10, max_qty=14)
+    by_band = await shortlist(catalog, "Kaspersky KL4210RASDQ, 180 узлов", 180)
+    assert [c.offer_id for c in by_band if c.match != "trgm"] == ["503598"]
+
+
+async def test_vendor_hint_wildcards_are_literal(catalog):
+    from mprobot.catalog.search import _vendor_slugs
+    assert await _vendor_slugs(catalog, "что-то", "%") == []
+    assert await _vendor_slugs(catalog, "что-то", "_") == []
+
+
+async def test_nonsense_line_returns_nothing_and_settings_do_not_leak(catalog):
+    from sqlalchemy import text
+    before = (await catalog.execute(text("SHOW statement_timeout"))).scalar_one()
+    assert await shortlist(catalog, "qqqzzz xxyyww", 1) == []
+    huge = "Kaspersky Endpoint Security " + "ж" * 100_000
+    await shortlist(catalog, huge, 1)  # capped, does not blow up
+    assert (await catalog.execute(text("SHOW statement_timeout"))).scalar_one() == before
+
+
+async def test_requested_interval_filters_the_shortlist(catalog):
+    cands = await shortlist(catalog, "Kaspersky Endpoint Security для бизнеса – Расширенный Plus, продление, "
+                                     "на 24 месяца, 150-249 узлов", 1)
+    banded = [c for c in cands if c.seats is None and c.max_qty is not None]
+    assert banded and all(c.min_qty <= 150 and 249 <= c.max_qty for c in banded if c.band_ok)
+    assert all(c.band_ok is not False for c in cands)

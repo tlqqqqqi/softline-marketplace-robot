@@ -1,9 +1,13 @@
 """Script shortlist of store offers for one request line (the LLM picks from it).
 
-Order: (a) exact article found in the text (sku_norm), (b) pg_trgm similarity on the offer name within the
-vendor when one is known (hint or detected in the text), vendor-neutral otherwise, then (c) a quantity-band
-filter (min_qty..max_qty, or the seat count in the name: 'на 67 ПК', '112 пользователей'). Term and licence
-type agreement re-rank the trigram pool. Inactive offers are never returned; on-request rows only on demand.
+Order: (a) exact article found in the text (sku_norm). Several offers can share one normalised key
+(separator removal collapses articles; one article sits in several families/bands): a literal article match
+wins, then the known vendor and the quantity band narrow the group; offers still tied are returned as
+match='exact_ambiguous' with score < 1.0. (b) pg_trgm similarity on the offer name, prefiltered by the trigram
+index (`name % :q`), within the vendor when one is known (hint or detected in the text), vendor-neutral
+otherwise, then (c) a quantity-band filter (min_qty..max_qty, or the seat count in the name: 'на 67 ПК').
+Term and licence type agreement re-rank the trigram pool. Inactive offers are never returned; on-request rows
+only on demand. Every query is LIMITed and runs under a local statement timeout; inputs are length-capped.
 """
 
 from __future__ import annotations
@@ -17,15 +21,23 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.catalog.rules import (
+    SeatNeed,
     band_fits,
     detect_vendor_slugs,
     extract_articles,
     license_type,
-    requested_seats,
+    seat_need,
     term_info,
 )
 
 POOL = 300  # trigram pool per query before re-ranking
+EXACT_LIMIT = 100  # rows per exact-article query
+VENDOR_LIMIT = 20  # vendor slugs from the fallback lookup
+MAX_TEXT = 2000  # characters of a request line we look at
+MAX_HINT = 200
+TRGM_THRESHOLD = "0.05"  # pg_trgm.similarity_threshold for the `%` prefilter (long request vs short name)
+STATEMENT_TIMEOUT = "5s"
+AMBIGUOUS_SCORE = 0.95
 
 # request wording -> store wording (applied to the query only)
 _EXPANSIONS: tuple[tuple[re.Pattern, str], ...] = (
@@ -39,8 +51,8 @@ _EXPANSIONS: tuple[tuple[re.Pattern, str], ...] = (
 )
 
 _COLUMNS = ("offer_id, sku, name, vendor, family, price, vat, min_qty, max_qty, on_request, term_months, "
-            "license_type, url, raw->'seats' AS seats, coalesce((raw->>'perpetual')::boolean, false) AS perpetual")
-_ACTIVE = "coalesce(raw->>'inactive', 'false') <> 'true'"
+            "license_type, url, vendor_slug, raw->'seats' AS seats, coalesce(perpetual, false) AS perpetual")
+_ACTIVE = "active"
 
 
 @dataclass(frozen=True)
@@ -61,7 +73,7 @@ class Candidate:
     on_request: bool
     url: str | None
     score: float  # 0..1; 1.0 = exact article
-    match: str  # 'article' | 'trgm'
+    match: str  # 'article' | 'exact_ambiguous' | 'trgm'
     band_ok: bool | None  # does the offer cover the requested seats (None = cannot tell)
 
     @property
@@ -91,7 +103,7 @@ def normalize_query(item_text: str) -> str:
     return " ".join(q.lower().split())
 
 
-def _candidate(row, score: float, match: str, need: int | None) -> Candidate:
+def _candidate(row, score: float, match: str, need: SeatNeed | None) -> Candidate:
     seats = tuple(row.seats) if row.seats else None
     return Candidate(
         offer_id=row.offer_id, sku=row.sku, name=row.name, vendor=row.vendor, family=row.family,
@@ -141,43 +153,96 @@ def _attribute_bonus(row, want_type: str | None, want_term: int | None, want_per
     return bonus
 
 
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 async def _vendor_slugs(session: AsyncSession, item_text: str, vendor_hint: str | None) -> list[str]:
     slugs = detect_vendor_slugs(item_text, vendor_hint)
-    if not slugs and vendor_hint:
+    hint = (vendor_hint or "").strip()
+    if not slugs and hint:
         found = (await session.execute(text(
-            "SELECT DISTINCT raw->>'vendor_slug' FROM catalog_skus WHERE vendor ILIKE :v OR raw->>'vendor_slug' = :s"
-        ), {"v": f"%{vendor_hint.strip()}%", "s": vendor_hint.strip().lower()})).scalars().all()
-        slugs = {s for s in found if s}
+            "SELECT DISTINCT vendor_slug FROM catalog_skus WHERE vendor_slug IS NOT NULL "
+            "AND (vendor ILIKE :v ESCAPE '\\' OR vendor_slug = :s) LIMIT :n"
+        ), {"v": f"%{_escape_like(hint)}%", "s": hint.lower(), "n": VENDOR_LIMIT})).scalars().all()
+        slugs = set(found)
     return sorted(slugs)
+
+
+_LOOKALIKE = str.maketrans("АВСЕНКМОРТХУ", "ABCEHKMOPTXY")
+
+
+def _literal(sku: str, text_upper: str) -> bool:
+    """The article as the store writes it appears verbatim in the request (case and Cyrillic look-alikes aside)."""
+    sku = sku.strip().upper().translate(_LOOKALIKE)
+    return bool(sku) and re.search(r"(?<![0-9A-Z])" + re.escape(sku) + r"(?![0-9A-Z])", text_upper) is not None
+
+
+def _exact_candidates(rows, item_text: str, slugs: list[str], need: SeatNeed | None) -> list[Candidate]:
+    """Resolve each normalised key to one offer, or flag the tie as ambiguous."""
+    text_upper = item_text.upper().translate(_LOOKALIKE)
+    groups: dict[str, list] = {}
+    for row in rows:
+        groups.setdefault(row.sku_norm, []).append(row)
+    out: list[Candidate] = []
+    for _key, group in groups.items():
+        narrowed = [r for r in group if _literal(r.sku, text_upper)] or group
+        if slugs:
+            narrowed = [r for r in narrowed if r.vendor_slug in slugs] or narrowed
+        cands = [_candidate(r, 1.0, "article", need) for r in narrowed]
+        cands = [c for c in cands if c.band_ok is not False] or cands
+        if len(cands) == 1:
+            out.extend(cands)
+        else:
+            out.extend(_candidate(r, AMBIGUOUS_SCORE, "exact_ambiguous", need)
+                       for r in narrowed if r.offer_id in {c.offer_id for c in cands})
+    out.sort(key=lambda c: (-c.score, c.offer_id))
+    return out
 
 
 async def shortlist(session: AsyncSession, item_text: str, qty: float | int | None, vendor_hint: str | None = None,
                     limit: int = 20, *, include_on_request: bool = False) -> list[Candidate]:
-    need = requested_seats(item_text, qty)
+    item_text = (item_text or "")[:MAX_TEXT]
+    vendor_hint = vendor_hint[:MAX_HINT] if vendor_hint else vendor_hint
+    # a savepoint scopes the local settings: released on success (then restored), rolled back on a timeout
+    async with session.begin_nested():
+        prev_timeout = (await session.execute(text("SELECT current_setting('statement_timeout')"))).scalar_one()
+        prev_threshold = (await session.execute(text(
+            "SELECT current_setting('pg_trgm.similarity_threshold')"))).scalar_one()
+        await session.execute(text("SELECT set_config('statement_timeout', :v, true), "
+                                   "set_config('pg_trgm.similarity_threshold', :t, true)"),
+                              {"v": STATEMENT_TIMEOUT, "t": TRGM_THRESHOLD})
+        out = await _shortlist(session, item_text, qty, vendor_hint, limit, include_on_request)
+        await session.execute(text("SELECT set_config('statement_timeout', :v, true), "
+                                   "set_config('pg_trgm.similarity_threshold', :t, true)"),
+                              {"v": prev_timeout, "t": prev_threshold})
+    return out
+
+
+async def _shortlist(session: AsyncSession, item_text: str, qty: float | int | None, vendor_hint: str | None,
+                     limit: int, include_on_request: bool) -> list[Candidate]:
+    need = seat_need(item_text, qty)
     term = term_info(item_text)
     want_type = license_type(item_text, default=None)
     visible = _ACTIVE if include_on_request else f"{_ACTIVE} AND NOT on_request"
+    slugs = await _vendor_slugs(session, item_text, vendor_hint)
 
     out: list[Candidate] = []
-    seen: set[str] = set()
-
     articles = extract_articles(item_text)
     if articles:
         rows = (await session.execute(text(
-            f"SELECT {_COLUMNS} FROM catalog_skus WHERE {visible} AND sku_norm = ANY(:a) ORDER BY offer_id"
-        ), {"a": articles})).all()
-        for row in rows:
-            out.append(_candidate(row, 1.0, "article", need))
-            seen.add(row.offer_id)
+            f"SELECT {_COLUMNS}, sku_norm FROM catalog_skus WHERE {visible} AND sku_norm = ANY(:a) "
+            f"ORDER BY offer_id LIMIT :n"
+        ), {"a": articles, "n": EXACT_LIMIT})).all()
+        out.extend(_exact_candidates(rows, item_text, slugs, need))
+    seen = {c.offer_id for c in out}
 
     query = normalize_query(item_text)
-    slugs = await _vendor_slugs(session, item_text, vendor_hint)
-    where = visible + (" AND raw->>'vendor_slug' = ANY(:v)" if slugs else "")
+    where = visible + " AND name % :q" + (" AND vendor_slug = ANY(:v)" if slugs else "")
     rows = (await session.execute(text(
         f"SELECT {_COLUMNS}, similarity(name, :q) AS sim FROM catalog_skus WHERE {where} "
         f"ORDER BY sim DESC, offer_id LIMIT :pool"
     ), {"q": query, "v": slugs, "pool": POOL})).all()
-
     rows = [r for r in rows if r.offer_id not in seen]
     overlap = _weighted_overlap(_stems(query), [r.name for r in rows])
     pool: list[Candidate] = []

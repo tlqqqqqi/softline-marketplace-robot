@@ -67,12 +67,18 @@ _TYPE_RULES: tuple[tuple[str, re.Pattern], ...] = (
 )
 
 
+def fold_yo(text: str) -> str:
+    """'ё' -> 'е' so 'продлённая' and 'продленная' classify alike."""
+    return text.replace("ё", "е").replace("Ё", "Е")
+
+
 def license_type(text: str, *, default: str | None = "new") -> str | None:
     """First matching rule in priority order: renewal > upgrade > support > subscription > new.
 
     Store offers default to 'new' (a series titled just 'Лицензия' is a new licence by omission);
     request lines pass default=None, because buyers rarely say 'new'.
     """
+    text = fold_yo(text)
     for kind, rx in _TYPE_RULES:
         if rx.search(text):
             return kind
@@ -183,26 +189,48 @@ def detect_vendor_slugs(text: str, hint: str | None = None) -> set[str]:
 
 # --- quantity band --------------------------------------------------------------------------------
 
-def requested_seats(item_text: str, qty: float | int | None) -> int | None:
-    """Seats the buyer needs: a count stated in the line ('на 67 рабочих мест') beats the line quantity."""
+@dataclass(frozen=True)
+class SeatNeed:
+    """Seats the buyer needs, as an interval ('150-249 узлов' stays 150..249).
+
+    `stated` = the count is written in the line text; otherwise it comes from the line quantity, which may
+    be a number of packages rather than seats.
+    """
+    lo: int
+    hi: int
+    stated: bool
+
+    def __str__(self) -> str:
+        return str(self.lo) if self.lo == self.hi else f"{self.lo}-{self.hi}"
+
+
+def seat_need(item_text: str, qty: float | int | None) -> SeatNeed | None:
+    """A seat count stated in the line ('на 67 рабочих мест') beats the line quantity."""
     band = seat_band(item_text)
     if band:
-        return band[0]
+        return SeatNeed(band[0], band[1], stated=True)
     if qty is None:
         return None
-    return int(qty) if float(qty) == int(qty) and qty > 0 else None
+    if float(qty) == int(qty) and qty > 0:
+        return SeatNeed(int(qty), int(qty), stated=False)
+    return None
 
 
 def band_fits(seats: tuple[int, int] | list[int] | None, min_qty: int | None, max_qty: int | None,
-              need: int | None) -> bool | None:
-    """Does an offer cover `need` seats? Package offers carry the seat count in the name ('на 67 ПК',
-    priced per package, max_qty often 1); band offers carry it in min_qty..max_qty (priced per seat).
-    None = cannot tell."""
+              need: SeatNeed | None) -> bool | None:
+    """Does an offer cover the whole requested interval? None = cannot tell.
+
+    Package offers carry the package size in the name ('на 67 ПК', priced per package, max_qty often 1):
+    only a seat count stated in the request is compared with it, never the order quantity. Band offers carry
+    min_qty..max_qty (priced per seat) and must cover need.lo..need.hi.
+    """
     if need is None:
         return None
     if seats:
+        if not need.stated:
+            return None
         lo, hi = seats
-        return lo <= need <= hi
+        return lo <= need.lo and need.hi <= hi
     if min_qty is None and max_qty is None:
         return None
-    return (min_qty or 0) <= need <= (max_qty if max_qty is not None else need)
+    return (min_qty or 0) <= need.lo and need.hi <= (max_qty if max_qty is not None else need.hi)

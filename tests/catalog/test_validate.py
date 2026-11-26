@@ -46,11 +46,76 @@ def test_band_offer_checks_min_max_against_seats():
     assert v.verdict == "fail" and "180" in v.checks["quantity"].reason
 
 
-def test_unstated_request_attributes_give_unknown_not_pass():
+def test_unstated_request_attributes_pass_with_a_note():
     v = validate_pick("Kaspersky Endpoint Security для бизнеса Расширенный", None,
                       offer(seats=None, min_qty=None, max_qty=None))
-    assert v.verdict == "unknown"
-    assert {k for k, c in v.checks.items() if c.verdict == "unknown"} == {"license_type", "term", "quantity"}
+    assert v.verdict == "pass"
+    assert all(v.checks[k].verdict == "pass" and v.checks[k].note for k in ("license_type", "term", "quantity"))
+    assert any("срок" in r for r in v.reasons) and len(v.reasons) == 3
+
+
+def test_request_without_term_passes_a_12_month_offer():
+    v = validate_pick("Продление Kaspersky Endpoint Security, 180 узлов", 180,
+                      offer(term_months=12, seats=None, min_qty=150, max_qty=249))
+    assert v.checks["term"].verdict == "pass" and v.verdict == "pass"
+
+
+def test_one_year_request_fails_a_perpetual_offer():
+    perpetual = offer(license_type="new", term_months=None, perpetual=True, seats=None, min_qty=1, max_qty=9999)
+    v = validate_pick("Лицензия СКЗИ КриптоПро CSP 5.0 на 1 год", 20, perpetual)
+    assert v.verdict == "fail" and v.checks["term"].verdict == "fail"
+
+
+def test_renewal_request_fails_a_new_offer():
+    v = validate_pick("Продление лицензии Dr.Web на 67 ПК, 12 мес.", 1, offer(license_type="new"))
+    assert v.verdict == "fail" and v.checks["license_type"].verdict == "fail"
+
+
+def test_perpetual_offer_with_12_months_of_updates_is_not_a_12_month_licence():
+    # RED OS: 'Бессрочная лицензия ... Включает 1 год гарантии (уровень обновлений 1)'
+    redos = offer(license_type="new", term_months=12, perpetual=True, seats=None, min_qty=1, max_qty=9999)
+    v = validate_pick("Лицензия РЕД ОС Рабочая станция сроком на 12 месяцев", 10, redos)
+    assert v.checks["term"].verdict == "fail"
+    # the request speaks about updates/support: cannot tell which right is meant
+    v = validate_pick("РЕД ОС Рабочая станция с обновлениями на 12 месяцев", 10, redos)
+    assert v.checks["term"].verdict == "unknown"
+    # and vice versa: a perpetual request with 12 months of updates vs a 12-month subscription
+    sub = offer(license_type="new", term_months=12, perpetual=False, seats=None, min_qty=1, max_qty=9999)
+    v = validate_pick("РЕД ОС бессрочная лицензия с обновлениями на 12 мес.", 10, sub)
+    assert v.checks["term"].verdict == "fail"
+    assert validate_pick("РЕД ОС бессрочная лицензия с обновлениями на 12 мес.", 10, redos).checks[
+        "term"].verdict == "pass"
+    v = validate_pick("РЕД ОС бессрочная лицензия с обновлениями на 24 мес.", 10, redos)
+    assert v.checks["term"].verdict == "fail"
+
+
+def test_requested_seat_interval_must_be_covered_by_the_band():
+    text = "Kaspersky Endpoint Security продление на 24 месяца, 150-249 узлов"
+    capped = offer(term_months=24, seats=None, min_qty=100, max_qty=150)
+    assert validate_pick(text, 1, capped).checks["quantity"].verdict == "fail"
+    full = offer(term_months=24, seats=None, min_qty=150, max_qty=249)
+    assert validate_pick(text, 1, full).checks["quantity"].verdict == "pass"
+
+
+def test_order_quantity_is_not_a_package_size():
+    # 1 package of 'на 67 ПК' ordered, the line states no seat count: cannot tell, never a fail
+    pkg = offer(seats=(67, 67))
+    assert validate_pick("Продление Dr.Web Desktop Security Suite, 12 мес.", 1, pkg).checks[
+        "quantity"].verdict == "unknown"
+
+
+@pytest.mark.parametrize("customer, verdict", [
+    ("", "unknown"),
+    ("ООО «Ромашка»", "unknown"),
+    ("ФГБОУ ВО «Московский государственный университет»", "pass"),
+    ("МБОУ СОШ № 5 г. Тулы", "pass"),
+    ("ГБПОУ «Колледж связи № 54»", "pass"),
+    ("Муниципальное бюджетное образовательное учреждение", "pass"),
+])
+def test_academic_eligibility_comes_from_buyer_evidence_only(customer, verdict):
+    academic = offer(name="Kaspersky ... Продление академической лицензии", seats=(67, 67))
+    item = DRWEB + " (академическая лицензия, для образовательных учреждений)"
+    assert validate_pick(item, 1, academic, customer_text=customer).checks["audience"].verdict == verdict
 
 
 def test_perpetual_request():
@@ -73,6 +138,8 @@ async def test_validates_a_loaded_catalog_row(db_session):
     academic = validate_pick(KES, 180, OfferFacts.from_row(rows["KL4210RASDQ"]))
     assert academic.verdict == "unknown" and academic.checks["audience"].verdict == "unknown"
     assert validate_pick(KES + " для образовательного учреждения", 180,
-                         OfferFacts.from_row(rows["KL4210RASDQ"])).verdict == "pass"
+                         OfferFacts.from_row(rows["KL4210RASDQ"])).verdict == "unknown"
+    assert validate_pick(KES, 180, OfferFacts.from_row(rows["KL4210RASDQ"]),
+                         customer_text="ФГАОУ ВО «Уральский федеральный университет»").verdict == "pass"
     v = validate_pick(KES, 180, OfferFacts.from_row(rows["KL4210RASDS"]))  # Лицензия Base = new, not renewal
     assert v.verdict == "fail" and v.checks["license_type"].verdict == "fail"

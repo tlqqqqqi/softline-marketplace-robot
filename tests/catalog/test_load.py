@@ -1,5 +1,6 @@
 import gzip
 import json
+import os
 import subprocess
 from decimal import Decimal
 from pathlib import Path
@@ -41,14 +42,16 @@ async def test_load_maps_fields_and_derives_term_type_norm(db_session):
     assert drweb.price == Decimal("70392.83") and drweb.vat == Decimal("0")
     assert drweb.term_months == 12 and drweb.license_type == "renewal"
     assert drweb.vendor == "Доктор Веб" and drweb.family == "drweb-desktop-security-suite"
-    assert drweb.raw["vendor_slug"] == "drweb" and drweb.raw["seats"] == [67, 67]
+    assert drweb.vendor_slug == "drweb" and (drweb.seat_min, drweb.seat_max) == (67, 67)
+    assert drweb.active is True and drweb.perpetual is False
+    assert drweb.price_includes_vat is True  # Russian retail prices include VAT
 
     kes = await _by_offer(db_session, "503598")  # KL4210RASDQ, renewal lives in the series title only
     assert kes.license_type == "renewal" and kes.term_months == 24
     assert (kes.min_qty, kes.max_qty) == (150, 249) and kes.vat is None
 
     csp = await _by_offer(db_session, "410137")  # +0257017
-    assert csp.license_type == "new" and csp.term_months is None and csp.raw["perpetual"] is True
+    assert csp.license_type == "new" and csp.term_months is None and csp.perpetual is True
 
     tls = await _by_offer(db_session, "411895")
     assert tls.license_type == "support" and tls.term_months == 12 and tls.vat == Decimal("0.22")
@@ -61,7 +64,7 @@ async def test_families_without_offers_become_on_request_rows(db_session):
     assert stats.on_request_families == len(on_req) > 0
     row = on_req[0]
     assert row.price is None and row.sku.startswith("ON-REQUEST-") and row.offer_id.startswith("https://")
-    assert row.raw["kind"] == "family_on_request"
+    assert row.raw["kind"] == "family_on_request" and row.price_includes_vat is None and row.active is True
 
 
 async def test_reload_is_idempotent_and_missing_offers_turn_inactive(db_session, tmp_path):
@@ -76,16 +79,66 @@ async def test_reload_is_idempotent_and_missing_offers_turn_inactive(db_session,
     dropped = next(r for r in rows if r["licence_id"] == 523302)
     changed = dict(next(r for r in rows if r["licence_id"] == 503598), price=1999.5)
     snapshot = [changed if r["licence_id"] == 503598 else r for r in rows if r is not dropped]
-    stats = await load_catalog(db_session, [_write(tmp_path / "next.jsonl.gz", snapshot)], FAMILIES)
+    stats = await load_catalog(db_session, [_write(tmp_path / "next.jsonl.gz", snapshot)], FAMILIES, complete=True)
     assert stats.deactivated == 1 and stats.inserted == 0
 
     gone = await _by_offer(db_session, "523302")
-    assert gone.raw.get("inactive") is True  # kept for matches/quotes history, hidden from search
+    assert gone.active is False  # kept for matches/quotes history, hidden from search
     assert (await _by_offer(db_session, "503598")).price == Decimal("1999.50")
 
     back = await load_catalog(db_session, [OFFERS], FAMILIES)
     assert back.inserted == 0
-    assert (await _by_offer(db_session, "523302")).raw.get("inactive") is None
+    assert (await _by_offer(db_session, "523302")).active is True
+
+
+async def test_partial_or_empty_import_never_deactivates(db_session, tmp_path):
+    await load_catalog(db_session, [OFFERS], FAMILIES)
+    partial = _write(tmp_path / "partial.jsonl.gz", _rows()[:10])
+    assert (await load_catalog(db_session, [partial], None)).deactivated == 0
+    empty = _write(tmp_path / "empty.jsonl.gz", [])
+    assert (await load_catalog(db_session, [empty], None, complete=True)).deactivated == 0
+    active = (await db_session.execute(select(func.count()).select_from(CatalogSku)
+                                       .where(CatalogSku.active.is_(False)))).scalar_one()
+    assert active == 0
+
+
+async def test_complete_snapshot_deactivates_only_its_own_sources(db_session, tmp_path):
+    rows = _rows()
+    conf_row = dict(rows[0], licence_id=99999998, sku="CONF-ONLY-1", source="configurator",
+                    url="https://store.softline.ru/drweb/conf-only-1-99999998/")
+    conf = _write(tmp_path / "conf.jsonl.gz", [conf_row])
+    await load_catalog(db_session, [OFFERS, conf], FAMILIES)
+    # a complete configurator-only snapshot without that offer: store offers and family rows stay active
+    other = _write(tmp_path / "conf2.jsonl.gz", [dict(conf_row, licence_id=99999997, sku="CONF-ONLY-2",
+                                                       url="https://store.softline.ru/drweb/conf-only-2-99999997/")])
+    stats = await load_catalog(db_session, [other], None, complete=True)
+    assert stats.deactivated == 1
+    assert (await _by_offer(db_session, "99999998")).active is False
+    assert (await _by_offer(db_session, "523302")).active is True
+
+
+async def test_reload_keeps_vat_basis_even_when_an_offer_turns_on_request(db_session, tmp_path):
+    await load_catalog(db_session, [OFFERS], FAMILIES)
+    assert (await _by_offer(db_session, "503598")).price_includes_vat is True
+    await load_catalog(db_session, [OFFERS], FAMILIES)
+    assert (await _by_offer(db_session, "503598")).price_includes_vat is True
+    rows = [dict(r, price=None, on_request=True) if r["licence_id"] == 503598 else r for r in _rows()]
+    await load_catalog(db_session, [_write(tmp_path / "onreq.jsonl.gz", rows)], FAMILIES)
+    row = await _by_offer(db_session, "503598")
+    assert row.on_request is True and row.price_includes_vat is True
+
+
+def test_default_paths_come_from_settings(monkeypatch, tmp_path):
+    from mprobot.catalog.load import default_offer_paths
+    from mprobot.config import get_settings
+
+    a, b = tmp_path / "a.jsonl", tmp_path / "b.jsonl"
+    monkeypatch.setenv("CATALOG_JSONL", f"{a}{os.pathsep}{b}")
+    get_settings.cache_clear()
+    try:
+        assert default_offer_paths() == [a, b]
+    finally:
+        get_settings.cache_clear()
 
 
 async def test_later_file_wins_for_the_same_offer(db_session, tmp_path):

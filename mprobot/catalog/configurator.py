@@ -12,9 +12,14 @@ anonymous requests (no token, no cookie, no captcha), exactly as the page's own 
   selection, then every single value, then pairs of values from different groups, until the family's
   offerCount is reached or the request budget runs out.
 
-Polite: 1 request/s, total cap 1500 requests. A refusal (401/403/429, or a non-JSON block/captcha page) stops
-the whole run; we never retry with other headers or solve anything.
-Output: `crawl/catalog_configurator.jsonl`, same schema as `crawl/catalog.jsonl`; the loader takes both.
+Polite: one rate limiter (1 request/s) for the whole run, total cap 1500 requests (never exceeded; a family
+whose share is zero is skipped). A refusal (401/403/429, or a non-JSON block/captcha page) stops the whole
+run; we never retry with other headers or solve anything.
+Prices and VAT are parsed as Decimal (never through binary floats) and written as decimal strings.
+Output: `crawl/catalog_configurator.jsonl`, same schema as `crawl/catalog.jsonl`; the loader takes both. The
+file is written to a temp file and renamed over the output only when the run is complete (no refusal, no
+transport error, every family attempted); otherwise the last complete output stays and the partial result is
+left next to it as `<out>.partial`.
 
 CLI: `uv run python -m mprobot.catalog.configurator [--families crawl/families.jsonl] [--raw crawl/raw/families]
 [--out crawl/catalog_configurator.jsonl] [--max-requests 1500]`
@@ -29,9 +34,12 @@ import html as htmlmod
 import itertools
 import json
 import logging
+import math
+import os
 import re
 import sys
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import httpx
@@ -95,14 +103,30 @@ def simple_filter_sets(fam: ConfiguratorFamily) -> list[dict[str, str]]:
 
 # --- row mapping (schema of crawl/catalog.jsonl) ---------------------------------------------------------
 
-def _num(v):
-    if v in (None, "", "null"):
+def _dec(v) -> Decimal | None:
+    """Money / VAT as an exact Decimal (JSON is parsed with parse_float=Decimal)."""
+    if v in (None, "", "null") or isinstance(v, bool):
         return None
     try:
-        f = float(str(v).replace(" ", "").replace("\xa0", "").replace(",", "."))
-    except ValueError:
+        d = Decimal(str(v).replace(" ", "").replace("\xa0", "").replace(",", "."))
+    except InvalidOperation:
         return None
-    return int(f) if f.is_integer() else f
+    return d if d.is_finite() else None
+
+
+def _num(v) -> int | None:
+    """Quantities and days: integers only."""
+    d = _dec(v)
+    if d is None or d != d.to_integral_value():
+        return None
+    return int(d)
+
+
+def _vat_fraction(v) -> Decimal | None:
+    d = _dec(v)
+    if d is None:
+        return None
+    return d / 100 if d > 1 else d
 
 
 def _words(s: str) -> set[str]:
@@ -129,13 +153,13 @@ def rows_from_collection(fam: ConfiguratorFamily, payload: dict) -> list[dict]:
     rows = []
     vendor_slug = fam.row.get("vendor_slug")
     for p in (payload.get("result") or {}).get("products") or []:
-        price, list_price = _num(p.get("priceWithDiscount")), _num(p.get("priceWithoutDiscount"))
+        price, list_price = _dec(p.get("priceWithDiscount")), _dec(p.get("priceWithoutDiscount"))
         price = price or None
         list_price = list_price or price
         lid = p.get("id")
         real_sku = (p.get("sku") or "").strip()
         sku = real_sku or f"STORE-ID-{lid}"
-        vat = _num(p.get("vat"))
+        vat = _vat_fraction(p.get("vat"))
         name = (p.get("name") or "").strip()
         base = _base(fam)
         base["vendor"] = base["vendor"] or p.get("vendorName")
@@ -146,7 +170,7 @@ def rows_from_collection(fam: ConfiguratorFamily, payload: dict) -> list[dict]:
         rows.append(dict(
             sku=sku, **base, series=p.get("shortConfiguration"), name=name,
             full_name=_full_name(fam.row.get("family_title") or "", name), price=price, list_price=list_price,
-            currency="RUB", vat=vat / 100 if vat and vat > 1 else vat,
+            currency="RUB", vat=vat,
             min_qty=_num(p.get("minQuantity")), max_qty=_num(p.get("maxQuantity")),
             delivery_days=_num(p.get("deliveryDays")), delivery_text=p.get("deliveryText"),
             url=url, licence_id=lid, url_guessed=not p.get("link"), on_request=price is None,
@@ -160,15 +184,15 @@ def rows_from_result(fam: ConfiguratorFamily, payload: dict) -> list[dict]:
     for model in payload.get("models") or []:
         for lic in (model.get("licenses") or {}).values():
             price_obj = lic.get("price") or {}
-            price = _num(price_obj.get("with_discount")) or None
-            list_price = _num(price_obj.get("without_discount")) or price
+            price = _dec(price_obj.get("with_discount")) or None
+            list_price = _dec(price_obj.get("without_discount")) or price
             lid = lic.get("id")
             real_sku = (lic.get("sku") or "").strip()
             vat = None
             for label in lic.get("labels") or []:
                 m = _VAT_LABEL.search(htmlmod.unescape(label.get("name") or ""))
                 if m:
-                    vat = int(m.group(1)) / 100
+                    vat = Decimal(m.group(1)) / 100
             name = (lic.get("name") or model.get("name") or "").strip()
             series = (model.get("name") or "").strip()
             rows.append(dict(
@@ -186,7 +210,11 @@ def rows_from_result(fam: ConfiguratorFamily, payload: dict) -> list[dict]:
 # --- fetching -----------------------------------------------------------------------------------------
 
 class _Stop(Exception):
-    """This family cannot go on (transport error, unexpected status)."""
+    """This family cannot go on (transport error, unexpected status). The rows fetched so far and the
+    requests used ride on the exception (`rows`, `used`)."""
+
+    rows: list[dict]
+    used: int
 
 
 class ConfiguratorBlocked(_Stop):
@@ -205,7 +233,7 @@ async def _json(client: httpx.AsyncClient, limiter: RateLimiter, method: str, ur
     if resp.status_code != 200:
         raise _Stop(f"{method} {url} -> {resp.status_code}")
     try:
-        return resp.json()
+        return json.loads(resp.text, parse_float=Decimal)
     except ValueError as exc:  # block page / captcha: not a plain public answer
         raise ConfiguratorBlocked(f"{method} {url}: non-JSON answer ({resp.headers.get('content-type')})") from exc
 
@@ -220,13 +248,16 @@ def _wizard_form(fam: ConfiguratorFamily, values: tuple[tuple[str, str], ...]) -
 
 
 async def fetch_family(client: httpx.AsyncClient, fam: ConfiguratorFamily, *, budget: int,
-                       rate: float = 1.0) -> tuple[list[dict], int]:
-    """All offers reachable within `budget` requests. Returns (rows deduplicated by licence id, requests used).
-    Raises ConfiguratorBlocked when the store refuses (the rows fetched so far ride on the exception)."""
-    limiter = RateLimiter(rate)
+                       rate: float = 1.0, limiter: RateLimiter | None = None) -> tuple[list[dict], int]:
+    """All offers reachable within `budget` requests (0 = none at all). Returns (rows deduplicated by licence
+    id, requests used). Raises ConfiguratorBlocked when the store refuses and _Stop on a transport error or an
+    unexpected status (the rows fetched so far ride on the exception). Pass the run's shared `limiter`."""
+    limiter = limiter or RateLimiter(rate)
     by_id: dict = {}
     used = 0
     target = fam.offer_count
+    if budget <= 0:
+        return [], 0
     try:
         if fam.kind == "simple":
             for filt in simple_filter_sets(fam):
@@ -252,40 +283,77 @@ async def fetch_family(client: httpx.AsyncClient, fam: ConfiguratorFamily, *, bu
                 payload = await _json(client, limiter, "POST", RESULT_URL, data=_wizard_form(fam, values))
                 for r in rows_from_result(fam, payload):
                     by_id[r["licence_id"] or r["url"]] = r
-    except ConfiguratorBlocked as exc:
+    except _Stop as exc:
         exc.rows, exc.used = list(by_id.values()), used
         raise
-    except _Stop as exc:
-        log.warning("configurator %s stopped: %s", fam.row.get("family_slug"), exc)
     return list(by_id.values()), used
 
 
 async def fetch_all(families: list[ConfiguratorFamily], *, max_requests: int = MAX_REQUESTS,
                     client: httpx.AsyncClient | None = None,
                     rate: float = 1.0) -> tuple[list[dict], dict[str, tuple[int, int]]]:
+    """Fetch every family within `max_requests` in total, through ONE rate limiter.
+
+    Stats per family slug: (offers, requests). Markers: '_blocked' (the store refused; run stopped),
+    '_incomplete' (a refusal, a transport error, or families skipped for lack of budget). Each marker maps
+    to (count, 0).
+    """
     own = client is None
     client = client or make_direct_client(frozenset({"store.softline.ru"}))
+    limiter = RateLimiter(rate)
     rows: list[dict] = []
     stats: dict[str, tuple[int, int]] = {}
-    left = max_requests
+    left = max(0, max_requests)
+    problems = 0
     try:
         for i, fam in enumerate(families):
-            share = max(1, left // (len(families) - i))  # spread what is left over the remaining families
+            if left <= 0:
+                problems += len(families) - i
+                log.warning("request cap reached: %d families not fetched", len(families) - i)
+                break
+            share = math.ceil(left / (len(families) - i))  # spread what is left; never more than `left`
+            slug = fam.row["family_slug"]
             try:
-                got, used = await fetch_family(client, fam, budget=share, rate=rate)
+                got, used = await fetch_family(client, fam, budget=share, limiter=limiter)
             except ConfiguratorBlocked as exc:
                 log.warning("store refused a plain request, stopping the run: %s", exc)
                 rows.extend(exc.rows)
-                stats[fam.row["family_slug"]] = (len(exc.rows), exc.used)
-                stats["_blocked"] = (0, 0)
+                stats[slug] = (len(exc.rows), exc.used)
+                stats["_blocked"] = (1, 0)
+                problems += len(families) - i
                 break
+            except _Stop as exc:
+                log.warning("configurator %s stopped: %s", slug, exc)
+                got, used = exc.rows, exc.used
+                problems += 1
             left -= used
             rows.extend(got)
-            stats[fam.row["family_slug"]] = (len(got), used)
+            stats[slug] = (len(got), used)
     finally:
         if own:
             await client.aclose()
+    if problems:
+        stats["_incomplete"] = (problems, 0)
     return rows, stats
+
+
+def _json_default(value):
+    if isinstance(value, Decimal):
+        return format(value, "f")  # decimal string, exact
+    raise TypeError(f"not JSON serialisable: {type(value).__name__}")
+
+
+def write_output(rows: list[dict], out: Path, *, complete: bool) -> Path:
+    """Write rows to a temp file; rename it over `out` only when `complete`, else keep it as `<out>.partial`
+    and leave the last complete output untouched. Returns the path written."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(out.name + ".tmp")
+    with tmp.open("w", encoding="utf-8") as fh:
+        for r in rows:
+            fh.write(json.dumps(r, ensure_ascii=False, default=_json_default) + "\n")
+    target = out if complete else out.with_name(out.name + ".partial")
+    os.replace(tmp, target)
+    return target
 
 
 def configurator_families(families_path: Path, raw_dir: Path) -> list[ConfiguratorFamily]:
@@ -311,21 +379,22 @@ def main(argv: list[str] | None = None) -> int:
     fams = configurator_families(args.families, args.raw)
     rows, stats = asyncio.run(fetch_all(fams, max_requests=min(args.max_requests, MAX_REQUESTS)))
     blocked = stats.pop("_blocked", None) is not None
+    incomplete = stats.pop("_incomplete", None) is not None
     if not rows:
         print("no configurator offers fetched; output not written", file=sys.stderr)
         return 3 if blocked else 1
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    with args.out.open("w", encoding="utf-8") as fh:
-        for r in rows:
-            fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+    written = write_output(rows, args.out, complete=not incomplete)
     for slug, (n, used) in stats.items():
         print(f"{slug}: offers={n} requests={used}")
-    print(f"total offers={len(rows)} requests={sum(u for _, u in stats.values())} -> {args.out}")
+    print(f"total offers={len(rows)} requests={sum(u for _, u in stats.values())} -> {written}")
+    if incomplete:
+        print(f"run incomplete: {args.out} keeps the last complete output; partial result in {written}",
+              file=sys.stderr)
     if blocked:
         print("stopped: the store refused a plain public request (see log); nothing was worked around",
               file=sys.stderr)
         return 3
-    return 0
+    return 4 if incomplete else 0
 
 
 if __name__ == "__main__":

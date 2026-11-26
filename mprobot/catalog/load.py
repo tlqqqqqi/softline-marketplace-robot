@@ -1,11 +1,16 @@
 """Load crawled store offers (`crawl/catalog.jsonl` + `crawl/catalog_configurator.jsonl`) into `catalog_skus`.
 
-Idempotent: upsert by `offer_id` (store licence id, else the offer URL). Offers missing from a new snapshot
-are kept (matches and quote lines point at them) but marked `raw.inactive = true` and hidden from search.
+Idempotent: upsert by `offer_id` (store licence id, else the offer URL); every loaded row becomes `active`.
+Deactivation happens only for an explicitly complete snapshot (`complete=True` / `--complete`) and only among
+rows of the sources the given files cover (`raw.source`: 'store' for catalog.jsonl, 'configurator', 'families'
+for on-request family rows). Such missing rows are kept (matches and quote lines point at them) with
+`active = false`, hidden from search. A partial or empty import never deactivates anything.
 Families whose page has no offers at all become one `on_request` row each (offer_id = family URL).
+Priced store offers carry `price_includes_vat = True` (Russian retail prices include VAT; integrator decision).
 
-CLI: `uv run python -m mprobot.catalog.load [offers.jsonl ...] [--families families.jsonl]`
-(defaults: $CATALOG_JSONL or crawl/catalog.jsonl, plus crawl/catalog_configurator.jsonl when present).
+CLI: `uv run python -m mprobot.catalog.load [offers.jsonl ...] [--families families.jsonl] [--complete]`
+(defaults: Settings.catalog_jsonl (CATALOG_JSONL, os.pathsep list), plus crawl/catalog_configurator.jsonl
+when present and the setting is left at its default).
 """
 
 from __future__ import annotations
@@ -34,9 +39,11 @@ DEFAULT_OFFERS = ROOT / "crawl" / "catalog.jsonl"
 DEFAULT_CONFIGURATOR = ROOT / "crawl" / "catalog_configurator.jsonl"
 BATCH = 1000
 
-_UPDATABLE = ("licence_id", "sku", "sku_norm", "vendor", "family", "name", "price", "list_price", "currency",
-              "vat", "price_includes_vat", "min_qty", "max_qty", "on_request", "term_months", "license_type",
-              "url", "raw", "updated_at")
+_UPDATABLE = ("licence_id", "sku", "sku_norm", "vendor", "vendor_slug", "family", "name", "price", "list_price",
+              "currency", "vat", "min_qty", "max_qty", "on_request", "term_months", "license_type", "perpetual",
+              "seat_min", "seat_max", "active", "url", "raw", "updated_at")
+STORE_SOURCE = "store"  # catalog.jsonl rows carry no `source`
+FAMILY_SOURCE = "families"
 
 
 @dataclass
@@ -82,26 +89,33 @@ def offer_values(row: dict, snapshot: str, now: datetime) -> dict:
     seats = seat_band(full_name)
     sku = (row.get("sku") or "").strip()
     raw = {k: v for k, v in row.items() if k not in ("full_name",)}
+    source = row.get("source") or STORE_SOURCE
     raw.update(snapshot=snapshot, perpetual=term.perpetual, seats=list(seats) if seats else None,
-               kind="offer")
+               kind="offer", source=source)
+    price = _dec(row.get("price"))
     return dict(
         offer_id=offer_id_of(row),
         licence_id=row.get("licence_id"),
         sku=sku,
         sku_norm=sku_norm(sku),
         vendor=row.get("vendor"),
+        vendor_slug=row.get("vendor_slug"),
         family=row.get("family_slug"),
         name=full_name,
-        price=_dec(row.get("price")),
+        price=price,
         list_price=_dec(row.get("list_price")),
         currency=row.get("currency"),
         vat=_dec(row.get("vat")),
-        price_includes_vat=None,  # the store page does not say; see lane report
+        price_includes_vat=True if price is not None else None,  # Russian retail prices include VAT
         min_qty=row.get("min_qty"),
         max_qty=row.get("max_qty"),
         on_request=bool(row.get("on_request")) or row.get("price") is None,
         term_months=term.months,
         license_type=license_type(typed_text, default="new"),
+        perpetual=term.perpetual,
+        seat_min=seats[0] if seats else None,
+        seat_max=seats[1] if seats else None,
+        active=True,
         url=row.get("url"),
         raw=raw,
         updated_at=now,
@@ -112,12 +126,13 @@ def family_values(fam: dict, snapshot: str, now: datetime) -> dict:
     """A family page with no offers (price on request) -> one placeholder row."""
     title = (fam.get("family_title") or fam["family_slug"]).strip().strip("«»")
     sku = f"ON-REQUEST-{fam['family_slug']}"
-    raw = dict(fam, snapshot=snapshot, kind="family_on_request", perpetual=False, seats=None)
+    raw = dict(fam, snapshot=snapshot, kind="family_on_request", perpetual=False, seats=None, source=FAMILY_SOURCE)
     return dict(
         offer_id=fam["url"], licence_id=None, sku=sku, sku_norm=sku_norm(sku), vendor=fam.get("vendor"),
-        family=fam["family_slug"], name=title, price=None, list_price=None, currency=None, vat=None,
-        price_includes_vat=None, min_qty=None, max_qty=None, on_request=True, term_months=None,
-        license_type=license_type(title, default=None), url=fam["url"], raw=raw, updated_at=now,
+        vendor_slug=fam.get("vendor_slug"), family=fam["family_slug"], name=title, price=None, list_price=None,
+        currency=None, vat=None, price_includes_vat=None, min_qty=None, max_qty=None, on_request=True,
+        term_months=None, license_type=license_type(title, default=None), perpetual=None, seat_min=None,
+        seat_max=None, active=True, url=fam["url"], raw=raw, updated_at=now,
     )
 
 
@@ -139,8 +154,12 @@ def collect_values(offer_paths: Iterable[Path], families_path: Path | None, snap
 
 
 async def load_catalog(session: AsyncSession, offer_paths: Iterable[Path], families_path: Path | None = None,
-                       *, now: datetime | None = None) -> LoadStats:
-    """Upsert one snapshot. Does not commit (the caller owns the transaction)."""
+                       *, complete: bool = False, now: datetime | None = None) -> LoadStats:
+    """Upsert one snapshot. Does not commit (the caller owns the transaction).
+
+    `complete=True` declares the files a full snapshot of the sources they contain: active rows of those
+    sources that the snapshot lacks become inactive. Without it nothing is deactivated.
+    """
     now = now or datetime.now(UTC)
     snapshot = now.isoformat()
     values, n_fam = collect_values(offer_paths, families_path, snapshot, now)
@@ -148,43 +167,47 @@ async def load_catalog(session: AsyncSession, offer_paths: Iterable[Path], famil
     table = CatalogSku.__table__
     for i in range(0, len(values), BATCH):
         stmt = insert(table).values(values[i:i + BATCH])
-        stmt = stmt.on_conflict_do_update(
-            index_elements=[table.c.offer_id],
-            set_={c: stmt.excluded[c] for c in _UPDATABLE},
-        ).returning(literal_column("(xmax = 0)"))
+        set_ = {c: stmt.excluded[c] for c in _UPDATABLE}
+        # a reload never resets a known VAT basis to NULL (e.g. an offer that turned on-request)
+        set_["price_includes_vat"] = func.coalesce(stmt.excluded.price_includes_vat, table.c.price_includes_vat)
+        stmt = stmt.on_conflict_do_update(index_elements=[table.c.offer_id], set_=set_)
+        stmt = stmt.returning(literal_column("(xmax = 0)"))
         flags = (await session.execute(stmt)).scalars().all()
         stats.inserted += sum(1 for f in flags if f)
         stats.updated += sum(1 for f in flags if not f)
-    deactivate = (
-        update(table)
-        .where(func.coalesce(table.c.raw["snapshot"].astext, "") != snapshot)
-        .where(func.coalesce(table.c.raw["inactive"].astext, "false") != "true")
-        .values(raw=table.c.raw.op("||")(func.jsonb_build_object("inactive", True, "inactive_since", snapshot)))
-        .returning(table.c.id)
-    )
-    stats.deactivated = len((await session.execute(deactivate)).scalars().all())
+    sources = sorted({v["raw"]["source"] for v in values})
+    if complete and sources:
+        deactivate = (
+            update(table)
+            .where(table.c.active.is_(True))
+            .where(func.coalesce(table.c.raw["source"].astext, STORE_SOURCE).in_(sources))
+            .where(func.coalesce(table.c.raw["snapshot"].astext, "") != snapshot)
+            .values(active=False, raw=table.c.raw.op("||")(func.jsonb_build_object("inactive_since", snapshot)))
+            .returning(table.c.id)
+        )
+        stats.deactivated = len((await session.execute(deactivate)).scalars().all())
     await session.flush()
     return stats
 
 
 def default_offer_paths() -> list[Path]:
-    env = os.environ.get("CATALOG_JSONL")
-    if env:
-        return [Path(p) for p in env.split(os.pathsep) if p]
-    paths = [DEFAULT_OFFERS]
-    if DEFAULT_CONFIGURATOR.exists():
+    from mprobot.config import Settings, get_settings
+
+    setting = get_settings().catalog_jsonl
+    paths = [Path(p) for p in setting.split(os.pathsep) if p]
+    if setting == Settings.model_fields["catalog_jsonl"].default and DEFAULT_CONFIGURATOR.exists():
         paths.append(DEFAULT_CONFIGURATOR)
     return paths
 
 
-async def _main(paths: list[Path], families: Path | None) -> LoadStats:
+async def _main(paths: list[Path], families: Path | None, complete: bool) -> LoadStats:
     from mprobot.config import get_settings
     from mprobot.db.session import make_engine, make_session_factory
 
     engine = make_engine(get_settings().database_url)
     try:
         async with make_session_factory(engine)() as session:
-            stats = await load_catalog(session, paths, families)
+            stats = await load_catalog(session, paths, families, complete=complete)
             await session.commit()
             return stats
     finally:
@@ -195,6 +218,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="mprobot.catalog.load", description=__doc__.split("\n\n")[0])
     ap.add_argument("paths", nargs="*", type=Path, help="offer jsonl files; later files win per offer")
     ap.add_argument("--families", type=Path, default=None, help="families.jsonl (default: next to the first file)")
+    ap.add_argument("--complete", action="store_true",
+                    help="the files are a full snapshot of their sources: deactivate offers they lack")
     args = ap.parse_args(argv)
     paths = args.paths or default_offer_paths()
     missing = [p for p in paths if not p.exists()]
@@ -202,7 +227,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"offer file not found: {', '.join(map(str, missing))}", file=sys.stderr)
         return 2
     families = args.families or paths[0].with_name("families.jsonl")
-    stats = asyncio.run(_main(paths, families if families.exists() else None))
+    stats = asyncio.run(_main(paths, families if families.exists() else None, args.complete))
     print(f"offers={stats.offers} inserted={stats.inserted} updated={stats.updated} "
           f"deactivated={stats.deactivated} on_request_families={stats.on_request_families}")
     return 0
