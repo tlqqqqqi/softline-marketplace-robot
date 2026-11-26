@@ -18,3 +18,5 @@ handoffs/
 .claude/
 .env.*
 !.env.example
+crawl/recon/
+crawl/families.jsonl
