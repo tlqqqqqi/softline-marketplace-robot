@@ -1,0 +1,597 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Портал поставщиков Южного Урала для закупок малого объема - Просмотр приглашения № 110485</title>
+
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <link rel="stylesheet" href="/Content/themes/base/jquery.ui.all.css" type='text/css'>
+    <link rel="stylesheet" href="/Content/themes/base/jquery-ui-timepicker-addon.css" type='text/css'>
+    <link rel="stylesheet" href="/Content/styles.css?v=f07b733cb08d0c7f247018781073c413" type='text/css'>
+    <link rel="stylesheet" href="/Content/rateit.css?v=0f371af93be5cccc110a80c665baa36e" type='text/css'>
+
+    <!--CMS-->
+    <link rel="stylesheet" href="/Content/cms/cms.css?v=6cbdee75cf28998336c47f4b1d3b5c67" type='text/css'>
+
+    <link rel="icon" href="/Content/images/favicon.ico" type="ico">
+
+    <script src="/Scripts/jquery-1.10.2.min.js"></script>
+    <script src="/Scripts/jquery-ui-1.10.2.min.js"></script>
+    <script src="/Scripts/jquery.validate.min.js"></script>
+    <script src="/Scripts/jquery.validate.unobtrusive.min.js"></script>
+    <script src="/Scripts/jquery.unobtrusive-ajax.min.js"></script>
+    <script src="/Scripts/jquery.numeric.js"></script>
+    <script src="/Scripts/jquery.data-format-ru.js"></script>
+    <script src="/Scripts/npa.utilities.js?v=9fba4b9e1576c117abac58adabf6d2b1" charset="windows-1251"></script>
+    <script src="/Scripts/jquery.ui.datepicker.min.js"></script>
+    <script src="/Scripts/jquery-ui-timepicker-addon.js" charset="windows-1251"></script>
+    <script src="/Scripts/jquery-ui-timepicker-ru.js" charset="windows-1251"></script>
+    <script src="/Scripts/jquery-ui-sliderAccess.js"></script>
+    <script src="/Scripts/jquery.fileupload.js"></script>
+    <script src="/Scripts/jquery.fileupload-ui.js" charset="windows-1251"></script>
+    <script src="/Scripts/jquery.iframe-transport.js"></script>
+    <script src="/Scripts/jquery.session.js"></script>
+    <script src="/Scripts/tabSlideOut.js?v=31429c74f5f447a9c2e2c1e997eddce6"></script>
+    <script src="/Scripts/Common.js?v=0c5dbfb70d797a2befc521bae1d789be"></script>
+    <script src="/Scripts/jquery.inputmask/inputmask.js"></script>
+    <script src="/Scripts/jquery.inputmask/inputmask.date.extensions.js"></script>
+    <script src="/Scripts/jquery.inputmask/inputmask.extensions.js"></script>
+    <script src="/Scripts/jquery.inputmask/inputmask.numeric.extensions.js"></script>
+    <script src="/Scripts/jquery.inputmask/inputmask.phone.extensions.js"></script>
+    <script src="/Scripts/jquery.inputmask/inputmask.regex.extensions.js"></script>
+    <script src="/Scripts/jquery.inputmask/jquery.inputmask.js"></script>
+    <script src="/Scripts/jquery.tablednd.js"></script>
+    <script src="/Scripts/jquery.rateit.min.js"></script>
+    <script src="/Scripts/moment-with-locales.min.js"></script>
+    <script src="/Scripts/transition.js"></script>
+    <script src="/Scripts/collapse.js"></script>
+    <script src="/Scripts/nbt-datetimepicker.js?v=203f3053b50f2358503035a2f5025e02"></script>
+    <script src="/Scripts/DateTimePickers.js?v=2d82003692d750dcccf466542a745ab0"></script>
+    <script src="/Scripts/blockIE.js?v=8e7d39f2d82bb9dd54586aa6d969034c"></script>
+        <script src="https://smartcaptcha.yandexcloud.net/captcha.js?render=onload&onload=onCaptchaLoad" defer></script>
+    <script src="/Scripts/LoadCaptcha.js?v=12fa5fc8ff2cb255b8fef0c72fc92adc"></script>
+
+    
+    <script src="/Scripts/npa.utilities.open.js?v=1eca83922c9f77e065a5cb39e7b128c3"></script>
+</head>
+<body>
+    <script>
+        $(document).ready(function () {
+            addRequiedClass();
+        });
+    </script>
+    <div id="dialogs" style="display: none"></div>
+    <p id="loading" style="display: none">Загрузка...</p>
+<input id="CaptchaClientKey" name="CaptchaClientKey" type="hidden" value="ysc1_7WAdc83IAAmVUeW1sn48PFpOC3gzgOUJTwyPhuZt331d1dd5" />    <script type="text/javascript">
+    $(function () {
+        $('.supportPanel').tabSlideOut({
+            tabHandle: '.supportPanelHandle',
+            speed: 300
+        });
+
+        $(".supportPanel form a").click(function () {
+            var captchaResult = validateCaptcha('e07f2ef0');
+            var validateResult = $(".supportPanel form").valid();
+            
+            if (!captchaResult || !validateResult) {
+                return false;
+            }
+
+            if (!$(".supportPanel form").valid())
+                return false;
+
+            var data = $(".supportPanel input, textarea").serialize();
+
+            $.ajax({
+                type: "post",
+                data: data,
+                url: encodeURI('/Question/SendSupportMsg'),
+                beforeSend: "",
+                complete: ""
+            })
+            .done(function (data) {
+                $(".supportPanel #result").text(data.Message);
+                $(".supportPanel #result").show().delay(3000).fadeOut();
+
+                $(".supportPanel #email").val("");
+                $(".supportPanel #body").val("");
+            });
+
+            return false;
+        });
+    });
+</script>
+
+<div class="supportPanel">
+    <a class="supportPanelHandle" href="#">Content</a>
+
+    <h2>Задать вопрос технической поддержке.</h2>
+    <span id="result" style="display: none; color: orange;"></span>
+
+    <form method="post">
+        <div class="form">
+            <div class="editor-label" style="width: 120px"><label for="email">E-mail отправителя*</label></div>
+            <div class="editor-field">
+                <input data-val="true" data-val-length="E-mail должен быть не более 50 символов" data-val-length-max="50" data-val-regex="Неверный формат E-mail" data-val-regex-pattern="^([\w\.\-]+)@([\w\-]+)((\.(\w){2,9})+)$" data-val-required="Необходимо заполнить поле &#39;E-mail&#39;" id="email" name="email" style="width:270px" type="text" value="" />
+                <span class="field-validation-valid" data-valmsg-for="email" data-valmsg-replace="true"></span>
+            </div>
+
+            <div class="editor-label" style="width: 120px"><label for="body">Вопрос*</label></div>
+            <div class="editor-field">
+                <textarea cols="20" data-val="true" data-val-required="Необходимо заполнить поле &#39;вопрос&#39;" id="body" name="body" rows="2" style="width:270px">
+</textarea>
+                <span class="field-validation-valid" data-valmsg-for="body" data-valmsg-replace="true"></span>
+            </div>
+
+            <div style="width: 120px; height: 20px; float: left">
+            </div>
+            
+
+<script>
+    $().ready(function () {
+        $("input[name='CaptchaToken'][forId='e07f2ef0']").val('');
+    });
+</script>
+
+<div class="captcha-container">
+    <div id="captcha-framee07f2ef0" forId="e07f2ef0" class="smart-captcha"></div>
+    <input forId="e07f2ef0" id="CaptchaTokene07f2ef0" name="CaptchaToken" type="hidden" value="" />
+    <div id="captcha-validatione07f2ef0" class="captcha-validation">
+        <span class="field-validation-valid" data-valmsg-for="CaptchaToken" data-valmsg-replace="true"></span>
+    </div>
+</div>
+        </div>
+        <a href="#" style="display: inline-block;" class="submit">Отправить</a>
+    </form>
+</div>
+
+    
+
+
+    <script type="text/javascript" src="/Scripts/Popup.js?v=6b5bdc8b230943656938278e6bf1cf9d"></script>
+    <script type="text/javascript" src="/Scripts/cadescom/es6-promise.min.js?v=ebff08cc07b769aabc921f9799103d7f"></script>
+    <script type="text/javascript" src="/Scripts/cadescom/ie_eventlistner_polyfill.js?v=773fbc46f5fb6d033889bd82e8f24137"></script>
+    <script type="text/javascript" src="/Scripts/cadescom/cadesplugin_api.js?v=8524a29dc817d4310fe5800a70fd425c"></script>
+    <script type="text/javascript" src="/Scripts/cadescom/Code.js?v=63bed154b0ca9181f50d0ca19d1ede1f"></script>
+
+<div class="over_header">
+<script type="text/javascript">
+    var delta;
+    $(document).ready(function() {
+        var serverTime = new Date("Friday, November 27, 2026 3:46:22 AM");
+        var clientTime = new Date();
+        delta = Math.ceil(serverTime - clientTime);
+        addSecond();
+    });
+
+
+    function addSecond() {
+        var lblTime = document.getElementById("clockElement");
+        var clientTime = new Date();
+        clientTime.setMilliseconds(delta);
+        var text = [];
+        text.push(GetNumber(clientTime.getHours()));
+        text.push(":" + GetNumber(clientTime.getMinutes()));
+        text.push(":" + GetNumber(clientTime.getSeconds()));
+        lblTime.innerHTML = text.join('');
+        setTimeout('addSecond()', 1000);
+    }
+
+    function GetNumber(number) {
+        return parseInt(number) > 9 ? number : '0' + number;
+    }
+</script>
+
+<div id="clock" class="clock">
+    <span class="date">пятница, 27 ноября 2026 г. </span>
+    <span id="clockElement" ></span>
+</div>
+
+    <p style="text-align : right; margin:5px;">
+    <a class="submit" href="/Account/LogIn">Вход</a>
+<a class="submit submit_red" href="/Administration/Users/RegistrationWithDS">Регистрация поставщика с ЭП</a></p>
+</div>
+<div class="mainWrap">
+    <div class="wrapper">
+        <div class="contactsLayoutDataClass">
+            +7(351)225-40-71; +7(905)838-33-61<br>
+            <a style="color:black !important" href="mailto:vendorportal@yandex.ru">vendorportal@yandex.ru</a>
+        </div>
+
+        <div class='header-public'>
+            <div class="header-title">
+                <a href='/'>
+                    <img alt="" src="/Content/images/title.png" />
+                </a>
+            </div>
+        </div>
+        <div class="menu-open">
+
+
+
+<table cellpadding="0" cellspacing="0" border="0">
+    <tr>
+        <td class="left">
+            <a href="/">ГЛАВНАЯ</a>
+        </td>
+        <td class="separ">
+            <img src="/Content/images/topmenu/separator.png" />
+        </td>
+        <td class="item">
+            <a href="/Market/OfferInvitationOpen">ЗАКУПКИ (ПРИГЛАШЕНИЯ)</a>
+        </td>
+        <td class="separ">
+            <img src="/Content/images/topmenu/separator.png" />
+        </td>
+        <td class="item">
+            <a href="/Market/OfferOpen">ПРЕДЛОЖЕНИЯ ПОСТАВЩИКОВ</a>
+        </td>
+        <td class="separ">
+            <img src="/Content/images/topmenu/separator.png" />
+        </td>
+        <td class="item">            
+<a href="/CMS/News/All">НОВОСТИ</a>        </td>
+        <td class="separ">
+            <img src="/Content/images/topmenu/separator.png" />
+        </td>
+        <td class="item">
+<a href="/CMS/InfoForCustomers/All">ИНСТРУКЦИИ</a>        </td>
+        <td class="separ">
+            <img src="/Content/images/topmenu/separator.png" />
+        </td>
+        <td class="right">
+<a href="/CMS/QA/All">О ПОРТАЛЕ</a>        </td>        
+    </tr>
+</table>
+        </div>
+        <div class="maincontent">
+                        <div id="centercontent" class="centercontent">
+                
+
+
+<script>
+    $(document).ready(function () {
+        DeleteLabelContentForView();
+        setBudgetSpecified();
+        setOffBudgetSpecified();
+
+        $('.header-fold').click(function () {
+            $(this).parent().find('.container-fold').slideToggle('slow');
+            $(this).find('.header-fold-img').toggle();
+        });
+        initializeRibbon();
+    });
+
+    function setBudgetSpecified() {
+        if ($("#BudgetSpecified").is(':checked')) {
+            $("#divBudgets1").show();
+        } else {
+            $("#divBudgets1").hide();
+        }
+    }
+
+    function setOffBudgetSpecified() {
+        if ($("#OffBudgetSpecified").is(':checked')) {
+            $("#divBudgets0").show();
+        } else {
+            $("#divBudgets0").hide();
+        }
+    }
+</script>
+<div class="ribbon-container">
+    <h2><a href="">Опубликованные закупки</a> - Просмотр приглашения № 110485</h2>
+    <div class="ribbon">
+                                                                    <div class="dropdown">
+                <a class="actionButtonStyle dropdown-btn">Печатная форма</a>
+                <div class="dropdown-content">
+                    <a href="/Home/PrintForm/110485?typeObject=2501" target="_blank" title="Открыть форму">Открыть форму</a>
+                    <a href="#" onclick="printPage('/Home/PrintForm/110485?typeObject=2501')">
+                        Отправить на печать
+                    </a>
+                </div>
+            </div>
+                            <div>
+                <a class="actionButtonStyle" href="/Market/OfferInvitationOpen">Закрыть</a>
+            </div>
+    </div>
+</div>
+
+<div class="form-placeholder">
+    <div class="form">
+
+        <table class="propertyList">
+            <tr>
+                <th>Организация:</th>
+                <td>
+<a href="/References/Organizations/View/581">МУНИЦИПАЛЬНОЕ БЮДЖЕТНОЕ УЧРЕЖДЕНИЕ ДОПОЛНИТЕЛЬНОГО ОБРАЗОВАНИЯ &quot;ДЕТСКАЯ ШКОЛА ИСКУССТВ №12&quot; ГОРОДА ЧЕЛЯБИНСКА</a>                </td>
+            </tr>
+            <tr>
+                <th><label for="data_invitation_number" style="margin-right:5px;">Номер<span><span class="ui-icon hint_image" id="hint_data_invitation_number" style="display:inline-block;"></span><span class="ui-icon ui-icon-circle-triangle-e hidden" id="hint_btn_edit_data_invitation_number" style="cursor:pointer;"></span></span><script>$(applyHint('#hint_data_invitation_number', 'NPA.WEB.Areas.Market.Models.OfferInvitationView.data_invitation_number', 'Номер', '/References/TableColumnHint/GetHint/','Приглашение делать коммерческие предложения'));</script>*</label></th>
+                <td>110485</td>
+            </tr>
+            <tr>
+                <th><label for="data_invitation_status" style="margin-right:5px;">Статус<span><span class="ui-icon hint_image" id="hint_data_invitation_status" style="display:inline-block;"></span><span class="ui-icon ui-icon-circle-triangle-e hidden" id="hint_btn_edit_data_invitation_status" style="cursor:pointer;"></span></span><script>$(applyHint('#hint_data_invitation_status', 'NPA.WEB.Areas.Market.Models.OfferInvitationView.data_invitation_status', 'Статус', '/References/TableColumnHint/GetHint/','Приглашение делать коммерческие предложения'));</script></label></th>
+                <td><label for="">Прием оферт</label></td>
+            </tr>
+        </table>
+        <div>
+            <div class="header-fold">
+                <img class="header-fold-img" src="/Content/images/minus-solid.svg" />
+                <img class="header-fold-img" src="/Content/images/plus-solid.svg" style="display:none" />
+                <div>
+                    <h3>Общие сведения</h3>
+                </div>
+            </div>
+            <div class="container-fold">
+                <table class="propertyList">
+                    <tr>
+                        <th><label for="data_invitation_name" style="margin-right:5px;">Предмет договора<span><span class="ui-icon hint_image" id="hint_data_invitation_name" style="display:inline-block;"></span><span class="ui-icon ui-icon-circle-triangle-e hidden" id="hint_btn_edit_data_invitation_name" style="cursor:pointer;"></span></span><script>$(applyHint('#hint_data_invitation_name', 'NPA.WEB.Areas.Market.Models.OfferInvitationView.data_invitation_name', 'Предмет договора', '/References/TableColumnHint/GetHint/','Приглашение делать коммерческие предложения'));</script>*</label></th>
+                        <td>Предоставление неисключительных прав (простая неисключительная лицензия) использования базы данных на 12 месяцев электронных систем:
+	&#171;Культура&#187; 1 пользователь
+	&#171;Охрана труда&#187; 1 пользователь
+	&#171;Кадры&#187; 1 пользователь
+</td>
+                    </tr>
+                    <tr>
+                        <th><label for="data_invitation_reason_code" style="margin-right:5px;">Тип закупки<span><span class="ui-icon hint_image" id="hint_data_invitation_reason_code" style="display:inline-block;"></span><span class="ui-icon ui-icon-circle-triangle-e hidden" id="hint_btn_edit_data_invitation_reason_code" style="cursor:pointer;"></span></span><script>$(applyHint('#hint_data_invitation_reason_code', 'NPA.WEB.Areas.Market.Models.OfferInvitationView.data_invitation_reason_code', 'Тип закупки', '/References/TableColumnHint/GetHint/','Приглашение делать коммерческие предложения'));</script>*</label></th>
+                        <td>
+<label for="">Запрос коммерческих предложений</label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th><label for="data_invitation_start_date" style="margin-right:5px;">Дата начала подачи оферт<span><span class="ui-icon hint_image" id="hint_data_invitation_start_date" style="display:inline-block;"></span><span class="ui-icon ui-icon-circle-triangle-e hidden" id="hint_btn_edit_data_invitation_start_date" style="cursor:pointer;"></span></span><script>$(applyHint('#hint_data_invitation_start_date', 'NPA.WEB.Areas.Market.Models.OfferInvitationView.data_invitation_start_date', 'Дата начала подачи оферт', '/References/TableColumnHint/GetHint/','Приглашение делать коммерческие предложения'));</script>*</label></th>
+                        <td>23.11.2026 00:01 <strong>(UTC+05:00) Екатеринбург</strong></td>
+                    </tr>
+                    <tr>
+                        <th><label for="data_invitation_end_date" style="margin-right:5px;">Дата окончания подачи оферт<span><span class="ui-icon hint_image" id="hint_data_invitation_end_date" style="display:inline-block;"></span><span class="ui-icon ui-icon-circle-triangle-e hidden" id="hint_btn_edit_data_invitation_end_date" style="cursor:pointer;"></span></span><script>$(applyHint('#hint_data_invitation_end_date', 'NPA.WEB.Areas.Market.Models.OfferInvitationView.data_invitation_end_date', 'Дата окончания подачи оферт', '/References/TableColumnHint/GetHint/','Приглашение делать коммерческие предложения'));</script>*</label></th>
+                        <td>30.11.2026 13:00 <strong>(UTC+05:00) Екатеринбург</strong></td>
+                    </tr>
+                    <tr>
+                        <th><label for="data_invitation_multiple_lots" style="margin-right:5px;">Осуществляется закупка нескольких видов товаров, работ, услуг<span><span class="ui-icon hint_image" id="hint_data_invitation_multiple_lots" style="display:inline-block;"></span><span class="ui-icon ui-icon-circle-triangle-e hidden" id="hint_btn_edit_data_invitation_multiple_lots" style="cursor:pointer;"></span></span><script>$(applyHint('#hint_data_invitation_multiple_lots', 'NPA.WEB.Areas.Market.Models.OfferInvitationView.data_invitation_multiple_lots', 'Осуществляется закупка нескольких видов товаров, работ, услуг', '/References/TableColumnHint/GetHint/','Приглашение делать коммерческие предложения'));</script></label></th>
+                        <td>
+                                Да
+                        </td>
+                    </tr>
+                    <tr>
+                        <th><label for="data_invitation_availability" style="margin-right:5px;">Доступность информации об офертах<span><span class="ui-icon hint_image" id="hint_data_invitation_availability" style="display:inline-block;"></span><span class="ui-icon ui-icon-circle-triangle-e hidden" id="hint_btn_edit_data_invitation_availability" style="cursor:pointer;"></span></span><script>$(applyHint('#hint_data_invitation_availability', 'NPA.WEB.Areas.Market.Models.OfferInvitationView.data_invitation_availability', 'Доступность информации об офертах', '/References/TableColumnHint/GetHint/','Приглашение делать коммерческие предложения'));</script></label></th>
+
+                        <td>
+                            <text>Только для Заказчика</text>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th><label for="data_invitation_max_price" style="margin-right:5px;">Максимальная цена товаров, работ, услуг<span><span class="ui-icon hint_image" id="hint_data_invitation_max_price" style="display:inline-block;"></span><span class="ui-icon ui-icon-circle-triangle-e hidden" id="hint_btn_edit_data_invitation_max_price" style="cursor:pointer;"></span></span><script>$(applyHint('#hint_data_invitation_max_price', 'NPA.WEB.Areas.Market.Models.OfferInvitationView.data_invitation_max_price', 'Максимальная цена товаров, работ, услуг', '/References/TableColumnHint/GetHint/','Приглашение делать коммерческие предложения'));</script>*</label></th>
+                        <td>
+                                Цена не определена
+                        </td>
+                    </tr>
+                    <tr>
+                        <th><label for="data_okv_code" style="margin-right:5px;">Валюта<span><span class="ui-icon hint_image" id="hint_data_okv_code" style="display:inline-block;"></span><span class="ui-icon ui-icon-circle-triangle-e hidden" id="hint_btn_edit_data_okv_code" style="cursor:pointer;"></span></span><script>$(applyHint('#hint_data_okv_code', 'NPA.WEB.Areas.Market.Models.OfferInvitationView.data_okv_code', 'Валюта', '/References/TableColumnHint/GetHint/','Приглашение делать коммерческие предложения'));</script></label></th>
+                        <td>Российский рубль</td>
+                    </tr>
+                    <tr>
+                        <th><label for="data_customer_email" style="margin-right:5px;">Адрес электронной почты<span><span class="ui-icon hint_image" id="hint_data_customer_email" style="display:inline-block;"></span><span class="ui-icon ui-icon-circle-triangle-e hidden" id="hint_btn_edit_data_customer_email" style="cursor:pointer;"></span></span><script>$(applyHint('#hint_data_customer_email', 'NPA.WEB.Areas.Market.Models.OfferInvitationView.data_customer_email', 'Адрес электронной почты', '/References/TableColumnHint/GetHint/','Приглашение делать коммерческие предложения'));</script>*</label></th>
+                        <td>
+                                Адрес электронной почты доступен только для авторизованных пользователей
+                        </td>
+                    </tr>
+                </table>
+            </div>
+        </div>
+
+        <div>
+            <div class="header-fold">
+                <img class="header-fold-img" src="/Content/images/minus-solid.svg" />
+                <img class="header-fold-img" src="/Content/images/plus-solid.svg" style="display:none" />
+                <div>
+                    <h3>Сведения о товарах, работах, услугах</h3>
+                </div>
+            </div>
+            <div class="container-fold">
+                <div id="offerinvitationlots">
+
+<table class="tableList" style="margin: auto">
+    <tr>
+        <th>Наименование товара, работы, услуги</th>
+        <th>Категория ТРУ</th>
+        <th>Единица измерения</th>
+        <th>Количество</th>
+        <th>Описание</th>
+    </tr>
+
+        <tr>
+            <td>Предоставление неисключительных прав (простая неисключительная лицензия) использования базы данных на 12 месяцев электронных систем:
+	&#171;Культура&#187; 1 пользователь
+	&#171;Охрана труда&#187; 1 пользователь
+	&#171;Кадры&#187; 1 пользователь
+
+</td>
+            <td>Услуги по предоставлению лицензий на право использовать компьютерное программное обеспечение</td>
+            <td>Условная единица</td>
+            <td>1</td>
+            <td>Предоставление неисключительных прав (простая неисключительная лицензия) использования базы данных на 12 месяцев электронных систем:
+	&#171;Культура&#187; 1 пользователь
+	&#171;Охрана труда&#187; 1 пользователь
+	&#171;Кадры&#187; 1 пользователь
+</td>
+        </tr>        
+</table>
+
+                </div>
+            </div>
+        </div>
+        <div>
+            <div class="header-fold">
+                <img class="header-fold-img" src="/Content/images/minus-solid.svg" />
+                <img class="header-fold-img" src="/Content/images/plus-solid.svg" style="display:none" />
+                <div>
+                    <h3>Сведения о поставке товара, выполнении работы, оказании услуги</h3>
+                </div>
+            </div>
+            <div class="container-fold">
+                <div id="offerinvitationdeliveries">
+
+<table class="tableList" style="margin: auto">
+    <tr>        
+        <th>Тип</th>
+        <th>Сроки поставки</th>
+        <th>Место поставки</th>
+        <th>Условия оплаты</th>        
+    </tr>
+
+    <tr>
+        <td><label for="">Доставка товара, выполнение работ, оказание услуг по месту нахождения Заказчика</label></td>
+        <td>с 01.01.2027 по 31.12.2027</td>
+        <td>г. Челябинск, ул. Красного Урала, 23, МБУДО &#171;ДШИ № 12&#187; г. Челябинска</td>
+        <td>Оплата по контракту производится Заказчиком в течение 10 (десяти) рабочих дней с даты подписания Заказчиком документа о приемке.</td>
+    </tr>            
+</table>
+                </div>
+            </div>
+        </div>
+                <div>
+            <div class="header-fold">
+                <img class="header-fold-img" src="/Content/images/minus-solid.svg" />
+                <img class="header-fold-img" src="/Content/images/plus-solid.svg" style="display:none" />
+                <div>
+                    <h3>Документы закупки</h3>
+                </div>
+            </div>
+            <div class="container-fold">
+                <h4>Документы заказчика</h4>
+                <div id="offerinvitationprojectattachments">
+                        <table style="width: 100%;" class="tableList">
+        <tr>
+                <th>Описание</th>
+                <th>Файл</th>
+        </tr>
+                <tr>
+                        <td>
+                            МБУДО &quot;ДШИ №12&quot; Г. ЧЕЛЯБИНСКА
+                        </td>
+
+                    <td>
+<input id="fId" name="fId" type="hidden" value="c65b9a9d-c6d4-4748-a785-e2cef5acbb26" />
+<input id="Name" name="Name" type="hidden" value="11 запрос электронные системы 2027.pdf" />
+
+    <div class="fileUploadLink fileProperty" fileName="11 запрос электронные системы 2027.pdf" fileSize="149" fileHash="ODM5QzBENzIxMjk3MENCQjBFNDRDMUFCNjU3NzM0RkM4RjNEQkM1QzE0RUFBQUIwMUVENTc0N0QyRDE0OURBQw==" fileId ="c65b9a9d-c6d4-4748-a785-e2cef5acbb26" fileDescriptioin ="МБУДО &quot;ДШИ №12&quot; Г. ЧЕЛЯБИНСКА">
+        <a href="/Files/Download/c65b9a9d-c6d4-4748-a785-e2cef5acbb26">11 запрос электронные системы 2027.pdf</a>
+    </div>
+
+
+
+                    </td>
+                </tr>
+                <tr>
+                        <td>
+                            МБУДО &quot;ДШИ №12&quot; Г. ЧЕЛЯБИНСКА
+                        </td>
+
+                    <td>
+<input id="fId" name="fId" type="hidden" value="96f5fff9-3ee2-4390-a7a7-7d8193bde60d" />
+<input id="Name" name="Name" type="hidden" value="запрос электронные системы.doc" />
+
+    <div class="fileUploadLink fileProperty" fileName="запрос электронные системы.doc" fileSize="45" fileHash="NTNGM0U3QTRFNkYzNUMwQjhFM0QzMjFBMzE0MjZFMjI1QzgxNzZBODg2NTY3OEJBMUEzODlEMkJENDk1RDU4Mw==" fileId ="96f5fff9-3ee2-4390-a7a7-7d8193bde60d" fileDescriptioin ="МБУДО &quot;ДШИ №12&quot; Г. ЧЕЛЯБИНСКА">
+        <a href="/Files/Download/96f5fff9-3ee2-4390-a7a7-7d8193bde60d">запрос электронные системы.doc</a>
+    </div>
+
+
+
+                    </td>
+                </tr>
+
+    </table>
+
+
+
+
+                </div>
+                <h4>Документы поставщика</h4>
+                <div id="offerinvitationSupplierattachments">
+                        <table style="width: 100%;" class="tableList">
+        <tr>
+        </tr>
+
+    </table>
+
+
+
+
+                </div>
+            </div>
+        </div>
+    </div>
+
+            </div>
+        </div>
+    </div>
+
+    <div class="footer">
+<table style="width: 100%; padding: 5px;">
+    <tr>
+        <td style="vertical-align: top; text-align: left;">
+            <img src="/Content/images/bang.png" style="vertical-align: middle;" />
+            Для корректной работы в Системе необходимо использовать браузеры:
+            <b>Яндекс.Браузер</b>,
+            <b>Chromium-Gost</b>,
+            <b>Google Chrome</b>,
+            <b>Microsoft Edge</b>
+            <br />
+            и иные браузеры, поддерживающие протоколы безопасности с использованием российских криптографических стандартов
+        </td>
+        <td style="text-align: right;">
+            Портал поставщиков Южного Урала для закупок малого объема
+            <br />
+            Разработка: © 
+            <a href="http://www.norbit.ru" title="ООО «НОРБИТ»" target="_blanc">ООО «НОРБИТ»</a>
+            <br />
+        </td>
+    </tr>
+</table>
+<div class="footer_line"></div>
+<div class="footer_right">
+     2026, ООО "Платформы Норбит"
+</div>
+
+
+    </div>
+</div>
+
+    <!-- Yandex.Metrika counter -->
+    <script type="text/javascript">
+    (function (d, w, c) {
+        (w[c] = w[c] || []).push(function () {
+            try {
+                w.yaCounte123 = new Ya.Metrika({
+                    id: 35736605,
+                    webvisor: true,
+                    clickmap: true,
+                    trackLinks: true,
+                    accurateTrackBounce: true,
+                    ut: "noindex"
+                });
+            } catch (e) { }
+        });
+
+        var n = d.getElementsByTagName("script")[0],
+            s = d.createElement("script"),
+            f = function () { n.parentNode.insertBefore(s, n); };
+        s.type = "text/javascript";
+        s.async = true;
+        s.src = (d.location.protocol == "https:" ? "https:" : "http:") + "//mc.yandex.ru/metrika/watch.js";
+
+        if (w.opera == "[object Opera]") {
+            d.addEventListener("DOMContentLoaded", f, false);
+        } else { f(); }
+    })(document, window, "yandex_metrika_callbacks");
+    </script>
+    <!-- /Yandex.Metrika counter -->
+
+    <!--Load menu images-->
+    <img src="/Content/images/topmenu/item.png" style="position: absolute; left: -9999px; width: 0px; height: 0px;" alt="" />
+    <img src="/Content/images/topmenu/separator.png" style="position: absolute; left: -9999px; width: 0px; height: 0px;" alt="" />
+    <img src="/Content/images/topmenu/item_over.png" style="position: absolute; left: -9999px; width: 0px; height: 0px;" alt="" />
+</body>
+</html>

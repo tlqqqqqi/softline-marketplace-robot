@@ -1,0 +1,700 @@
+
+
+
+<script type="text/javascript">
+    $(function () {
+
+        if ('False' == 'True') {
+            $('#resetBtn').css("display", "block");
+            $('#filter').css("display", "block");
+        } else {
+            $('#resetBtn').css("display", "none");
+        }
+    });
+
+    $("body").delegate("#data_filter_begin_start_date", "focusin", function () {
+        $(this).datetimepicker({
+            dateFormat: "dd.mm.yy",
+            timeFormat: "hh:mm"
+        });
+    });
+    $("body").delegate("#data_filter_begin_end_date", "focusin", function () {
+        $(this).datetimepicker({
+            dateFormat: "dd.mm.yy",
+            timeFormat: "hh:mm"
+        });
+    });
+    $("body").delegate("#data_filter_finish_start_date", "focusin", function () {
+        $(this).datetimepicker({
+            dateFormat: "dd.mm.yy",
+            timeFormat: "hh:mm"
+        });
+    });
+    $("body").delegate("#data_filter_finish_end_date", "focusin", function () {
+        $(this).datetimepicker({
+            dateFormat: "dd.mm.yy",
+            timeFormat: "hh:mm"
+        });
+    });
+
+</script>
+<div class="sub-menu">
+    <a href="#" class="submit submit_blue_important" style="float: right;" onclick="return openDialogFormForNotification('/OfferInvitation/Unsubscribe', 'createDialogFormForNotifNewOfferInv', 'Установка уведомлений о новых Приглашениях', '/Market/OfferInvitation/CreateNotification', 'NewNotifcationForm' , 950, 500);">Получать уведомления о новых Приглашениях</a>
+</div>
+<div class="pagination page-sizes">
+    <span class="page-sizes-title">Показывать по</span>
+    <ul>
+        <li >
+            <a href="javascript: asyncSearch_OnPageSizeChanged('offerInvitationsForm',10)">10</a>
+        </li>
+        <li >
+            <a href="javascript: asyncSearch_OnPageSizeChanged('offerInvitationsForm',25)">25</a>
+        </li>
+        <li >
+            <a href="javascript: asyncSearch_OnPageSizeChanged('offerInvitationsForm',50)">50</a>
+        </li>
+        <li >
+            <a href="javascript: asyncSearch_OnPageSizeChanged('offerInvitationsForm',100)">100</a>
+        </li>
+    </ul>
+    <span class="page-sizes-title">записей на страницу из <span style="font-weight: bold; font-size: 11px;">116</span></span>
+</div>
+
+<div class="pagination-container"><ul class="pagination"><li class="active"><a>1</a></li><li><a href="javascript: asyncSearch_OnPageChanged(&#39;offerInvitationsForm&#39;,2)">2</a></li><li><a href="javascript: asyncSearch_OnPageChanged(&#39;offerInvitationsForm&#39;,3)">3</a></li><li><a href="javascript: asyncSearch_OnPageChanged(&#39;offerInvitationsForm&#39;,4)">4</a></li><li><a href="javascript: asyncSearch_OnPageChanged(&#39;offerInvitationsForm&#39;,5)">5</a></li><li><a href="javascript: asyncSearch_OnPageChanged(&#39;offerInvitationsForm&#39;,6)">6</a></li><li class="PagedList-skipToNext"><a href="javascript: asyncSearch_OnPageChanged(&#39;offerInvitationsForm&#39;,2)" rel="next">»</a></li></ul></div>
+
+<table class="tableList" style="margin: auto">
+    <tr>
+        <th>Статус</th>
+        <th class="orderBy" onclick="asyncSearch_OnOrderBy(&quot;offerInvitationsForm&quot;, &quot;invitation_number&quot;)">Номер</th>
+        <th>Тип закупки</th>
+        <th class="orderBy" onclick="asyncSearch_OnOrderBy(&quot;offerInvitationsForm&quot;, &quot;invitation_name&quot;)">Наименование (предмет) закупки</th>
+        <th>Заказчик (Наименование/ИНН)</th>
+        <th>Срок подачи оферт</th>
+        <th>Наличие оферт</th>
+        <th class="orderBy" onclick="asyncSearch_OnOrderBy(&quot;offerInvitationsForm&quot;, &quot;invitation_max_price&quot;)">Максимальная стоимость</th>
+    </tr>
+<tr>
+    <td style="text-align: center;">
+
+        <label for="">Прием оферт</label>
+        <br />
+26.11.2026 18:14    </td>
+    <td>
+        110690
+    </td>
+    <td>
+<label for="">Запрос коммерческих предложений</label>
+    </td>
+    <td>
+<a href="/Market/OfferInvitationOpen/View/110690?isReadOnly=True&amp;returnUrl=%2FMarket%2FOfferInvitationOpen%3Fpage%3D1%26pageSize%3D20" style="color: #2B840F; font-weight: bold;">Поставка светодиодного светильника</a>    </td>
+    <td>
+                МБУДО &quot;ДШИ №12&quot; Г. ЧЕЛЯБИНСКА/7448028393
+
+    </td>
+    <td>
+        с&nbsp;27.11.2026 00:01
+        <br />
+        по&nbsp;04.12.2026 16:12
+    </td>
+    <td>
+
+                Нет
+    </td>
+    <td>
+            Цена не определена
+    </td>
+</tr>
+<tr>
+    <td style="text-align: center;">
+
+        <label for="">Прием оферт</label>
+        <br />
+26.11.2026 17:32    </td>
+    <td>
+        110689
+    </td>
+    <td>
+<label for="">Закупка на основании пункта 4 части 1 статьи 93 44-ФЗ</label>
+    </td>
+    <td>
+<a href="/Market/OfferInvitationOpen/View/110689?isReadOnly=True&amp;returnUrl=%2FMarket%2FOfferInvitationOpen%3Fpage%3D1%26pageSize%3D20" style="color: #2B840F; font-weight: bold;">Поставка бумаги офисной Илим Стандарт А4 </a>    </td>
+    <td>
+                МБУДО &quot;ДШИ №6&quot; ГОРОДА ЧЕЛЯБИНСКА/7449031617
+
+    </td>
+    <td>
+        с&nbsp;27.11.2026 00:01
+        <br />
+        по&nbsp;02.12.2026 17:00
+    </td>
+    <td>
+
+                Нет
+    </td>
+    <td>
+            Цена не определена
+    </td>
+</tr>
+<tr>
+    <td style="text-align: center;">
+
+        <label for="">Прием оферт</label>
+        <br />
+26.11.2026 17:36    </td>
+    <td>
+        110688
+    </td>
+    <td>
+<label for="">Закупка на основании пункта 5 части 1 статьи 93 44-ФЗ</label>
+    </td>
+    <td>
+<a href="/Market/OfferInvitationOpen/View/110688?isReadOnly=True&amp;returnUrl=%2FMarket%2FOfferInvitationOpen%3Fpage%3D1%26pageSize%3D20" style="color: #2B840F; font-weight: bold;">Покупка овощей и фруктов  на декабрь 2026 урожая 2026г
+</a>    </td>
+    <td>
+                МБДОУ &quot;ДС № 367 Г. ЧЕЛЯБИНСКА&quot;/7452022161
+
+    </td>
+    <td>
+        с&nbsp;26.11.2026 17:37
+        <br />
+        по&nbsp;27.11.2026 11:29
+    </td>
+    <td>
+
+                Нет
+    </td>
+    <td>
+            Цена не определена
+    </td>
+</tr>
+<tr>
+    <td style="text-align: center;">
+
+        <label for="">Прием оферт</label>
+        <br />
+26.11.2026 17:35    </td>
+    <td>
+        110687
+    </td>
+    <td>
+<label for="">Закупка на основании пункта 4 части 1 статьи 93 44-ФЗ</label>
+    </td>
+    <td>
+<a href="/Market/OfferInvitationOpen/View/110687?isReadOnly=True&amp;returnUrl=%2FMarket%2FOfferInvitationOpen%3Fpage%3D1%26pageSize%3D20" style="color: #2B840F; font-weight: bold;">Поставка, установка и настройка ПО VipNet Client</a>    </td>
+    <td>
+                МБУ ДО СШОР № 1 ПО КОНЬКОБЕЖНОМУ СПОРТУ Г. ЧЕЛЯБИНСКА/7453025447
+
+    </td>
+    <td>
+        с&nbsp;26.11.2026 18:00
+        <br />
+        по&nbsp;30.11.2026 08:30
+    </td>
+    <td>
+
+                Нет
+    </td>
+    <td>
+            Цена не определена
+    </td>
+</tr>
+<tr>
+    <td style="text-align: center;">
+
+        <label for="">Прием оферт</label>
+        <br />
+26.11.2026 16:20    </td>
+    <td>
+        110686
+    </td>
+    <td>
+<label for="">Закупка малого объема на основании 223-ФЗ</label>
+    </td>
+    <td>
+<a href="/Market/OfferInvitationOpen/View/110686?isReadOnly=True&amp;returnUrl=%2FMarket%2FOfferInvitationOpen%3Fpage%3D1%26pageSize%3D20" style="color: #2B840F; font-weight: bold;">Выполнение работ по комплексному техническому обследованию 
+недвижимого имущества
+</a>    </td>
+    <td>
+                МАУ &quot;ЦПКиО им. Ю.А. Гагарина&quot;/7453044760
+
+    </td>
+    <td>
+        с&nbsp;26.11.2026 17:00
+        <br />
+        по&nbsp;30.11.2026 12:00
+    </td>
+    <td>
+
+                Нет
+    </td>
+    <td>
+<label for="">84000,00 Российский рубль</label>    </td>
+</tr>
+<tr>
+    <td style="text-align: center;">
+
+        <label for="">Прием оферт</label>
+        <br />
+26.11.2026 16:17    </td>
+    <td>
+        110685
+    </td>
+    <td>
+<label for="">Запрос коммерческих предложений</label>
+    </td>
+    <td>
+<a href="/Market/OfferInvitationOpen/View/110685?isReadOnly=True&amp;returnUrl=%2FMarket%2FOfferInvitationOpen%3Fpage%3D1%26pageSize%3D20" style="color: #2B840F; font-weight: bold;">Физическая охрана для МБДОУ ДС № 479 г.Челябинска на 2027г.</a>    </td>
+    <td>
+                МБДОУ &quot;ДС № 479 Г. ЧЕЛЯБИНСКА&quot;/7448026117
+
+    </td>
+    <td>
+        с&nbsp;26.11.2026 16:30
+        <br />
+        по&nbsp;27.11.2026 12:00
+    </td>
+    <td>
+
+                Нет
+    </td>
+    <td>
+            Цена не определена
+    </td>
+</tr>
+<tr>
+    <td style="text-align: center;">
+
+        <label for="">Прием оферт</label>
+        <br />
+26.11.2026 15:43    </td>
+    <td>
+        110684
+    </td>
+    <td>
+<label for="">Запрос коммерческих предложений</label>
+    </td>
+    <td>
+<a href="/Market/OfferInvitationOpen/View/110684?isReadOnly=True&amp;returnUrl=%2FMarket%2FOfferInvitationOpen%3Fpage%3D1%26pageSize%3D20" style="color: #2B840F; font-weight: bold;">Евроцилиндр для замка с вертушкой 30х30 длина 60 мм</a>    </td>
+    <td>
+                МАОУ &quot;СОШ № 36 Г. ЧЕЛЯБИНСКА&quot;/7447032781
+
+    </td>
+    <td>
+        с&nbsp;26.11.2026 15:45
+        <br />
+        по&nbsp;01.12.2026 08:00
+    </td>
+    <td>
+
+                Да
+    </td>
+    <td>
+            Цена не определена
+    </td>
+</tr>
+<tr>
+    <td style="text-align: center;">
+
+        <label for="">Прием оферт</label>
+        <br />
+26.11.2026 15:36    </td>
+    <td>
+        110683
+    </td>
+    <td>
+<label for="">Запрос коммерческих предложений</label>
+    </td>
+    <td>
+<a href="/Market/OfferInvitationOpen/View/110683?isReadOnly=True&amp;returnUrl=%2FMarket%2FOfferInvitationOpen%3Fpage%3D1%26pageSize%3D20" style="color: #2B840F; font-weight: bold;">Бумага офисная Снегурочка А4, 80г/м2, 500л., 146%</a>    </td>
+    <td>
+                МАОУ &quot;СОШ № 36 Г. ЧЕЛЯБИНСКА&quot;/7447032781
+
+    </td>
+    <td>
+        с&nbsp;26.11.2026 15:40
+        <br />
+        по&nbsp;01.12.2026 08:00
+    </td>
+    <td>
+
+                Нет
+    </td>
+    <td>
+            Цена не определена
+    </td>
+</tr>
+<tr>
+    <td style="text-align: center;">
+
+        <label for="">Прием оферт</label>
+        <br />
+26.11.2026 15:11    </td>
+    <td>
+        110682
+    </td>
+    <td>
+<label for="">Запрос коммерческих предложений</label>
+    </td>
+    <td>
+<a href="/Market/OfferInvitationOpen/View/110682?isReadOnly=True&amp;returnUrl=%2FMarket%2FOfferInvitationOpen%3Fpage%3D1%26pageSize%3D20" style="color: #2B840F; font-weight: bold;">Интерактивная панель 75&#39; Российская Федерация с дополнительным OPS блоком
+</a>    </td>
+    <td>
+                МАОУ &quot;СОШ № 36 Г. ЧЕЛЯБИНСКА&quot;/7447032781
+
+    </td>
+    <td>
+        с&nbsp;26.11.2026 15:15
+        <br />
+        по&nbsp;01.12.2026 08:00
+    </td>
+    <td>
+
+                Да
+    </td>
+    <td>
+            Цена не определена
+    </td>
+</tr>
+<tr>
+    <td style="text-align: center;">
+
+        <label for="">Прием оферт</label>
+        <br />
+26.11.2026 15:19    </td>
+    <td>
+        110681
+    </td>
+    <td>
+<label for="">Закупка малого объема на основании 223-ФЗ</label>
+    </td>
+    <td>
+<a href="/Market/OfferInvitationOpen/View/110681?isReadOnly=True&amp;returnUrl=%2FMarket%2FOfferInvitationOpen%3Fpage%3D1%26pageSize%3D20" style="color: #2B840F; font-weight: bold;">Поставка тележки покупательской металлической </a>    </td>
+    <td>
+                МАОУ &quot;МЛ № 148 Г. ЧЕЛЯБИНСКА&quot;/7453035639
+
+    </td>
+    <td>
+        с&nbsp;26.11.2026 15:25
+        <br />
+        по&nbsp;30.11.2026 09:00
+    </td>
+    <td>
+
+                Нет
+    </td>
+    <td>
+            Цена не определена
+    </td>
+</tr>
+<tr>
+    <td style="text-align: center;">
+
+        <label for="">Прием оферт</label>
+        <br />
+26.11.2026 14:59    </td>
+    <td>
+        110680
+    </td>
+    <td>
+<label for="">Закупка малого объема на основании 223-ФЗ</label>
+    </td>
+    <td>
+<a href="/Market/OfferInvitationOpen/View/110680?isReadOnly=True&amp;returnUrl=%2FMarket%2FOfferInvitationOpen%3Fpage%3D1%26pageSize%3D20" style="color: #2B840F; font-weight: bold;">Овощи и фрукты.Россия Участники СМП.</a>    </td>
+    <td>
+                МАДОУ &quot;ДС № 85 Г. ЧЕЛЯБИНСКА&quot;/7452027508
+
+    </td>
+    <td>
+        с&nbsp;26.11.2026 16:00
+        <br />
+        по&nbsp;30.11.2026 10:00
+    </td>
+    <td>
+
+                Нет
+    </td>
+    <td>
+            Цена не определена
+    </td>
+</tr>
+<tr>
+    <td style="text-align: center;">
+
+        <label for="">Прием оферт</label>
+        <br />
+26.11.2026 13:56    </td>
+    <td>
+        110677
+    </td>
+    <td>
+<label for="">Закупка малого объема на основании 223-ФЗ</label>
+    </td>
+    <td>
+<a href="/Market/OfferInvitationOpen/View/110677?isReadOnly=True&amp;returnUrl=%2FMarket%2FOfferInvitationOpen%3Fpage%3D1%26pageSize%3D20" style="color: #2B840F; font-weight: bold;">Экран для проектора потолочный, ширина 2.0 метра, высота 1.8 метра.</a>    </td>
+    <td>
+                МАОУ &quot;СОШ № 124 Г. ЧЕЛЯБИНСКА&quot;/7447032870
+
+    </td>
+    <td>
+        с&nbsp;26.11.2026 15:01
+        <br />
+        по&nbsp;27.11.2026 14:47
+    </td>
+    <td>
+
+                <a href="#" class="" onclick="return openDialog('getOfferInvitattionAcceptsDialog', 'Оферты', '/Market/OfferInvitation/GetOfferInvitationAccepts?offerInvitationId=110677', 300, 520);">1</a>
+    </td>
+    <td>
+            Цена не определена
+    </td>
+</tr>
+<tr>
+    <td style="text-align: center;">
+
+        <label for="">Прием оферт</label>
+        <br />
+26.11.2026 13:45    </td>
+    <td>
+        110675
+    </td>
+    <td>
+<label for="">Закупка на основании пункта 5 части 1 статьи 93 44-ФЗ</label>
+    </td>
+    <td>
+<a href="/Market/OfferInvitationOpen/View/110675?isReadOnly=True&amp;returnUrl=%2FMarket%2FOfferInvitationOpen%3Fpage%3D1%26pageSize%3D20" style="color: #2B840F; font-weight: bold;">Поставка ноутбуков</a>    </td>
+    <td>
+                МБДОУ &quot;ДС № 439 Г. ЧЕЛЯБИНСКА&quot;/7448025353
+
+    </td>
+    <td>
+        с&nbsp;26.11.2026 13:46
+        <br />
+        по&nbsp;02.12.2026 10:00
+    </td>
+    <td>
+
+                Да
+    </td>
+    <td>
+            Цена не определена
+    </td>
+</tr>
+<tr>
+    <td style="text-align: center;">
+
+        <label for="">Прием оферт</label>
+        <br />
+26.11.2026 13:44    </td>
+    <td>
+        110674
+    </td>
+    <td>
+<label for="">Закупка на основании пункта 4 части 1 статьи 93 44-ФЗ</label>
+    </td>
+    <td>
+<a href="/Market/OfferInvitationOpen/View/110674?isReadOnly=True&amp;returnUrl=%2FMarket%2FOfferInvitationOpen%3Fpage%3D1%26pageSize%3D20" style="color: #2B840F; font-weight: bold;">Постава снегоуборщика аккумуляторного Greenworks 82SN22K5, 82V, 56 см, бесщеточный, c АКБ 5АЧ и ЗУ</a>    </td>
+    <td>
+                МАДОУ &quot;ДС № 350 Г. ЧЕЛЯБИНСКА&quot;/7448021581
+
+    </td>
+    <td>
+        с&nbsp;26.11.2026 13:45
+        <br />
+        по&nbsp;03.12.2026 13:00
+    </td>
+    <td>
+
+                Да
+    </td>
+    <td>
+            Цена не определена
+    </td>
+</tr>
+<tr>
+    <td style="text-align: center;">
+
+        <label for="">Прием оферт</label>
+        <br />
+26.11.2026 13:41    </td>
+    <td>
+        110673
+    </td>
+    <td>
+<label for="">Закупка на основании пункта 5 части 1 статьи 93 44-ФЗ</label>
+    </td>
+    <td>
+<a href="/Market/OfferInvitationOpen/View/110673?isReadOnly=True&amp;returnUrl=%2FMarket%2FOfferInvitationOpen%3Fpage%3D1%26pageSize%3D20" style="color: #2B840F; font-weight: bold;">Поставка мониторов и МФУ</a>    </td>
+    <td>
+                МБДОУ &quot;ДС № 439 Г. ЧЕЛЯБИНСКА&quot;/7448025353
+
+    </td>
+    <td>
+        с&nbsp;26.11.2026 13:45
+        <br />
+        по&nbsp;02.12.2026 10:00
+    </td>
+    <td>
+
+                Да
+    </td>
+    <td>
+            Цена не определена
+    </td>
+</tr>
+<tr>
+    <td style="text-align: center;">
+
+        <label for="">Прием оферт</label>
+        <br />
+26.11.2026 13:44    </td>
+    <td>
+        110671
+    </td>
+    <td>
+<label for="">Закупка на основании пункта 4 части 1 статьи 93 44-ФЗ</label>
+    </td>
+    <td>
+<a href="/Market/OfferInvitationOpen/View/110671?isReadOnly=True&amp;returnUrl=%2FMarket%2FOfferInvitationOpen%3Fpage%3D1%26pageSize%3D20" style="color: #2B840F; font-weight: bold;">Техническое освидетельствование системы вентиляции</a>    </td>
+    <td>
+                МБДОУ &quot;ДС № 335 Г. ЧЕЛЯБИНСКА&quot;/7453045764
+
+    </td>
+    <td>
+        с&nbsp;27.11.2026 00:01
+        <br />
+        по&nbsp;07.12.2026 13:19
+    </td>
+    <td>
+
+                Нет
+    </td>
+    <td>
+            Цена не определена
+    </td>
+</tr>
+<tr>
+    <td style="text-align: center;">
+
+        <label for="">Прием оферт</label>
+        <br />
+26.11.2026 12:19    </td>
+    <td>
+        110668
+    </td>
+    <td>
+<label for="">Закупка на основании пункта 4 части 1 статьи 93 44-ФЗ</label>
+    </td>
+    <td>
+<a href="/Market/OfferInvitationOpen/View/110668?isReadOnly=True&amp;returnUrl=%2FMarket%2FOfferInvitationOpen%3Fpage%3D1%26pageSize%3D20" style="color: #2B840F; font-weight: bold;">Использование программного обеспечения для ЭВМ &#171;Комплексная Бухгалтерская Система&#187; СТЭК несетевая версия для государственных (муниципальных) учреждений </a>    </td>
+    <td>
+                МБУ ДО СШОР ПО ПУЛЕВОЙ СТРЕЛЬБЕ Г.ЧЕЛЯБИНСКА/7451067875
+
+    </td>
+    <td>
+        с&nbsp;26.11.2026 12:30
+        <br />
+        по&nbsp;27.11.2026 11:30
+    </td>
+    <td>
+
+                Да
+    </td>
+    <td>
+            Цена не определена
+    </td>
+</tr>
+<tr>
+    <td style="text-align: center;">
+
+        <label for="">Прием оферт</label>
+        <br />
+26.11.2026 11:41    </td>
+    <td>
+        110666
+    </td>
+    <td>
+<label for="">Закупка на основании пункта 4 части 1 статьи 93 44-ФЗ</label>
+    </td>
+    <td>
+<a href="/Market/OfferInvitationOpen/View/110666?isReadOnly=True&amp;returnUrl=%2FMarket%2FOfferInvitationOpen%3Fpage%3D1%26pageSize%3D20" style="color: #2B840F; font-weight: bold;">Услуги по сопровождению ПО &#171;Комплексная Бухгалтерская Система&#187;</a>    </td>
+    <td>
+                МБУ ДО СШОР ПО ПУЛЕВОЙ СТРЕЛЬБЕ Г.ЧЕЛЯБИНСКА/7451067875
+
+    </td>
+    <td>
+        с&nbsp;26.11.2026 12:00
+        <br />
+        по&nbsp;27.11.2026 11:00
+    </td>
+    <td>
+
+                Да
+    </td>
+    <td>
+            Цена не определена
+    </td>
+</tr>
+<tr>
+    <td style="text-align: center;">
+
+        <label for="">Прием оферт</label>
+        <br />
+26.11.2026 11:12    </td>
+    <td>
+        110665
+    </td>
+    <td>
+<label for="">Закупка малого объема на основании 223-ФЗ</label>
+    </td>
+    <td>
+<a href="/Market/OfferInvitationOpen/View/110665?isReadOnly=True&amp;returnUrl=%2FMarket%2FOfferInvitationOpen%3Fpage%3D1%26pageSize%3D20" style="color: #2B840F; font-weight: bold;">Поставка санитарно-гигиенических изделий</a>    </td>
+    <td>
+                МАДОУ ДС № 32 г.Челябинска/7452112351
+
+    </td>
+    <td>
+        с&nbsp;26.11.2026 11:30
+        <br />
+        по&nbsp;02.12.2026 09:00
+    </td>
+    <td>
+
+                Да
+    </td>
+    <td>
+            Цена не определена
+    </td>
+</tr>
+<tr>
+    <td style="text-align: center;">
+
+        <label for="">Прием оферт</label>
+        <br />
+26.11.2026 10:50    </td>
+    <td>
+        110662
+    </td>
+    <td>
+<label for="">Запрос коммерческих предложений</label>
+    </td>
+    <td>
+<a href="/Market/OfferInvitationOpen/View/110662?isReadOnly=True&amp;returnUrl=%2FMarket%2FOfferInvitationOpen%3Fpage%3D1%26pageSize%3D20" style="color: #2B840F; font-weight: bold;">Поставка спортивных детских костюмов</a>    </td>
+    <td>
+                МАДОУ ДС № 32 г.Челябинска/7452112351
+
+    </td>
+    <td>
+        с&nbsp;26.11.2026 11:00
+        <br />
+        по&nbsp;02.12.2026 09:00
+    </td>
+    <td>
+
+                Нет
+    </td>
+    <td>
+            Цена не определена
+    </td>
+</tr>
+</table>
+<div class="pagination-container"><ul class="pagination"><li class="active"><a>1</a></li><li><a href="javascript: asyncSearch_OnPageChanged(&#39;offerInvitationsForm&#39;,2)">2</a></li><li><a href="javascript: asyncSearch_OnPageChanged(&#39;offerInvitationsForm&#39;,3)">3</a></li><li><a href="javascript: asyncSearch_OnPageChanged(&#39;offerInvitationsForm&#39;,4)">4</a></li><li><a href="javascript: asyncSearch_OnPageChanged(&#39;offerInvitationsForm&#39;,5)">5</a></li><li><a href="javascript: asyncSearch_OnPageChanged(&#39;offerInvitationsForm&#39;,6)">6</a></li><li class="PagedList-skipToNext"><a href="javascript: asyncSearch_OnPageChanged(&#39;offerInvitationsForm&#39;,2)" rel="next">»</a></li></ul></div>
