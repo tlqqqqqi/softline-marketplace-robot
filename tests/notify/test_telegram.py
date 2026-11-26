@@ -72,3 +72,26 @@ async def test_disabled_when_not_configured():
 
 def test_long_text_is_truncated_to_api_limit():
     assert len(telegram.clip("я" * 5000)) == telegram.MAX_TEXT
+
+
+@respx.mock
+@pytest.mark.parametrize("result", [{"message_id": "secret-body"}, {}, "raw 123:abc", {"message_id": True}])
+async def test_malformed_message_id_raises_sanitized_error(result):
+    respx.post(URL).mock(return_value=httpx.Response(200, json={"ok": True, "result": result}))
+    with pytest.raises(telegram.TelegramError) as info:
+        await telegram.send_message(_settings(), "x")
+    assert "secret-body" not in str(info.value) and "123:abc" not in str(info.value)
+    assert info.value.__cause__ is None and info.value.__context__ is None
+
+
+def test_redact_filter_masks_exact_token_in_traceback():
+    from mprobot.worker import TokenRedactFilter
+
+    try:
+        raise RuntimeError("failed with weird-token-XYZ and bot9:zz")
+    except RuntimeError:
+        import sys
+        record = logging.LogRecord("w", logging.ERROR, __file__, 1, "step failed", None, sys.exc_info())
+    assert TokenRedactFilter("weird-token-XYZ").filter(record)
+    text = logging.Formatter().format(record)
+    assert "weird-token-XYZ" not in text and "bot9:zz" not in text and "RuntimeError" in text

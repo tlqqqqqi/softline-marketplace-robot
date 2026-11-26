@@ -100,3 +100,18 @@ async def test_handler_logging_an_llm_call_does_not_deadlock(session_factory):
         stages_now = set((await s.execute(select(Lot.stage))).scalars())
     assert len(calls) == 3 and all(c.ok and c.lot_id for c in calls)
     assert stages_now == {stages.PREFILTERED}
+
+
+async def test_stage_error_redacts_the_bot_token(session_factory):
+    async def boom(session, lot, settings):
+        raise RuntimeError("leak 777:tok-SECRET and https://x/bot777:tok-SECRET/send")
+
+    settings = Settings(_env_file=None, telegram_bot_token="777:tok-SECRET", telegram_chat_id="1")
+    worker = Worker(settings, session_factory, handlers={"prefilter": boom})
+    await worker.seed_platforms()
+    async with session_factory() as s, s.begin():
+        await s.execute(update(Platform).where(Platform.name == "fixture").values(enabled=True))
+    await worker.run_once()
+    async with session_factory() as s:
+        lot = (await s.execute(select(Lot).limit(1))).scalar_one()
+    assert "tok-SECRET" not in lot.stage_error and "leak" in lot.stage_error

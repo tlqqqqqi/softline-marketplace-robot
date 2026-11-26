@@ -55,4 +55,9 @@ async def send_message(settings: Settings, text: str, *, client: httpx.AsyncClie
         # status and numeric error code only: the API's description text is never logged or stored
         code = data.get("error_code")
         raise TelegramError(f"HTTP {resp.status_code}" + (f", error_code {int(code)}" if isinstance(code, int) else ""))
-    return int(data["result"]["message_id"])
+    result = data.get("result")
+    message_id = result.get("message_id") if isinstance(result, dict) else None
+    if not isinstance(message_id, int) or isinstance(message_id, bool):
+        # the response body is never echoed: it may carry anything
+        raise TelegramError("malformed response: no integer message_id")
+    return message_id

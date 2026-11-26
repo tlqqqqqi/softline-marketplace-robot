@@ -103,14 +103,32 @@ def build_handlers(paths: dict[str, str] | None = None, *, strict: bool | None =
     return handlers
 
 
+def redact(text: str, token: str = "") -> str:
+    """Masks the exact configured token and any `bot<id>:<secret>` pattern."""
+    if token:
+        text = text.replace(token, "***")
+    return _TOKEN_RE.sub("bot***", text)
+
+
 class TokenRedactFilter(logging.Filter):
-    """Masks Telegram bot tokens (`bot<id>:<secret>`) in every record passing a handler."""
+    """Masks Telegram bot tokens in the message, the traceback and the stack of every record passing a handler."""
+
+    def __init__(self, token: str = "") -> None:
+        super().__init__()
+        self.token = token
 
     def filter(self, record: logging.LogRecord) -> bool:
         message = record.getMessage()
-        if _TOKEN_RE.search(message):
-            record.msg = _TOKEN_RE.sub("bot***", message)
+        clean = redact(message, self.token)
+        if clean != message:
+            record.msg = clean
             record.args = None
+        if record.exc_info and not record.exc_text:
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        if record.exc_text:
+            record.exc_text = redact(record.exc_text, self.token)
+        if record.stack_info:
+            record.stack_info = redact(record.stack_info, self.token)
         return True
 
 
@@ -120,11 +138,11 @@ def quiet_http_loggers() -> None:
         logging.getLogger(name).setLevel(logging.WARNING)
 
 
-def configure_logging() -> None:
+def configure_logging(token: str = "") -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     quiet_http_loggers()
     for handler in logging.getLogger().handlers:
-        handler.addFilter(TokenRedactFilter())
+        handler.addFilter(TokenRedactFilter(token))
 
 
 def _optional(module_name: str, attr: str):
@@ -215,7 +233,8 @@ class Worker:
                 logger.exception("step %s failed for lot %s", step.name, lot_id)
                 async with self.sf() as session, session.begin():
                     await session.execute(update(Lot).where(Lot.id == lot_id).values(
-                        stage_error=f"{step.name}: {type(exc).__name__}: {exc}"[:2000],
+                        stage_error=redact(f"{step.name}: {type(exc).__name__}: {exc}",
+                                           self.settings.telegram_bot_token.get_secret_value())[:2000],
                         stage_attempts=Lot.stage_attempts + 1,
                     ))
         return done
@@ -245,8 +264,8 @@ class Worker:
 
 
 def main() -> None:
-    configure_logging()
     settings = get_settings()
+    configure_logging(settings.telegram_bot_token.get_secret_value())
     engine = make_engine(settings.database_url)
     asyncio.run(Worker(settings, make_session_factory(engine), handlers=build_handlers()).run_forever())
 
