@@ -266,9 +266,11 @@ class PlatformOut(_Model):
 
 
 class PriceEdit(_Model):
-    """PATCH /api/deals/{id}/prices: per-line manager prices (ex VAT); creates a new quote revision."""
+    """PATCH /api/deals/{id}/prices: per-line manager prices (ex VAT); creates a new quote revision.
+    `base_revision`: the revision the manager edited; 409 when it is no longer the latest (None = latest)."""
 
     lines: list[PriceEditLine]
+    base_revision: int | None = Field(None, ge=1)
 
 
 class PriceEditLine(_Model):
@@ -277,9 +279,11 @@ class PriceEditLine(_Model):
 
 
 class LinePriceEdit(_Model):
-    """PATCH /api/deals/{id}/lines/{line_id}: one manager price (ex VAT) -> new quote revision."""
+    """PATCH /api/deals/{id}/lines/{line_id}: one manager price (ex VAT) -> new quote revision.
+    `base_revision` as in PriceEdit; `line_id` must belong to that revision."""
 
     unit_price: Decimal = Field(ge=0)
+    base_revision: int | None = Field(None, ge=1)
 
 
 class KpRequestOut(_Model):

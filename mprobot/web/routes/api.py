@@ -14,7 +14,9 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from mprobot.core.locks import lock_lot_chain
 from mprobot.db.models import Deal, KpFile, Quote, QuoteLine, User
+from mprobot.kp.quote import QuoteConflict, QuoteError
 from mprobot.web import auth, export, runtime_settings, views
 from mprobot.web import schemas as S
 
@@ -103,15 +105,34 @@ async def deal(deal_id: int, session: AsyncSession = Depends(get_session)) -> S.
     return detail
 
 
-async def _lock_current_quote(session: AsyncSession, deal_id: int) -> tuple[Deal, Quote]:
-    """Locks the deal row (SELECT ... FOR UPDATE) before reading the current revision: edits serialize."""
-    deal_row = await session.scalar(select(Deal).where(Deal.id == deal_id).with_for_update())
-    if deal_row is None:
+async def _lock_base_quote(session: AsyncSession, deal_id: int, base_revision: int | None) -> tuple[Deal, Quote]:
+    """Locks Lot -> Deal -> Quote (the order every КП writer and the collector use), then picks the revision
+    the edit is based on: `base_revision`, or the latest when None. A base that is no longer the latest is
+    passed on as is; the reviser refuses it with QuoteConflict (409)."""
+    chain = await lock_lot_chain(session, deal_id=deal_id)
+    if chain is None:
         raise HTTPException(status_code=404, detail="сделка не найдена")
-    quote = await views.current_quote(session, deal_id)
+    deal_row = next(d for d in chain.deals if d.id == deal_id)
+    if base_revision is None:
+        quote = await views.current_quote(session, deal_id)
+    else:
+        quote = await session.scalar(select(Quote).where(Quote.deal_id == deal_id, Quote.revision == base_revision))
     if quote is None:
-        raise HTTPException(status_code=404, detail="у сделки нет КП")
+        raise HTTPException(status_code=404, detail="у сделки нет КП" if base_revision is None
+                            else f"нет ревизии КП {base_revision}")
     return deal_row, quote
+
+
+async def _revise(request: Request, session: AsyncSession, quote_id: int, line_id: int, unit_price: Decimal,
+                  user: str) -> int:
+    try:
+        return await request.app.state.quote_reviser(session, quote_id, line_id, unit_price, by=user)
+    except QuoteConflict as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except QuoteError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from None
 
 
 async def _line_ids(session: AsyncSession, quote_id: int) -> dict[int, int]:
@@ -131,10 +152,10 @@ async def _finish(session: AsyncSession, deal_row: Deal, quote_id: int) -> S.Quo
 async def edit_line(deal_id: int, line_id: int, body: S.LinePriceEdit, request: Request,
                     user: str = Depends(auth.require_user),
                     session: AsyncSession = Depends(get_session)) -> S.QuoteOut:
-    deal_row, quote = await _lock_current_quote(session, deal_id)
+    deal_row, quote = await _lock_base_quote(session, deal_id, body.base_revision)
     if line_id not in (await _line_ids(session, quote.id)).values():
         raise HTTPException(status_code=404, detail="строка КП не найдена")
-    new_id = await request.app.state.quote_reviser(session, quote.id, line_id, body.unit_price, by=user)
+    new_id = await _revise(request, session, quote.id, line_id, body.unit_price, user)
     return await _finish(session, deal_row, new_id)
 
 
@@ -145,7 +166,7 @@ async def edit_prices(deal_id: int, body: S.PriceEdit, request: Request, user: s
     revision per line, each on top of the previous one, and a single commit."""
     if not body.lines:
         raise HTTPException(status_code=422, detail="нет строк")
-    deal_row, quote = await _lock_current_quote(session, deal_id)
+    deal_row, quote = await _lock_base_quote(session, deal_id, body.base_revision)
     lines = await _line_ids(session, quote.id)
     missing = sorted({e.position for e in body.lines} - lines.keys())
     if missing:
@@ -155,7 +176,7 @@ async def edit_prices(deal_id: int, body: S.PriceEdit, request: Request, user: s
         line_id = lines.get(edit.position)
         if line_id is None:  # the reviser dropped a line: nothing is committed
             raise HTTPException(status_code=409, detail=f"строка {edit.position} пропала из ревизии")
-        quote_id = await request.app.state.quote_reviser(session, quote_id, line_id, edit.unit_price, by=user)
+        quote_id = await _revise(request, session, quote_id, line_id, edit.unit_price, user)
         lines = await _line_ids(session, quote_id)
     return await _finish(session, deal_row, quote_id)
 
