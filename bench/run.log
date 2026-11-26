@@ -1,0 +1,111 @@
+cc/claude-sonnet-5-5     sku       sku_drweb          ok=True    14.0s cost=2546
+cc/claude-sonnet-5-5     sku       sku_csp_tls        ok=True    23.5s cost=6533
+cc/claude-sonnet-5-5     sku       sku_pro32          ok=True    27.5s cost=4216
+cc/claude-sonnet-5-5     sku       sku_kes_band       ok=True    29.5s cost=9963
+cc/claude-sonnet-5-5     classify  cls_astra_post     ok=True    40.5s cost=1687
+cc/claude-sonnet-5-5     classify  cls_msp            ok=True    26.5s cost=1440
+cc/claude-sonnet-5-5     sku       sku_y360           ok=False  127.3s cost=None
+cc/claude-sonnet-5-5     classify  cls_generic_title  ok=True    35.5s cost=1584
+cc/claude-sonnet-5-5     classify  cls_y360_prepay    ok=True     8.6s cost=1835
+cc/claude-sonnet-5-5     classify  cls_not_kp_only    ok=True    19.9s cost=1377
+cc/claude-sonnet-5-5     sku       sku_nomatch        ok=False  124.6s cost=None
+cc/claude-sonnet-5-5     sku       sku_redos          ok=True   150.4s cost=6133
+glm/glm-5.3-flash        sku       sku_redos          ok=True    11.3s cost=2100
+cc/claude-sonnet-5-5     document  doc_simple         ok=True    13.0s cost=1458
+glm/glm-5.3-flash        sku       sku_csp            ok=True    16.3s cost=2232
+glm/glm-5.3-flash        sku       sku_pro32          ok=True    26.7s cost=1388
+cc/claude-sonnet-5-5     document  doc_contract       ok=True    38.6s cost=3080
+glm/glm-5.3-flash        sku       sku_drweb          ok=True    18.9s cost=725
+cc/claude-sonnet-5-5     sku       sku_csp            ok=False  186.4s cost=None
+cc/claude-sonnet-5-5     classify  cls_laptops        ok=False  150.5s cost=None
+glm/glm-5.3-flash        sku       sku_nomatch        ok=True    17.1s cost=1624
+glm/glm-5.3-flash        sku       sku_csp_tls        ok=True    20.1s cost=1845
+glm/glm-5.3-flash        sku       sku_kes_band       ok=True    27.4s cost=2940
+glm/glm-5.3-flash        classify  cls_msp            ok=True    13.0s cost=274
+glm/glm-5.3-flash        classify  cls_astra_post     ok=True    23.2s cost=301
+glm/glm-5.3-flash        classify  cls_not_kp_only    ok=True    18.0s cost=331
+glm/glm-5.3-flash        classify  cls_generic_title  ok=True    28.9s cost=332
+glm/glm-5.3-flash        classify  cls_y360_prepay    ok=True    22.0s cost=308
+glm/glm-5.3-flash        sku       sku_y360           ok=True    58.9s cost=1313
+glm/glm-5.3              sku       sku_redos          ok=True    12.9s cost=7107
+glm/glm-5.3              sku       sku_pro32          ok=True     8.7s cost=4622
+glm/glm-5.3-flash        document  doc_contract       ok=False   33.0s cost=570
+glm/glm-5.3              sku       sku_drweb          ok=True     9.3s cost=2672
+glm/glm-5.3              sku       sku_csp_tls        ok=True     8.0s cost=6209
+glm/glm-5.3              sku       sku_csp            ok=True     9.4s cost=6926
+glm/glm-5.3              sku       sku_y360           ok=True    10.1s cost=4200
+glm/glm-5.3              sku       sku_nomatch        ok=True     8.5s cost=4790
+glm/glm-5.3-flash        classify  cls_laptops        ok=True    62.1s cost=1222
+glm/glm-5.3              classify  cls_astra_post     ok=True    12.7s cost=1868
+glm/glm-5.3-flash        document  doc_simple         ok=True    37.9s cost=285
+glm/glm-5.3              classify  cls_generic_title  ok=True     9.0s cost=1487
+glm/glm-5.3              classify  cls_msp            ok=True    11.7s cost=1979
+glm/glm-5.3              classify  cls_y360_prepay    ok=True    13.0s cost=2009
+glm/glm-5.3              document  doc_simple         ok=True     8.0s cost=917
+glm/glm-5.3              document  doc_contract       ok=True    10.5s cost=2501
+glm/glm-5.3              classify  cls_not_kp_only    ok=True    15.9s cost=2393
+cc/claude-sonnet-5-5     sku       sku_pro32          ok=True     3.9s cost=4247
+cc/claude-sonnet-5-5     sku       sku_drweb          ok=True     8.0s cost=2576
+glm/glm-5.3              sku       sku_kes_band       ok=True    47.9s cost=17634
+cc/claude-sonnet-5-5     sku       sku_csp_tls        ok=True    21.5s cost=6475
+cc/claude-sonnet-5-5     sku       sku_y360           ok=True    25.0s cost=3971
+cc/claude-sonnet-5-5     classify  cls_astra_post     ok=True    10.3s cost=1531
+glm/glm-5.3              classify  cls_laptops        ok=True    68.3s cost=1623
+cc/claude-sonnet-5-5     classify  cls_laptops        ok=True    11.3s cost=1251
+cc/claude-sonnet-5-5     sku       sku_nomatch        ok=True    32.7s cost=4718
+cc/claude-sonnet-5-5     sku       sku_csp            ok=True   125.0s cost=6853
+cc/claude-sonnet-5-5     sku       sku_redos          ok=False  184.7s cost=None
+cc/claude-sonnet-5-5     sku       sku_kes_band       ok=True   186.7s cost=9938
+cc/claude-sonnet-5-5     document  doc_simple         ok=True    15.3s cost=1278
+cc/claude-sonnet-5-5     classify  cls_not_kp_only    ok=False  176.2s cost=None
+cc/claude-sonnet-5-5     classify  cls_msp            ok=False  191.1s cost=None
+glm/glm-5.3-flash        sku       sku_redos          ok=True    25.4s cost=1946
+glm/glm-5.3-flash        sku       sku_pro32          ok=True    23.4s cost=1364
+glm/glm-5.3-flash        sku       sku_drweb          ok=True    26.1s cost=723
+cc/claude-sonnet-5-5     classify  cls_generic_title  ok=False  210.6s cost=None
+glm/glm-5.3-flash        sku       sku_csp            ok=True    25.1s cost=2035
+glm/glm-5.3-flash        sku       sku_y360           ok=True    10.8s cost=1007
+cc/claude-sonnet-5-5     document  doc_contract       ok=False   93.8s cost=3555
+glm/glm-5.3-flash        sku       sku_nomatch        ok=True    10.8s cost=1432
+glm/glm-5.3-flash        sku       sku_csp_tls        ok=True    24.0s cost=1836
+glm/glm-5.3-flash        classify  cls_astra_post     ok=True    18.3s cost=305
+glm/glm-5.3-flash        sku       sku_kes_band       ok=True    28.0s cost=2954
+glm/glm-5.3-flash        classify  cls_msp            ok=True    29.0s cost=353
+glm/glm-5.3-flash        classify  cls_laptops        ok=True    36.1s cost=334
+glm/glm-5.3-flash        classify  cls_y360_prepay    ok=True    25.2s cost=311
+glm/glm-5.3-flash        classify  cls_generic_title  ok=True    39.3s cost=376
+glm/glm-5.3              sku       sku_redos          ok=True     4.6s cost=6315
+glm/glm-5.3-flash        classify  cls_not_kp_only    ok=True    33.1s cost=349
+glm/glm-5.3              sku       sku_drweb          ok=True     3.8s cost=2615
+glm/glm-5.3              sku       sku_pro32          ok=True     6.0s cost=4560
+glm/glm-5.3              sku       sku_csp            ok=True     4.5s cost=6668
+glm/glm-5.3              sku       sku_y360           ok=True     4.6s cost=3695
+glm/glm-5.3              sku       sku_csp_tls        ok=True     5.4s cost=6197
+glm/glm-5.3              sku       sku_nomatch        ok=True     3.9s cost=4625
+cc/claude-sonnet-5-5     classify  cls_y360_prepay    ok=True   210.4s cost=1817
+glm/glm-5.3              classify  cls_astra_post     ok=True     6.5s cost=1919
+glm/glm-5.3              classify  cls_laptops        ok=True     6.1s cost=1514
+glm/glm-5.3-flash        document  doc_simple         ok=True    30.1s cost=262
+glm/glm-5.3              classify  cls_msp            ok=True     7.3s cost=1713
+glm/glm-5.3              sku       sku_kes_band       ok=True    15.0s cost=11715
+glm/glm-5.3              classify  cls_not_kp_only    ok=True     5.6s cost=1493
+glm/glm-5.3              classify  cls_generic_title  ok=True     9.9s cost=2336
+glm/glm-5.3              classify  cls_y360_prepay    ok=True     8.0s cost=1944
+glm/glm-5.3              document  doc_contract       ok=False   10.2s cost=2943
+glm/glm-5.3              document  doc_simple         ok=True    10.2s cost=2135
+glm/glm-5.3-flash        document  doc_contract       ok=False   45.0s cost=580
+saved /private/tmp/claude-501/-Users-artsch-PycharmProjects-softline-hack/df68c060-6727-4247-b275-d5e31797707f/scratchpad/bench/results-1795729695.json
+
+SUMMARY
+cc/claude-sonnet-5-5     sku       n=16 exact=75% fields=nan% json=12/16 p50=32.7s max=186.7s tokens=36285/1584 cost=68169 bal/call=4260
+cc/claude-sonnet-5-5     classify  n=12 exact=67% fields=67% json=8/12 p50=40.5s max=210.6s tokens=5118/1837 cost=12522 bal/call=1043
+cc/claude-sonnet-5-5     document  n= 4 exact=75% fields=97% json=4/4 p50=38.6s max=93.8s tokens=3650/1556 cost=9371 bal/call=2342
+cc/claude-sonnet-5-5     ALL       n=32 exact=72% fields=74% json=24/32 p50=35.5s max=210.6s tokens=45053/4977 cost=90062 bal/call=2814
+glm/glm-5.3-flash        sku       n=16 exact=100% fields=nan% json=16/16 p50=24.0s max=58.9s tokens=52725/2192 cost=27464 bal/call=1716
+glm/glm-5.3-flash        classify  n=12 exact=100% fields=100% json=12/12 p50=28.9s max=62.1s tokens=5642/3944 cost=4796 bal/call=399
+glm/glm-5.3-flash        document  n= 4 exact=50% fields=94% json=4/4 p50=37.9s max=45.0s tokens=2404/989 cost=1697 bal/call=424
+glm/glm-5.3-flash        ALL       n=32 exact=94% fields=98% json=32/32 p50=25.4s max=62.1s tokens=60771/7125 cost=33957 bal/call=1061
+glm/glm-5.3              sku       n=16 exact=100% fields=nan% json=16/16 p50=8.5s max=47.9s tokens=54224/12806 cost=100550 bal/call=6284
+glm/glm-5.3              classify  n=12 exact=100% fields=100% json=12/12 p50=9.9s max=68.3s tokens=5880/8969 cost=22278 bal/call=1856
+glm/glm-5.3              document  n= 4 exact=75% fields=97% json=4/4 p50=10.2s max=10.5s tokens=2686/2977 cost=8496 bal/call=2124
+glm/glm-5.3              ALL       n=32 exact=97% fields=99% json=32/32 p50=9.0s max=68.3s tokens=62790/24752 cost=131324 bal/call=4103

@@ -1,0 +1,12 @@
+crawl/raw/
+.DS_Store
+~$*
+.env
+.venv/
+__pycache__/
+docs/specs/
+decisions.tsv
+docs/
+bench/brief.md
+bench/second-opinion.txt
+/*.xlsx
