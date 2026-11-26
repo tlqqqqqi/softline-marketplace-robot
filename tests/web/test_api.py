@@ -1,0 +1,220 @@
+"""Every API endpoint on a seeded database, through the real ASGI app."""
+
+from __future__ import annotations
+
+import io
+from decimal import Decimal
+
+import httpx
+import pytest
+from openpyxl import load_workbook
+from sqlalchemy import select
+
+from mprobot.config import Settings
+from mprobot.db.models import Deal, Quote, QuoteLine
+from mprobot.web.app import create_app
+from mprobot.web.schemas import DealDetail, DealList, ExcludedList, PlatformOut, SettingsOut, Stats
+from tests.web.seed import seed
+
+
+async def fake_reviser(session, quote_id, line_id, unit_price, *, by):
+    """Stands in for mprobot.kp.quote: copies the quote as revision + 1 with one line overridden."""
+    old = await session.get(Quote, quote_id)
+    lines = (await session.scalars(select(QuoteLine).where(QuoteLine.quote_id == quote_id))).all()
+    new = Quote(deal_id=old.deal_id, revision=old.revision + 1, status="draft", source="manager",
+                lot_hash=old.lot_hash, validity_days=old.validity_days, created_by=by)
+    old.status = "superseded"
+    session.add(new)
+    await session.flush()
+    total = Decimal(0)
+    for ln in lines:
+        price = unit_price if ln.id == line_id else ln.unit_price
+        ex = (price * ln.qty).quantize(Decimal("0.01"))
+        total += ex
+        session.add(QuoteLine(quote_id=new.id, position=ln.position, lot_item_id=ln.lot_item_id, offer_id=ln.offer_id,
+                              sku=ln.sku, name=ln.name, qty=ln.qty, unit=ln.unit, catalog_price=ln.catalog_price,
+                              vat=ln.vat, vat_mode=ln.vat_mode, override_price=price if ln.id == line_id else None,
+                              unit_price=price, line_ex_vat=ex, line_vat=Decimal(0), line_total=ex))
+    new.total_ex_vat = new.total_with_vat = total
+    new.vat_total = Decimal(0)
+    await session.flush()
+    return new.id
+
+
+@pytest.fixture
+async def ctx(session_factory, tmp_path, database_url):
+    settings = Settings(database_url=database_url, data_dir=tmp_path, web_login="jury", web_password="s3cret",
+                        web_session_secret="k" * 32, fit_threshold=4, public_base_url="https://robot.example")
+    seeded = await seed(session_factory, tmp_path)
+    app = create_app(settings=settings, session_factory=session_factory, quote_reviser=fake_reviser)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as anon:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+            r = await client.post("/api/login", json={"login": "jury", "password": "s3cret"})
+            assert r.status_code == 200, r.text
+            yield client, anon, seeded, session_factory
+
+
+PROTECTED = ["/api/deals", "/api/deals/1", "/api/excluded", "/api/stats", "/api/platforms", "/api/settings",
+             "/api/export.xlsx", "/api/files/1"]
+
+
+async def test_auth_required_except_health_and_login(ctx):
+    client, anon, *_ = ctx
+    for path in PROTECTED:
+        assert (await anon.get(path)).status_code == 401, path
+    assert (await anon.get("/api/health")).status_code == 200
+    assert (await anon.post("/api/login", json={"login": "jury", "password": "nope"})).status_code == 401
+    assert (await anon.post("/api/deals/1/kp")).status_code == 401
+    anon.cookies.set("mprobot_session", "jury.9999999999.forged")
+    assert (await anon.get("/api/deals")).status_code == 401
+
+
+async def test_logout_drops_session(ctx):
+    client, *_ = ctx
+    assert (await client.post("/api/logout")).status_code == 200
+    assert (await client.get("/api/deals")).status_code == 401
+
+
+async def test_deals_ranked_and_threshold_from_settings(ctx):
+    client, _, sd, _ = ctx
+    body = DealList.model_validate((await client.get("/api/deals")).json())
+    assert body.min_fit == 4 and [d.id for d in body.items] == [sd.top_deal]
+    body = DealList.model_validate((await client.get("/api/deals", params={"min_fit": 0})).json())
+    assert [d.id for d in body.items] == [sd.top_deal, sd.mid_deal] and body.total == 2
+    assert body.items[0].platform_title == "Тестовая площадка" and body.items[0].hours_left > 100
+
+
+async def test_deals_filter_by_platform_and_query(ctx):
+    client, _, sd, _ = ctx
+    r = await client.get("/api/deals", params={"min_fit": 0, "platform": "other"})
+    assert [d["id"] for d in r.json()["items"]] == [sd.mid_deal]
+    r = await client.get("/api/deals", params={"min_fit": 0, "q": "kaspersky"})
+    assert [d["id"] for d in r.json()["items"]] == [sd.top_deal]
+
+
+async def test_deal_detail(ctx):
+    client, _, sd, _ = ctx
+    r = await client.get(f"/api/deals/{sd.top_deal}")
+    assert r.status_code == 200, r.text
+    d = DealDetail.model_validate(r.json())
+    assert d.evidence["nmc"].quote == "НМЦ: 184500.00"
+    assert [c.code for c in d.criteria] == ["C1", "C2", "C3", "C4", "C5"] and d.met == 5
+    assert [c.code for c in d.hard_checks] == ["H1", "H2", "H3", "H4", "H5"]
+    assert d.items[0].match.sku == "KL4867RAQFR" and d.items[0].match.confidence == pytest.approx(0.93)
+    assert d.items[0].match.alternatives[0].offer_id == "140182"
+    assert d.items[1].match.offer_id is None and d.items[1].match.needs_check
+    assert d.margin_detail.margin == Decimal("23625.00") and d.margin_detail.headroom == Decimal("27000.00")
+    assert d.quote.revision == 1 and {f.kind for f in d.quote.files} == {"docx", "pdf"}
+    assert d.quote.files[0].url.startswith("/api/files/")
+    assert (await client.get("/api/deals/999999")).status_code == 404
+
+
+async def test_mid_deal_unknown_checks_are_explicit(ctx):
+    client, _, sd, _ = ctx
+    d = DealDetail.model_validate((await client.get(f"/api/deals/{sd.mid_deal}")).json())
+    assert [c.state for c in d.hard_checks] == ["pass", "pass", "unknown", "unknown", "unknown"]
+    assert d.criteria[0].state == "fail" and d.criteria[1].state == "unknown" and d.quote is None
+
+
+async def test_line_price_edit_creates_revision(ctx):
+    client, _, sd, _ = ctx
+    r = await client.patch(f"/api/deals/{sd.top_deal}/lines/{sd.line_ids[0]}", json={"unit_price": "3000.00"})
+    assert r.status_code == 200, r.text
+    q = r.json()
+    assert q["revision"] == 2 and q["total_ex_vat"] == "150000.00" and q["lines"][0]["override_price"] == "3000.00"
+    d = (await client.get(f"/api/deals/{sd.top_deal}")).json()
+    assert d["quote"]["revision"] == 2
+    bad = await client.patch(f"/api/deals/{sd.mid_deal}/lines/{sd.line_ids[0]}", json={"unit_price": "1"})
+    assert bad.status_code == 404
+    neg = await client.patch(f"/api/deals/{sd.top_deal}/lines/{sd.line_ids[0]}", json={"unit_price": "-1"})
+    assert neg.status_code == 422
+
+
+async def test_request_kp_marks_pending(ctx):
+    client, _, sd, sf = ctx
+    r = await client.post(f"/api/deals/{sd.mid_deal}/kp")
+    assert r.status_code == 202 and r.json() == {"deal_id": sd.mid_deal, "kp_status": "pending"}
+    async with sf() as s:
+        assert (await s.get(Deal, sd.mid_deal)).kp_status == "pending"
+
+
+async def test_file_download(ctx):
+    client, _, sd, _ = ctx
+    r = await client.get(f"/api/files/{sd.pdf_file}")
+    assert r.status_code == 200 and r.content == b"%PDF-1.4 fake"
+    assert r.headers["content-type"] == "application/pdf"
+    assert (await client.get("/api/files/999999")).status_code == 404
+
+
+async def test_excluded(ctx):
+    client, _, sd, _ = ctx
+    body = ExcludedList.model_validate((await client.get("/api/excluded")).json())
+    assert body.total == 1 and body.items[0].lot_id == sd.excluded_lot and body.items[0].reason == "H1: не ПО"
+
+
+async def test_stats(ctx):
+    client, *_ = ctx
+    st = Stats.model_validate((await client.get("/api/stats")).json())
+    assert st.funnel.scanned == 4 and st.funnel.qualified == 2 and st.funnel.five_of_five == 1 and st.funnel.kp == 1
+    assert st.funnel.software == 2
+    per = {p.platform: p for p in st.per_platform}
+    assert per["fixture"].found == 10 and per["fixture"].new == 4 and per["other"].errors == 3
+    assert st.platforms_active == 2 and st.hours_saved_per_week == 6
+    assert st.value_margin == Decimal("23625.00") and st.llm_calls == 1
+
+
+async def test_platforms(ctx):
+    client, *_ = ctx
+    rows = [PlatformOut.model_validate(p) for p in (await client.get("/api/platforms")).json()]
+    by = {p.name: p for p in rows}
+    assert by["other"].last_error == "timeout" and by["other"].last_run.status == "partial"
+    assert by["fixture"].lots_total == 2
+
+
+async def test_settings_roundtrip_and_threshold_refilters(ctx):
+    client, *_ = ctx
+    s = SettingsOut.model_validate((await client.get("/api/settings")).json())
+    assert s.fit_threshold == 4 and s.default_discount_pct == Decimal("15")
+    r = await client.put("/api/settings", json={"fit_threshold": 3, "vendor_discounts": {"Kaspersky": "20"}})
+    assert r.status_code == 200
+    s = SettingsOut.model_validate(r.json())
+    assert s.fit_threshold == 3 and s.vendor_discounts == {"Kaspersky": Decimal("20")}
+    assert len((await client.get("/api/deals")).json()["items"]) == 2
+    assert (await client.put("/api/settings", json={"fit_threshold": 9})).status_code == 422
+
+
+async def test_export_workbook(ctx):
+    client, *_ = ctx
+    r = await client.get("/api/export.xlsx")
+    assert r.status_code == 200
+    wb = load_workbook(io.BytesIO(r.content))
+    assert wb.sheetnames == ["Топ", "Все подходящие", "Исключённые", "Площадки"]
+    top = wb["Топ"]
+    header = [c.value for c in top[1]]
+    assert header[:3] == ["Приоритет", "Соответствие", "Площадка"] and "КП" in header and "Ссылка" in header
+    assert top.freeze_panes == "A2" and top.auto_filter.ref
+    assert top.max_row == 2
+    link_col = header.index("Ссылка") + 1
+    assert top.cell(2, link_col).hyperlink.target == "https://fixture.example/lots/FX-1"
+    kp_col = header.index("КП") + 1
+    assert top.cell(2, kp_col).hyperlink.target.startswith("https://robot.example/api/files/")
+    assert wb["Все подходящие"].max_row == 3
+    assert wb["Исключённые"].max_row == 2 and wb["Площадки"].max_row == 3
+
+
+async def test_prices_by_position(ctx):
+    client, _, sd, _ = ctx
+    r = await client.patch(f"/api/deals/{sd.top_deal}/prices", json={"lines": [{"position": 0, "unit_price": "3100"}]})
+    assert r.status_code == 200 and r.json()["revision"] == 2 and r.json()["total_ex_vat"] == "155000.00"
+
+
+async def test_spa_served_with_client_route_fallback(tmp_path, database_url):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<div id=app></div>")
+    (tmp_path / "assets" / "a.js").write_text("console.log(1)")
+    app = create_app(settings=Settings(database_url=database_url), spa_dir=tmp_path)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        assert (await c.get("/")).text == "<div id=app></div>"
+        assert (await c.get("/deals/5")).text == "<div id=app></div>"
+        assert (await c.get("/assets/a.js")).text == "console.log(1)"
+        assert (await c.get("/api/nope")).status_code == 404
