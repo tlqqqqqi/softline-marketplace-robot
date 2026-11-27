@@ -141,19 +141,42 @@ def _deal_rows(deals: list[S.DealListItem], kp: dict[int, str], terms: dict[int,
     return rows, {DEAL_HEADER.index("КП"): kp_links, DEAL_HEADER.index("Ссылка"): src_links}
 
 
-async def build_workbook(session: AsyncSession, threshold: int, base_url: str) -> bytes:
+SHEETS = ("top", "all", "excluded", "platforms")
+
+
+async def build_workbook(session: AsyncSession, threshold: int, base_url: str, *, fit: set[int] | None = None,
+                         sheets: set[str] | None = None, ids: set[int] | None = None) -> bytes:
+    """Full workbook by default; `fit` keeps deals with those exact scores, `ids` only those deals,
+    `sheets` a subset of SHEETS (order stays fixed)."""
     base = base_url.rstrip("/")
+    want = set(SHEETS) if sheets is None else sheets
     everything = (await views.list_deals(session, min_fit=0)).items
+    if fit is not None:
+        everything = [d for d in everything if (d.met or 0) in fit]
+    if ids is not None:
+        everything = [d for d in everything if d.id in ids]
     top = [d for d in everything if (d.met or 0) >= threshold]
     kp = await _pdf_links(session, [d.id for d in everything], base)
     terms = await _lot_terms(session, [d.lot_id for d in everything])
 
     wb = Workbook()
     wb.remove(wb.active)
-    for title, deals in (("Топ", top), ("Все подходящие", everything)):
+    for key, title, deals in (("top", "Топ", top), ("all", "Все подходящие", everything)):
+        if key not in want:
+            continue
         rows, links = _deal_rows(deals, kp, terms)
         _sheet(wb, title, DEAL_HEADER, rows, links)
 
+    if "excluded" in want:
+        await _excluded_sheet(session, wb)
+    if "platforms" in want:
+        await _platforms_sheet(session, wb)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+async def _excluded_sheet(session: AsyncSession, wb: Workbook) -> None:
     ex = (await views.excluded(session)).items
     _sheet(wb, "Исключённые", ["Площадка", "Наименование", "НМЦ", "Срок подачи КП (UTC)", "Причина", "Исключён (UTC)",
                                "Ссылка"],
@@ -161,6 +184,9 @@ async def build_workbook(session: AsyncSession, threshold: int, base_url: str) -
             for x in ex],
            {6: [x.url for x in ex]})
 
+
+
+async def _platforms_sheet(session: AsyncSession, wb: Workbook) -> None:
     plats = await views.platforms(session)
     _sheet(wb, "Площадки", ["Площадка", "Название", "Транспорт", "Включена", "Последний запуск (UTC)",
                             "Последний успех (UTC)", "Ошибка", "Лотов всего", "Лотов за 24 ч", "Статус запуска",
@@ -169,6 +195,3 @@ async def build_workbook(session: AsyncSession, threshold: int, base_url: str) -
              p.last_error, p.lots_total, p.lots_24h, p.last_run.status if p.last_run else None,
              p.last_run.found if p.last_run else None, p.last_run.new if p.last_run else None,
              p.last_run.errors if p.last_run else None] for p in plats], {})
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
