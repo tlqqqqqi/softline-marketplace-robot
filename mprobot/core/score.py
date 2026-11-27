@@ -11,7 +11,8 @@ Hard filters (any fail -> excluded; any unknown -> manager review, no automatic 
 - H3 КП only: only extracted evidence (`kp_only` from classify or read_docs) decides; a procedure
   name such as «Запрос котировок» alone stays unknown (it may still ask for more than a КП).
 - H4 not МСП-only: the lot field, else the LLM `msp_only`; else unknown. СберB2B lots (raw feed `sberb2b`):
-  also the card's raw `is_smp`/`msp_only`; nothing says МСП-only -> pass (small-volume purchases are open to any
+  also the card's raw `is_smp`/`msp_only`, read with the lot field before the LLM (a structured True is never
+  overridden by an LLM False); nothing says МСП-only -> pass (small-volume purchases are open to any
   supplier; МСП-only restrictions belong to 223-ФЗ competitive procedures, ст. 3.4, not run there).
 - H5 deadline strictly later than now + buffer (settings, 24 h).
 
@@ -336,10 +337,12 @@ def hard_filters(lot: LotView, facts: Facts | None, now: datetime, cfg: RuleConf
 
     # H4
     title = "Не только для МСП"
-    msp = lot.msp_only if lot.msp_only is not None else f.msp_only
     sber = lot.feed == SBERB2B_FEED
-    if sber and msp is None:
-        msp = lot.raw_msp_only
+    structured = lot.msp_only
+    if sber and lot.raw_msp_only is not None:  # the card's own flag; a restriction on either side wins
+        structured = True if True in (structured, lot.raw_msp_only) else (
+            structured if structured is not None else lot.raw_msp_only)
+    msp = structured if structured is not None else f.msp_only  # structured fields before the LLM
     if sber and msp is None:
         out["H4"] = Check("H4", title, PASS, "СберB2B: закупка малого объёма, открыта любым поставщикам",
                           {"source": "card"})

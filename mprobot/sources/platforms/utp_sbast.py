@@ -290,7 +290,8 @@ class UtpSbastSource(BaseSource):
             nmc_with_vat=card.nmc_with_vat if card.nmc is not None else lot.nmc_with_vat,
             currency=card.currency if card.nmc is not None else lot.currency,
             procedure_type=f"{ptype}, {law}" if law and law not in ptype else ptype,
-            msp_only=lot.msp_only,
+            msp_only=True if True in (lot.msp_only, card.msp_only) else (
+                lot.msp_only if lot.msp_only is not None else card.msp_only),
             raw={**(lot.raw or {}), **card.raw},
             evidence={**lot.evidence, **card.evidence},
         )

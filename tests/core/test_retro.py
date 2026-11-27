@@ -112,9 +112,9 @@ async def test_jury_lot_43005583_end_to_end(session_factory):
     assert lot.raw["retro_clock"] == result.clock.isoformat()
     assert result.met == 5 and "issued" in (result.kp or ""), result.kp
 
-    # the deal is marked retro in the API and still listed although its deadline passed
+    # the deal is marked retro in the API; it stays out of the working deal list (public showcase only)
     assert detail.retro is True
-    assert [d.retro for d in listing.items if d.id == deal.id] == [True]
+    assert [d for d in listing.items if d.id == deal.id] == []
 
     text = retro.format_result(result)
     assert "РЕТРО" in text and "5/5" in text and "C1 pass" in text and "C2 pass" in text
