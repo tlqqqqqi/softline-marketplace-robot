@@ -198,8 +198,12 @@ def make_chain(
     *,
     role: Literal["small", "big"],
     client: httpx.AsyncClient | None = None,
+    anymodel_client: httpx.AsyncClient | None = None,
 ) -> LlmChain:
-    """small = Gemma (classify, justify); big = GLM Flash (read_docs, pick_sku). Fallback = Opus, low effort."""
+    """small = Gemma (classify, justify); big = GLM Flash (read_docs, pick_sku). Fallback = Opus, low effort.
+
+    `client` is an OpenRouter client, `anymodel_client` an AnyModel one: each client's host allowlist admits
+    only its own provider, so the two are never shared."""
     if role == "small":
         primary = ModelSpec(settings.llm_model_small, settings.llm_small_effort)
     else:
@@ -211,7 +215,7 @@ def make_chain(
     anymodel_key = settings.anymodel_api_key.get_secret_value()
     if role == "big" and anymodel_key:
         primary = ModelSpec(settings.llm_model_big_anymodel, None)
-        provider = AnyModelProvider(client or make_anymodel_client(settings), api_key=anymodel_key)
+        provider = AnyModelProvider(anymodel_client or make_anymodel_client(settings), api_key=anymodel_key)
     return LlmChain(
         provider,
         fallback_provider=openrouter,
