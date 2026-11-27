@@ -184,19 +184,19 @@ def delivery_terms_text(cls: Mapping) -> str:
 
 
 async def lot_classification(session: AsyncSession, lot_id: int, lot_hash: str | None = None) -> dict:
-    """Latest `classify` result, gaps filled by the latest `read_docs` result. With `lot_hash`, results
-    made from that lot version win over newer ones (the terms a revision was built on)."""
+    """Latest `classify` facts, gaps (None or "unknown") filled by the latest `read_docs` facts. With
+    `lot_hash`, only results made from that lot version count (the terms a revision was built on), as in
+    scoring."""
     merged: dict = {}
     for task in ("classify", "read_docs"):
-        order = [Analysis.created_at.desc(), Analysis.id.desc()]
+        query = select(Analysis.result).where(Analysis.lot_id == lot_id, Analysis.task == task)
         if lot_hash is not None:
-            order.insert(0, (Analysis.lot_hash == lot_hash).desc())
+            query = query.where(Analysis.lot_hash == lot_hash)
         row = (await session.execute(
-            select(Analysis.result).where(Analysis.lot_id == lot_id, Analysis.task == task)
-            .order_by(*order).limit(1)
+            query.order_by(Analysis.created_at.desc(), Analysis.id.desc()).limit(1)
         )).scalar_one_or_none()
         for key, value in analysis_facts(row).items():
-            if merged.get(key) is None:
+            if merged.get(key) in (None, "unknown"):
                 merged[key] = value
     return merged
 
