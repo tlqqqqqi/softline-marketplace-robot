@@ -1,0 +1,105 @@
+# Prod stand on the VPS (softline.artsch.dev). From the checkout root on the server:
+#   (cd webapp && npm ci && npm run build)   # or copy a local webapp/dist; nginx serves it
+#   crawl/catalog.jsonl + crawl/families.jsonl must be present (gitignored, copied by hand)
+#   docker compose --env-file .env -f deploy/compose.prod.yml up -d --build
+# No host ports: the host's TLS nginx (another compose project) joins the external network `edge` and proxies
+# softline.artsch.dev to `softline-nginx:80`. OpenRouter/Telegram go through EGRESS_PROXY_URL (a proxy on the same
+# network); Russian platforms go direct; state-adjacent ones through GOV_PROXY_URL.
+# Mail: real SMTP (Resend by default, see .env.example); empty MAIL_RECIPIENT or SMTP_PASSWORD = mail off.
+name: softline
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql+asyncpg://mprobot:${POSTGRES_PASSWORD:-mprobot}@postgres:5432/mprobot
+  DATA_DIR: /data
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+  GOV_PROXY_URL: ${GOV_PROXY_URL:-}
+  RU_PROXY_URL: ${RU_PROXY_URL:-}
+  EGRESS_PROXY_URL: ${EGRESS_PROXY_URL:-}
+  SMTP_MODE: ${SMTP_MODE:-auto}
+  SMTP_HOST: ${SMTP_HOST:-smtp.resend.com}
+  SMTP_PORT: ${SMTP_PORT:-465}
+  SMTP_USER: ${SMTP_USER:-resend}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  MAIL_FROM: ${MAIL_FROM:-}
+  RECIPIENT: ${MAIL_RECIPIENT:-}
+  DAILY_MAIL_HOUR_MSK: ${DAILY_MAIL_HOUR_MSK:-9}
+  TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+  TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+  WEB_LOGIN: ${WEB_LOGIN:-}
+  WEB_PASSWORD: ${WEB_PASSWORD:-}
+  WEB_SESSION_SECRET: ${WEB_SESSION_SECRET:?set WEB_SESSION_SECRET}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://softline.artsch.dev}
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mprobot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mprobot}
+      POSTGRES_DB: mprobot
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    mem_limit: 400m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mprobot -d mprobot"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    build: {context: .., dockerfile: deploy/app.Dockerfile}
+    image: softline-app:prod
+    environment: *app-env
+    command: ["sh", "-c", "alembic upgrade head && python -m mprobot.catalog.load /crawl/catalog.jsonl --families /crawl/families.jsonl"]
+    volumes:
+      - ../crawl:/crawl:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: "no"
+
+  web:
+    image: softline-app:prod
+    restart: unless-stopped
+    environment: *app-env
+    command: ["uvicorn", "mprobot.web.app:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers",
+              "--forwarded-allow-ips", "*"]
+    volumes:
+      - kpdata:/data
+    mem_limit: 300m
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  worker:
+    build: {context: .., dockerfile: deploy/worker.Dockerfile}
+    image: softline-worker:prod
+    restart: unless-stopped
+    environment: *app-env
+    command: ["python", "-m", "mprobot.worker"]
+    volumes:
+      - kpdata:/data
+    mem_limit: 900m
+    networks: [default, edge]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  nginx:
+    image: nginx:1.27
+    container_name: softline-nginx
+    restart: unless-stopped
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../webapp/dist:/usr/share/nginx/html:ro
+    mem_limit: 64m
+    networks: [default, edge]
+    depends_on:
+      - web
+
+volumes:
+  pgdata:
+  kpdata:
+
+networks:
+  edge:
+    external: true
+    name: ${EDGE_NETWORK:-n8n_default}
