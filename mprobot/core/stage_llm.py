@@ -379,18 +379,40 @@ def _no_call(reason: str) -> SkuPick:
     return SkuPick(offer_id=None, confidence=0.0, needs_check=True, reason=reason)
 
 
+_DERIVED_REASON = "позиция выделена из названия лота (позиций в лоте нет), количество не указано"
+
+
+async def _title_item(session: AsyncSession, lot: Lot, facts: Mapping[str, Any]) -> LotItem | None:
+    """A software lot published without items (b2b-center, some tektorg lots) is matched by its title as one
+    line, quantity unknown, at position 0. The match analysis lists it under `derived_items`. A re-collect of a
+    changed lot rewrites items by position (the source's first item replaces it, or no items drop it and the
+    lot is matched again), so the line is never duplicated."""
+    title = (lot.title or "").strip()
+    if not title or facts.get("is_software") is False:
+        return None
+    item = LotItem(lot_id=lot.id, position=0, name=title, qty=None, unit=None)
+    session.add(item)
+    await session.flush()
+    return item
+
+
 async def match_stage(session: AsyncSession, lot: Lot, settings: Settings, *,
                       chain_factory: ChainFactory | None = None, shortlist: Shortlist | None = None,
                       validate: ValidatePick | None = None) -> None:
     search = shortlist or _default_shortlist()
     check = validate or default_validate_pick
     terms = await _latest(session, lot, "read_docs") or await _latest(session, lot, "classify")
-    vendor = None
-    if terms is not None:
-        vendor = (terms.result.get("facts") or terms.result).get("vendor")
-    items = await _items(session, lot)
+    facts = (terms.result.get("facts") or terms.result) if terms is not None else {}
+    vendor = facts.get("vendor")
+    items = list(await _items(session, lot))
     done_row = await _latest(session, lot, "match")
     done = set((done_row.result.get("decided") or []) if done_row else [])
+    derived = [d for d in ((done_row.result.get("derived_items") or []) if done_row else [])
+               if any(i.id == d.get("lot_item_id") for i in items)]
+    if not items and (title_item := await _title_item(session, lot, facts)) is not None:
+        items = [title_item]
+        derived = [{"lot_item_id": title_item.id, "source": "title"}]
+    derived_ids = {d["lot_item_id"] for d in derived}
     existing = set((await session.execute(select(Match.lot_item_id).where(
         Match.lot_item_id.in_([i.id for i in items])))).scalars().all()) if items else set()
     decided: list[int] = []
@@ -434,6 +456,8 @@ async def match_stage(session: AsyncSession, lot: Lot, settings: Settings, *,
                                                        "reason": f"{pick.reason} [проверка: {verdict}: {note}]"})
                 if pick.model is None:
                     final = False  # no model answered: worth another try
+            if item.id in derived_ids:  # the lot named no items: quantity unknown, the manager confirms the line
+                pick = pick.model_copy(update={"needs_check": True, "reason": f"{_DERIVED_REASON}: {pick.reason}"})
             sku = next((c.get("sku") for c in candidates if str(c.get("offer_id")) == pick.offer_id), None)
             values = dict(
                 offer_id=pick.offer_id, sku=sku, confidence=Decimal(str(round(pick.confidence, 3))),
@@ -447,7 +471,7 @@ async def match_stage(session: AsyncSession, lot: Lot, settings: Settings, *,
             )
             if final:
                 decided.append(item.id)
-    await _write_analysis(session, lot, "match", {"decided": decided,
+    await _write_analysis(session, lot, "match", {"decided": decided, "derived_items": derived,
                                                   "llm_requests": counter.calls if counter else 0},
                           PICK_SKU_SCHEMA_NAME, None)
     lot.stage = stages.MATCHED
