@@ -78,7 +78,7 @@ def test_jury_lot_43005583_every_field():
     assert lot.raw["goods"][0]["vat"] == "0.0" and lot.raw["goods"][0]["price_with_vat"] == "654.89"
     facts = lot.raw["card_facts"]
     assert facts["payment_type"] == "prepay" and facts["payment_days"] is None
-    assert facts["contract_format"] is None  # «по договору» without the customer's contract: form not disclosed
+    assert facts["contract_format"] == "supplier_template"  # «по договору» without a customer file: platform template
     assert facts["kp_only"] is True and facts["delivery_days"] == 5 and facts["tz_complexity"] == "simple"
     for name in ("payment_text", "contract_text", "customer_inn", "nmc", "kp_deadline", "items"):
         assert lot.evidence[name].source == "card", name
@@ -117,7 +117,7 @@ def test_payment_parse(text, kind, days):
 
 
 @pytest.mark.parametrize(("kind", "files", "text", "fmt"), [
-    ("contract", [], "по договору", None),
+    ("contract", [], "по договору", "supplier_template"),
     ("contract", [{"name": "Проект договора.docx", "url": "/files/1"}], "по договору", "customer_template"),
     ("invoice", [], "по счету", "invoice_only"),
     ("bill", [], "по счету", "invoice_only"),

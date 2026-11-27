@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from mprobot.core import stages
 from mprobot.db.models import Deal, Lot
 from mprobot.kp.quote import current_quote, draft_input, item_lines, line_gaps, quote_lines
+from mprobot.kp.render import kp_clock
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,6 @@ async def kp_readiness(session: AsyncSession, deal_id: int, *, now: datetime | N
         out.append(Missing(None, "items", "В закупке нет позиций - КП не из чего собрать"))
     elif draft is not None and not out and draft.total_with_vat is None:
         out.append(Missing(None, "quote", "Черновик КП не рассчитан - сохраните цены позиций заново", True))
-    if lot.kp_deadline is not None and lot.kp_deadline <= (now or datetime.now(UTC)):
+    if lot.kp_deadline is not None and lot.kp_deadline <= kp_clock(lot, now or datetime.now(UTC)):
         out.append(Missing(None, "deadline", "Срок подачи КП истёк"))
     return out

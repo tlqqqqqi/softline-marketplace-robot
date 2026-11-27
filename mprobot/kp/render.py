@@ -258,7 +258,20 @@ async def _check_issuable(session: AsyncSession, quote: Quote, deal: Deal, lot: 
             raise QuoteError("автоматическое КП не выпущено: " + "; ".join(problems))
 
 
+def kp_clock(lot: Lot, now: datetime) -> datetime:
+    """The moment the КП deadline is judged at: a retro lot (a past purchase replayed by `mprobot.retro`) keeps the
+    rule clock of its replay in raw.retro_clock, so its КП is built as it would have been then; any other lot: now."""
+    raw = lot.raw if isinstance(lot.raw, dict) else {}
+    if raw.get("retro") and isinstance(raw.get("retro_clock"), str):
+        try:
+            return datetime.fromisoformat(raw["retro_clock"])
+        except ValueError:
+            return now
+    return now
+
+
 def _check_deadline(lot: Lot, now: datetime) -> None:
+    now = kp_clock(lot, now)
     if lot.kp_deadline is not None and lot.kp_deadline <= now:
         raise QuoteError("срок подачи КП истёк")
 

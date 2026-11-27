@@ -150,12 +150,13 @@ def parse_payment(text: str | None) -> tuple[str | None, int | None]:
 
 def parse_interaction(kind: Any, interaction_files: list) -> tuple[str | None, str | None]:
     """(contract text, contract_format). «По договору» is a customer form only when the customer attached it;
-    without the file the form is not disclosed (unknown)."""
+    without the file the deal is signed on the platform's standard СберB2B contract template, which counts like a
+    supplier template (pass)."""
     kind = kind.strip().lower() if isinstance(kind, str) else None
     if kind in _INVOICE:
         return "по счету", "invoice_only"
     if kind in _CONTRACT:
-        return "по договору", "customer_template" if interaction_files else None
+        return "по договору", "customer_template" if interaction_files else "supplier_template"
     return (f"взаимодействие: {kind}" if kind else None), None
 
 

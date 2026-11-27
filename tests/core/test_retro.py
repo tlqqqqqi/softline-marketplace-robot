@@ -13,7 +13,6 @@ from tenacity import wait_none
 
 from mprobot import retro
 from mprobot.config import Settings
-from mprobot.core import stages
 from mprobot.db.models import CatalogSku, Deal, Lot, LotItem
 from mprobot.llm.calllog import MemoryCallLog
 from mprobot.llm.providers import OPENROUTER_URL
@@ -101,22 +100,22 @@ async def test_jury_lot_43005583_end_to_end(session_factory):
     crit = deal.criteria
     assert crit["C1"]["state"] == "pass" and crit["C1"]["why"] == "предоплата"
     assert crit["C1"]["evidence"]["source"] == "card"
-    assert crit["C2"]["state"] == "unknown"  # «по договору», the customer attached no contract: form not disclosed
+    assert crit["C2"]["state"] == "pass"  # «по договору» without a customer file: the СберB2B contract template
     assert crit["C3"]["state"] == "pass"  # the ТЗ is the one card position, no extra requirements or files
     assert crit["C4"]["state"] == "pass"
     assert crit["C5"]["state"] == "pass"  # 750 x 600 = 450 000 with VAT 0 within 491 167,50
-    assert deal.met == 4 and deal.review_required is False
+    assert deal.met == 5 and deal.review_required is False
     assert all(lot.hard_checks[k] == "pass" for k in ("H1", "H2", "H3", "H4", "H5"))
-    # 4/5: no automatic КП (only 5/5); the lot finished the КП step
-    assert lot.stage == stages.KP_READY and deal.kp_status == "none"
-    assert result.met == 4 and "автоматическое КП только для 5/5" in result.kp
+    # 5/5: the automatic КП is issued, its deadline judged at the retro clock
+    assert lot.raw["retro_clock"] == result.clock.isoformat()
+    assert result.met == 5 and "issued" in (result.kp or ""), result.kp
 
     # the deal is marked retro in the API and still listed although its deadline passed
     assert detail.retro is True
     assert [d.retro for d in listing.items if d.id == deal.id] == [True]
 
     text = retro.format_result(result)
-    assert "РЕТРО" in text and "4/5" in text and "C1 pass" in text and "C2 unknown" in text
+    assert "РЕТРО" in text and "5/5" in text and "C1 pass" in text and "C2 pass" in text
 
 
 async def test_rerun_is_idempotent_and_never_joins_the_live_worker_meanwhile(session_factory):
@@ -128,7 +127,7 @@ async def test_rerun_is_idempotent_and_never_joins_the_live_worker_meanwhile(ses
     async with session_factory() as s:
         lots = (await s.execute(select(Lot).where(Lot.external_id == NEED))).scalars().all()
         deals = (await s.execute(select(Deal))).scalars().all()
-    assert len(lots) == 1 and len(deals) == 1 and again.met == 4
+    assert len(lots) == 1 and len(deals) == 1 and again.met == 5
 
 
 async def test_a_card_that_cannot_be_read_is_reported_not_raised(session_factory):

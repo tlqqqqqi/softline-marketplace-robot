@@ -8,8 +8,9 @@ handlers prefilter -> classify -> read_docs -> hard filters + match -> score -> 
 publication time + `--hours-after` (H5 and C4 are judged as a real-time run would have judged them), and print
 the deal: met x/5, every check with its state, the КП status or why there is none.
 
-Honesty: only the rule clock is moved. The КП step issues with the real clock, so a retro lot past its deadline
-gets the refusal «срок подачи КП истёк» like any other lot (and only a 5/5 deal gets an automatic КП at all).
+Honesty: the rule clock is moved and stored in raw.retro_clock; the КП deadline of a retro lot is judged at that
+clock too (`kp.render.kp_clock`), so the whole chain up to the КП files runs as it would have then. Only a 5/5 deal
+gets an automatic КП. Retro lots are marked «ретро» everywhere and never mailed (their real deadline has passed).
 Isolation: the ingest commits the lot parked in `review` (the worker runs no step on it), then the pipeline runs
 in ONE transaction that holds the lot row lock (the worker's SKIP LOCKED passes it by); a failure rolls the run
 back and is printed. Retro deals carry `retro: true` in the API (badge «ретро» in the web app) and, with their
@@ -94,6 +95,7 @@ async def _pipeline(sf: async_sessionmaker, settings: Settings, lot_id: int, hou
         if lot.published_at is None:
             raise ValueError("у закупки нет даты публикации: ретро-часы не выставить")
         clock = retro_clock(lot.published_at, hours_after)
+        lot.raw = {**(lot.raw or {}), "retro": True, "retro_clock": clock.isoformat()}
         lot.stage = stages.COLLECTED
         lot.hard_checks = {}
         lot.excluded_reason = None
