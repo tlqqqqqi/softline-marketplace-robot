@@ -368,19 +368,25 @@ class _BudgetedProvider:
     """The per-lot LLM budget, checked before EVERY provider request (retries and escalation included):
     once `limit` requests are spent, the next one raises LlmBudgetExhausted instead of being sent."""
 
-    def __init__(self, inner: Any, limit: int) -> None:
+    def __init__(self, inner: Any, limit: int, *, shared: _BudgetedProvider | None = None) -> None:
         self.inner = inner
         self.limit = limit
         self.calls = 0
+        self._shared = shared  # a second provider (the chain's fallback) spends the same lot budget
+
+    @property
+    def _root(self) -> _BudgetedProvider:
+        return self._shared._root if self._shared is not None else self
 
     @property
     def spent(self) -> bool:
-        return self.calls >= self.limit
+        root = self._root
+        return root.calls >= root.limit
 
     async def complete(self, **kwargs: Any) -> Any:
         if self.spent:
             raise LlmBudgetExhausted(f"lot request budget of {self.limit} spent")
-        self.calls += 1
+        self._root.calls += 1
         return await self.inner.complete(**kwargs)
 
 
@@ -473,7 +479,10 @@ async def match_stage(session: AsyncSession, lot: Lot, settings: Settings, *,
         chain = chains("big") if llm_on and items else None
         counter = None
         if chain is not None:
+            fallback = getattr(chain, "fallback_provider", chain.provider)
             counter = _BudgetedProvider(chain.provider, MATCH_CALL_BUDGET)
+            chain.fallback_provider = (counter if fallback is chain.provider
+                                       else _BudgetedProvider(fallback, MATCH_CALL_BUDGET, shared=counter))
             chain.provider = counter  # type: ignore[assignment]
         for position, item in enumerate(items):
             if item.id in done and item.id in existing:  # matched for this lot version already
