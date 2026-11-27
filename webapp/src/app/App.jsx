@@ -26,7 +26,7 @@ export function App() {
       <Route path="excluded" element={<Excluded />} />
       <Route path="stats" element={<Stats />} />
       <Route path="platforms" element={<Platforms />} />
-      <Route path="settings" element={<Settings />} />
+      <Route path="settings/:section?" element={<Settings />} />
       <Route path="*" element={<Navigate to="/deals" replace />} />
     </Route>
   </Routes>;

@@ -45,3 +45,30 @@ export function mskTime(iso) {
 }
 
 export function kb(bytes) { return Math.max(1, Math.round(bytes / 1024)) + " КБ"; }
+
+// Evidence quotes. Raw numbers in a quote («389700.0 руб.») are shown grouped («389 700 руб.»);
+// identifiers like an ИНН stay as they are (only fractions and sums before a currency are touched).
+const fmtNum = (s) => Number(s.replace(",", ".")).toLocaleString("ru-RU", { maximumFractionDigits: 2 }).replace(/[  ]/g, " ");
+export function prettyQuote(q) {
+  if (!q) return q;
+  return String(q)
+    .replace(/(?<![\d.,])\d{4,}[.,]\d{1,2}(?![\d])/g, fmtNum)
+    .replace(/(?<![\d.,])\d{4,}(?=\s*(?:руб|₽))/g, fmtNum);
+}
+
+// Normalised for comparison: case, whitespace, punctuation, currency words and number spelling ignored.
+function norm(s) {
+  return String(s).toLowerCase()
+    .replace(/(\d)[\s  ]+(?=\d{3}(?!\d))/g, "$1")
+    .replace(/\d+(?:[.,]\d+)?/g, (n) => String(Number(n.replace(",", "."))))
+    .replace(/рублей|рубля|руб|₽|rub/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+// True when the quote only restates the shown value (optionally behind a «Label:» prefix).
+export function sameText(quote, value) {
+  if (quote == null || value == null || value === "") return false;
+  const v = norm(value);
+  if (!v) return false;
+  return norm(quote) === v || norm(String(quote).replace(/^[^:]{1,60}:/, "")) === v;
+}

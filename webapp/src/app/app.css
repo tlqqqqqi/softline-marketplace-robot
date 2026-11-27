@@ -121,3 +121,16 @@ h1 { font-size: var(--fs-xl); margin: 0; } h2 { font-size: var(--fs-l); margin: 
   .modal { padding: var(--sp-4); }
   .modal-cols { grid-template-columns: 1fr; gap: 0; }
 }
+
+.reason-cat { display: block; margin-bottom: var(--sp-1); } .reason-cat .chip { display: inline-block; max-width: 100%; white-space: normal; }
+.evidence-src { border-left-color: transparent; padding-left: 0; }
+.settings { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+.settings-nav { display: flex; flex-direction: column; gap: 2px; position: sticky; top: var(--sp-3); }
+.settings-nav a { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-s); color: var(--c-ink-2); text-decoration: none; font-size: 14px; }
+.settings-nav a:hover { background: var(--c-line-soft); }
+.settings-nav a.active { background: var(--c-surface); color: var(--c-ink); font-weight: 600; box-shadow: inset 3px 0 0 var(--c-ink); }
+.settings-panel { min-width: 0; max-width: 640px; }
+.vendor-row { display: flex; gap: var(--sp-2); align-items: center; max-width: 420px; } .vendor-row .field { margin-bottom: 0; flex: 1; }
+.vendor-new { margin-top: var(--sp-3); } .vendor-new input { height: 32px; border: 1px solid var(--c-line); border-radius: var(--r-s); padding: 0 var(--sp-2); }
+.field .sub { margin-left: 24px; } .times { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; font-weight: 400; }
+@media (max-width: 720px) { .settings { grid-template-columns: 1fr; } .settings-nav { position: static; flex-direction: row; flex-wrap: wrap; } }

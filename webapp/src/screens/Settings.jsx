@@ -1,73 +1,178 @@
 import React from "react";
+import { NavLink, useNavigate, useParams } from "react-router";
 import { api } from "../app/api.js";
 import { Chip, Loadable, Section, useLoad } from "../app/ui.jsx";
 
+// Settings: a section menu on the left, one panel on the right; the section lives in the URL (/settings/mail).
+// Each panel saves only its own fields.
+const SECTIONS = [
+  ["selection", "Отбор и оценка"], ["vendors", "Скидки вендоров"], ["mail", "Почта"], ["notify", "Уведомления"], ["account", "Аккаунт"],
+];
+const PANELS = { selection: Selection, vendors: Vendors, mail: Mail, notify: Notify, account: Account };
+
 export function Settings() {
+  const { section } = useParams();
+  const key = PANELS[section] ? section : "selection";
   const state = useLoad(() => api.settings(), []);
+  const Panel = PANELS[key];
   return <>
     <div className="page-head"><h1>Настройки</h1></div>
-    <Loadable state={state}>{(s) => <Form initial={s} />}</Loadable>
+    <div className="settings">
+      <nav className="settings-nav" aria-label="Разделы настроек">
+        {SECTIONS.map(([k, label]) => <NavLink key={k} to={"/settings/" + k} className={k === key ? "active" : ""}
+          aria-current={k === key ? "page" : undefined}>{label}</NavLink>)}
+      </nav>
+      <div className="settings-panel">
+        <Loadable state={state}>{(s) => <Panel key={key} initial={s} onSaved={(out) => state.setData({ ...s, ...(out || {}) })} />}</Loadable>
+      </div>
+    </div>
   </>;
 }
 
 const normPct = (v) => String(v).replace(",", ".").trim();
+const validPct = (v) => normPct(v) !== "" && Number.isFinite(Number(normPct(v))) && Number(normPct(v)) >= 0 && Number(normPct(v)) <= 100;
+const validWeight = (v) => normPct(v) !== "" && Number.isFinite(Number(normPct(v))) && Number(normPct(v)) >= 0 && Number(normPct(v)) <= 1;
+
+// One save action for a panel: runs `build()` (a patch, or a string error, or null for nothing to save).
+function useSave(onSaved) {
+  const [msg, setMsg] = React.useState(null);
+  const [busy, setBusy] = React.useState(false);
+  async function run(patch, after) {
+    setMsg(null);
+    if (typeof patch === "string") { setMsg(patch); return false; }
+    if (!patch) { setMsg("Нет изменений"); return false; }
+    setBusy(true);
+    try {
+      const out = await api.saveSettings(patch);
+      onSaved(out);
+      if (after) after(out);
+      setMsg("Сохранено");
+      return true;
+    } catch { setMsg("Не удалось сохранить"); return false; } finally { setBusy(false); }
+  }
+  return { msg, busy, run, setMsg };
+}
+
+function SaveBar({ s }) {
+  return <div className="actions"><button className="btn btn-primary" type="submit" disabled={s.busy}>Сохранить</button>{s.msg && <span role="status">{s.msg}</span>}</div>;
+}
+
+const WEIGHTS = [["criteria", "Вес критериев", "0,5"], ["margin", "Вес маржи", "0,35"], ["urgency", "Вес срочности", "0,15"]];
+const DEFAULT_WEIGHTS = { criteria: "0.5", margin: "0.35", urgency: "0.15" };
+
+function Selection({ initial, onSaved }) {
+  const [thr, setThr] = React.useState(initial.fit_threshold);
+  const [savedThr, setSavedThr] = React.useState(initial.fit_threshold);
+  const base = { ...DEFAULT_WEIGHTS, ...(initial.weights || {}) };
+  const [savedW, setSavedW] = React.useState(Object.fromEntries(Object.entries(base).map(([k, v]) => [k, String(v)])));
+  const [w, setW] = React.useState(savedW);
+  const s = useSave(onSaved);
+  function submit(e) {
+    e.preventDefault();
+    if (!Object.values(w).every(validWeight)) return s.run("Вес должен быть от 0 до 1");
+    const weights = Object.fromEntries(WEIGHTS.map(([k]) => [k, normPct(w[k])]));
+    const wDirty = WEIGHTS.some(([k]) => weights[k] !== normPct(savedW[k]));
+    const patch = { ...(thr !== savedThr ? { fit_threshold: Number(thr) } : {}), ...(wDirty ? { weights } : {}) };
+    return s.run(Object.keys(patch).length ? patch : null, () => { setSavedThr(thr); setSavedW(weights); setW(weights); });
+  }
+  return <form onSubmit={submit}>
+    <Section title="Отбор и оценка">
+      <label className="field">Порог соответствия
+        <select value={thr} onChange={(e) => setThr(Number(e.target.value))}>{[5, 4, 3, 2, 1].map((v) => <option key={v} value={v}>{v}/5</option>)}</select>
+      </label>
+      <p className="muted">Сделки с числом выполненных критериев ниже порога не попадают в рабочий список.</p>
+      {WEIGHTS.map(([k, label, ph]) => <label key={k} className="field field-row">{label}
+        <input inputMode="decimal" placeholder={ph} value={w[k]} onChange={(e) => setW({ ...w, [k]: e.target.value })} />
+      </label>)}
+      <p className="muted">Веса рейтинга сделок, от 0 до 1, например 0,5 для критериев.</p>
+    </Section>
+    <SaveBar s={s} />
+  </form>;
+}
+
+function Vendors({ initial, onSaved }) {
+  const [saved, setSaved] = React.useState(initial.vendor_discounts || {});
+  const [disc, setDisc] = React.useState(saved);
+  const [newName, setNewName] = React.useState("");
+  const [newPct, setNewPct] = React.useState("");
+  const s = useSave(onSaved);
+  const clean = (d) => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, normPct(v)]));
+  // add and remove are saved at once; the row changes only after the server accepts it
+  async function persist(next) {
+    const ok = await s.run({ vendor_discounts: next });
+    if (ok) {
+      setSaved(next);
+      // keep unsaved edits of the other rows
+      setDisc(Object.fromEntries(Object.keys(next).map((k) => [k, k in disc ? disc[k] : next[k]])));
+    }
+    return ok;
+  }
+  async function add() {
+    const name = newName.trim();
+    if (!name) return;
+    if (!validPct(newPct)) { s.setMsg("Скидка должна быть от 0 до 100%"); return; }
+    if (await persist({ ...saved, [name]: normPct(newPct) })) { setNewName(""); setNewPct(""); }
+  }
+  function remove(vendor) {
+    const next = { ...saved };
+    delete next[vendor];
+    persist(next);
+  }
+  function submit(e) {
+    e.preventDefault();
+    if (!Object.values(disc).every(validPct)) return s.run("Скидка должна быть от 0 до 100%");
+    const next = clean(disc);
+    const dirty = JSON.stringify(next) !== JSON.stringify(clean(saved));
+    return s.run(dirty ? { vendor_discounts: next } : null, () => setSaved(next));
+  }
+  return <form onSubmit={submit}>
+    <Section title="Скидки вендоров">
+      <p className="muted">Скидка от прайс-листа, по которой считается наша закупочная цена. Для вендоров вне списка действует скидка по умолчанию{initial.default_discount_pct != null ? " (" + String(initial.default_discount_pct).replace(".", ",") + "%)" : ""}.</p>
+      {Object.keys(disc).length === 0 && <p className="muted">Отдельных скидок пока нет.</p>}
+      {Object.keys(disc).map((v) => <div key={v} className="field-row vendor-row">
+        <label className="field field-row">Скидка {v}, %
+          <input inputMode="decimal" value={disc[v]} onChange={(e) => setDisc({ ...disc, [v]: e.target.value })} />
+        </label>
+        <button type="button" className="btn btn-s" aria-label={"Удалить " + v} disabled={s.busy} onClick={() => remove(v)}>Удалить</button>
+      </div>)}
+      <div className="field-row vendor-row vendor-new">
+        <input aria-label="Новый вендор" placeholder="Kaspersky" value={newName} onChange={(e) => setNewName(e.target.value)} />
+        <input aria-label="Скидка нового вендора, %" placeholder="12,7" inputMode="decimal" value={newPct} onChange={(e) => setNewPct(e.target.value)} />
+        <button type="button" className="btn btn-s" onClick={add} disabled={!newName.trim() || s.busy}>Добавить</button>
+      </div>
+    </Section>
+    <SaveBar s={s} />
+  </form>;
+}
+
 // Report recipients: one address per line (commas and semicolons also split), blanks dropped, de-duplicated.
 const MAX_RECIPIENTS = 10;
 const EMAIL = /^[^@\s,;<>"']+@[^@\s,;<>"']+\.[^@\s,;<>"'.]{2,}$/;
 const parseRecipients = (text) => {
   const seen = new Set();
-  return text.split(/[\n,;]+/).map((s) => s.trim()).filter((s) => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase()));
+  return text.split(/[\n,;]+/).map((x) => x.trim()).filter((x) => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()));
 };
 const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
-// Notification settings (`notify`): defaults match the server's when the row is absent.
-const NOTIFY_DEFAULTS = { min_fit: 4, telegram: true, email: true, quiet_start: null, quiet_end: null, days_off: [], urgent_always: true };
-const THRESHOLDS = [[5, "5/5"], [4, "4/5 и выше"], [3, "3/5 и выше"]];
-const DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
-const sameNotify = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const validPct = (v) => normPct(v) !== "" && Number.isFinite(Number(normPct(v))) && Number(normPct(v)) >= 0 && Number(normPct(v)) <= 100;
 
-function Form({ initial }) {
-  const [thr, setThr] = React.useState(initial.fit_threshold);
-  const [disc, setDisc] = React.useState(initial.vendor_discounts || {});
-  const [newName, setNewName] = React.useState("");
-  const [newPct, setNewPct] = React.useState("");
-  const [msg, setMsg] = React.useState(null);
+function Mail({ initial, onSaved }) {
   const [savedMail, setSavedMail] = React.useState(initial.mail_recipients || []);
   const [mailText, setMailText] = React.useState((initial.mail_recipients || []).join("\n"));
   const [testMsg, setTestMsg] = React.useState(null);
   const [testing, setTesting] = React.useState(false);
-  const [savedNotify, setSavedNotify] = React.useState({ ...NOTIFY_DEFAULTS, ...(initial.notify || {}) });
-  const [notify, setNotify] = React.useState(savedNotify);
-  const notifyDirty = !sameNotify(notify, savedNotify);
+  const s = useSave(onSaved);
   const mailList = parseRecipients(mailText);
   const mailDirty = !sameList(mailList, savedMail);
-  async function save(e) {
+  function submit(e) {
     e.preventDefault();
-    setMsg(null);
-    if (!Object.values(disc).every(validPct)) { setMsg("Скидка должна быть от 0 до 100%"); return; }
     const bad = mailList.find((a) => !EMAIL.test(a));
-    if (bad) { setMsg("Некорректный адрес: " + bad); return; }
-    if (mailList.length > MAX_RECIPIENTS) { setMsg("Не больше " + MAX_RECIPIENTS + " получателей"); return; }
-    if (!notify.quiet_start !== !notify.quiet_end) { setMsg("Укажите начало и конец тихих часов"); return; }
-    const vendor_discounts = Object.fromEntries(Object.entries(disc).map(([k, v]) => [k, normPct(v)]));
+    if (bad) return s.run("Некорректный адрес: " + bad);
+    if (mailList.length > MAX_RECIPIENTS) return s.run("Не больше " + MAX_RECIPIENTS + " получателей");
     // recipients are sent only when edited: an unrelated save never pins the env list into the database
-    // notification settings likewise only when edited
-    const patch = { fit_threshold: Number(thr), vendor_discounts, ...(mailDirty ? { mail_recipients: mailList } : {}),
-      ...(notifyDirty ? { notify } : {}) };
-    try {
-      const out = await api.saveSettings(patch);
-      if (mailDirty) {
-        const stored = (out && out.mail_recipients) || mailList;
-        setSavedMail(stored);
-        setMailText(stored.join("\n"));
-      }
-      if (notifyDirty) {
-        const stored = { ...NOTIFY_DEFAULTS, ...((out && out.notify) || notify) };
-        setSavedNotify(stored);
-        setNotify(stored);
-      }
-      setMsg("Сохранено");
-    } catch { setMsg("Не удалось сохранить"); }
+    return s.run(mailDirty ? { mail_recipients: mailList } : null, (out) => {
+      const stored = (out && out.mail_recipients) || mailList;
+      setSavedMail(stored);
+      setMailText(stored.join("\n"));
+    });
   }
   async function sendTest() {
     setTestMsg(null);
@@ -79,43 +184,12 @@ function Form({ initial }) {
       setTestMsg(err && err.body && typeof err.body.detail === "string" ? err.body.detail : "Не удалось отправить тестовое письмо");
     } finally { setTesting(false); }
   }
-  function add() {
-    const name = newName.trim();
-    if (!name) return;
-    if (!validPct(newPct)) { setMsg("Скидка должна быть от 0 до 100%"); return; }
-    setDisc({ ...disc, [name]: normPct(newPct) });
-    setNewName(""); setNewPct(""); setMsg(null);
-  }
-  function remove(vendor) {
-    const next = { ...disc };
-    delete next[vendor];
-    setDisc(next);
-  }
-  return <form onSubmit={save}>
-    <Section title="Отбор">
-      <label className="field">Порог соответствия
-        <select value={thr} onChange={(e) => setThr(Number(e.target.value))}>{[5, 4, 3, 2, 1].map((v) => <option key={v} value={v}>{v}/5</option>)}</select>
-      </label>
-    </Section>
-    <Section title="Скидки вендоров">
-      {Object.keys(disc).map((v) => <div key={v} className="field-row">
-        <label className="field field-row">Скидка {v}, %
-          <input inputMode="decimal" value={disc[v]} onChange={(e) => setDisc({ ...disc, [v]: e.target.value })} />
-        </label>
-        <button type="button" className="btn btn-s" aria-label={"Удалить " + v} onClick={() => remove(v)}>Удалить</button>
-      </div>)}
-      <div className="field-row">
-        <input aria-label="Новый вендор" placeholder="Вендор" value={newName} onChange={(e) => setNewName(e.target.value)} />
-        <input aria-label="Скидка нового вендора, %" placeholder="%" inputMode="decimal" value={newPct} onChange={(e) => setNewPct(e.target.value)} />
-        <button type="button" className="btn btn-s" onClick={add} disabled={!newName.trim()}>Добавить</button>
-      </div>
-    </Section>
-    <Notifications value={notify} onChange={setNotify} telegramConfigured={initial.telegram_configured !== false} />
+  return <form onSubmit={submit}>
     <Section title="Почта">
-      <p className="muted">Ежедневный отчёт с Excel-выгрузкой и файлами КП. Отправитель: {initial.mail_from ? <b>{initial.mail_from}</b> : "не задан"}</p>
+      <p className="muted">Отчёт с Excel-выгрузкой и файлами КП. Отправитель: {initial.mail_from ? <b>{initial.mail_from}</b> : "не задан"}</p>
       {!initial.mail_configured && <p role="alert"><Chip kind="warn">Почта не настроена</Chip> <span className="muted">нужны ключ SMTP и адрес отправителя в настройках сервера</span></p>}
       <label className="field">Получатели отчёта
-        <textarea rows={4} value={mailText} placeholder="manager@example.ru" onChange={(e) => setMailText(e.target.value)} />
+        <textarea rows={4} value={mailText} placeholder={"zakupki@company.ru\nsales@company.ru"} onChange={(e) => setMailText(e.target.value)} />
       </label>
       <p className="muted">По одному адресу в строке, не больше {MAX_RECIPIENTS}. Пустой список выключает рассылку.</p>
       <div className="actions">
@@ -124,50 +198,124 @@ function Form({ initial }) {
         {testMsg && <span role="status">{testMsg}</span>}
       </div>
     </Section>
-    <div className="actions"><button className="btn btn-primary" type="submit">Сохранить</button>{msg && <span role="status">{msg}</span>}</div>
+    <SaveBar s={s} />
   </form>;
 }
 
-function Notifications({ value, onChange, telegramConfigured }) {
-  const set = (patch) => onChange({ ...value, ...patch });
+// Notification settings (`notify`): defaults match the server's when the row is absent.
+const COHORT_DEFAULTS = { mode: "daily", every_hours: 4, times: ["09:00"] };
+const NOTIFY_DEFAULTS = { min_fit: 4, telegram: true, email: true, quiet_start: null, quiet_end: null, days_off: [], urgent_always: true, cohort: COHORT_DEFAULTS };
+const THRESHOLDS = [[5, "5/5"], [4, "4/5 и выше"], [3, "3/5 и выше"]];
+const DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+const MAX_TIMES = 6;
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const withDefaults = (n) => ({ ...NOTIFY_DEFAULTS, ...(n || {}), cohort: { ...COHORT_DEFAULTS, ...((n && n.cohort) || {}) } });
+
+function Notify({ initial, onSaved }) {
+  const [saved, setSaved] = React.useState(withDefaults(initial.notify));
+  const [value, setValue] = React.useState(saved);
+  const [hours, setHours] = React.useState(String(saved.cohort.every_hours));
+  const s = useSave(onSaved);
+  const telegramConfigured = initial.telegram_configured !== false;
+  const set = (patch) => setValue({ ...value, ...patch });
+  const setCohort = (patch) => set({ cohort: { ...value.cohort, ...patch } });
   const toggleDay = (d) => set({ days_off: value.days_off.includes(d) ? value.days_off.filter((x) => x !== d) : [...value.days_off, d].sort((a, b) => a - b) });
-  return <Section title="Уведомления">
-    <div className="field" role="radiogroup" aria-labelledby="notify-min-fit">
-      <span id="notify-min-fit">Порог уведомлений</span>
-      {THRESHOLDS.map(([v, label]) => <label key={v} className="check">
-        <input type="radio" name="notify-min-fit" checked={value.min_fit === v} onChange={() => set({ min_fit: v })} />{label}
-      </label>)}
-    </div>
-    <div className="field">
-      <span>Каналы</span>
-      <label className="check">
-        <input type="checkbox" checked={telegramConfigured && value.telegram} disabled={!telegramConfigured} onChange={(e) => set({ telegram: e.target.checked })} />Telegram
-      </label>
-      {!telegramConfigured && <span><Chip kind="warn">не настроен</Chip> <span className="muted">нужны токен бота и чат в настройках сервера</span></span>}
-      <label className="check">
-        <input type="checkbox" checked={value.email} onChange={(e) => set({ email: e.target.checked })} />Ежедневное письмо
-      </label>
-    </div>
-    <div className="field">
-      <span>Тихие часы, МСК</span>
-      <div className="quiet">
-        <input type="time" aria-label="Тихие часы с" value={value.quiet_start || ""} onChange={(e) => set({ quiet_start: e.target.value || null })} />
-        <span className="muted">до</span>
-        <input type="time" aria-label="Тихие часы до" value={value.quiet_end || ""} onChange={(e) => set({ quiet_end: e.target.value || null })} />
+  function submit(e) {
+    e.preventDefault();
+    if (!value.quiet_start !== !value.quiet_end) return s.run("Укажите начало и конец тихих часов");
+    let cohort = value.cohort;
+    if (cohort.mode === "every") {
+      const n = Number(hours);
+      if (!Number.isInteger(n) || n < 1 || n > 24) return s.run("Интервал рассылки: от 1 до 24 часов");
+      cohort = { ...cohort, every_hours: n };
+    }
+    if (cohort.mode === "times") {
+      const times = cohort.times.filter(Boolean);
+      if (!times.length) return s.run("Укажите хотя бы одно время рассылки");
+      if (!times.every((t) => HHMM.test(t))) return s.run("Время рассылки в формате ЧЧ:ММ");
+      cohort = { ...cohort, times: [...new Set(times)].sort() };
+    }
+    const next = { ...value, cohort };
+    // only the edited fields are sent
+    const patch = Object.fromEntries(Object.keys(next).filter((k) => JSON.stringify(next[k]) !== JSON.stringify(saved[k])).map((k) => [k, next[k]]));
+    return s.run(Object.keys(patch).length ? { notify: patch } : null, (out) => {
+      const stored = withDefaults((out && out.notify) || next);
+      setSaved(stored); setValue(stored); setHours(String(stored.cohort.every_hours));
+    });
+  }
+  const c = value.cohort;
+  return <form onSubmit={submit}>
+    <Section title="Уведомления">
+      <div className="field" role="radiogroup" aria-labelledby="notify-min-fit">
+        <span id="notify-min-fit">Порог уведомлений</span>
+        {THRESHOLDS.map(([v, label]) => <label key={v} className="check">
+          <input type="radio" name="notify-min-fit" checked={value.min_fit === v} onChange={() => set({ min_fit: v })} />{label}
+        </label>)}
       </div>
-    </div>
-    <div className="field">
-      <span id="notify-days-off">Выходные дни</span>
-      <div className="seg seg-wrap" role="group" aria-labelledby="notify-days-off">
-        {DAYS.map((name, d) => {
-          const on = value.days_off.includes(d);
-          return <button key={d} type="button" className={on ? "active" : ""} aria-pressed={on} onClick={() => toggleDay(d)}>{name}</button>;
-        })}
+      <div className="field">
+        <span>Каналы</span>
+        <label className="check">
+          <input type="checkbox" checked={telegramConfigured && value.telegram} disabled={!telegramConfigured} onChange={(e) => set({ telegram: e.target.checked })} />Telegram
+        </label>
+        {!telegramConfigured && <span><Chip kind="warn">не настроен</Chip> <span className="muted">нужны токен бота и чат в настройках сервера</span></span>}
+        <label className="check">
+          <input type="checkbox" checked={value.email} onChange={(e) => set({ email: e.target.checked })} />Ежедневное письмо
+        </label>
       </div>
-    </div>
-    <label className="check">
-      <input type="checkbox" checked={value.urgent_always} onChange={(e) => set({ urgent_always: e.target.checked })} />Срочные (КП &lt; 24 ч) присылать всегда
-    </label>
-    <p className="muted">В тихие часы и выходные сообщения в Telegram не теряются: они придут, как только время станет рабочим. В выходные дни ежедневное письмо не отправляется.</p>
+      <div className="field" role="radiogroup" aria-labelledby="notify-cohort">
+        <span id="notify-cohort">Рассылка</span>
+        <label className="check"><input type="radio" name="notify-cohort" checked={c.mode === "daily"} onChange={() => setCohort({ mode: "daily" })} />Раз в день в 09:00</label>
+        <label className="check"><input type="radio" name="notify-cohort" checked={c.mode === "every"} onChange={() => setCohort({ mode: "every" })} />Каждые N часов</label>
+        {c.mode === "every" && <label className="field field-row sub">Интервал, часов
+          <input inputMode="numeric" placeholder="4" value={hours} onChange={(e) => setHours(e.target.value)} />
+        </label>}
+        <label className="check"><input type="radio" name="notify-cohort" checked={c.mode === "times"} onChange={() => setCohort({ mode: "times", times: c.times.length ? c.times : ["09:00"] })} />В заданное время</label>
+        {c.mode === "times" && <div className="sub times">
+          {c.times.map((t, i) => <span key={i} className="quiet">
+            <input type="time" aria-label={"Время рассылки " + (i + 1)} value={t} onChange={(e) => setCohort({ times: c.times.map((x, j) => (j === i ? e.target.value : x)) })} />
+            {c.times.length > 1 && <button type="button" className="btn btn-s" aria-label={"Убрать время " + (i + 1)} onClick={() => setCohort({ times: c.times.filter((_, j) => j !== i) })}>Убрать</button>}
+          </span>)}
+          <button type="button" className="btn btn-s" disabled={c.times.length >= MAX_TIMES} onClick={() => setCohort({ times: [...c.times, ""] })}>Добавить время</button>
+          <span className="muted">Не больше {MAX_TIMES} раз в день, время МСК.</span>
+        </div>}
+      </div>
+      <div className="field">
+        <span>Тихие часы, МСК</span>
+        <div className="quiet">
+          <input type="time" aria-label="Тихие часы с" value={value.quiet_start || ""} onChange={(e) => set({ quiet_start: e.target.value || null })} />
+          <span className="muted">до</span>
+          <input type="time" aria-label="Тихие часы до" value={value.quiet_end || ""} onChange={(e) => set({ quiet_end: e.target.value || null })} />
+        </div>
+      </div>
+      <div className="field">
+        <span id="notify-days-off">Выходные дни</span>
+        <div className="seg seg-wrap" role="group" aria-labelledby="notify-days-off">
+          {DAYS.map((name, d) => {
+            const on = value.days_off.includes(d);
+            return <button key={d} type="button" className={on ? "active" : ""} aria-pressed={on} onClick={() => toggleDay(d)}>{name}</button>;
+          })}
+        </div>
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={value.urgent_always} onChange={(e) => set({ urgent_always: e.target.checked })} />Срочные (КП &lt; 24 ч) присылать всегда
+      </label>
+      <p className="muted">В тихие часы и выходные сообщения в Telegram не теряются: они придут, как только время станет рабочим. В выходные дни ежедневное письмо не отправляется.</p>
+    </Section>
+    <SaveBar s={s} />
+  </form>;
+}
+
+function Account() {
+  const me = useLoad(() => api.me(), []);
+  const navigate = useNavigate();
+  const [err, setErr] = React.useState(null);
+  async function logout() {
+    setErr(null);
+    try { await api.logout(); navigate("/login", { replace: true }); } catch { setErr("Не удалось выйти"); }
+  }
+  return <Section title="Аккаунт">
+    <dl className="kv"><dt>Логин</dt><dd>{me.data ? me.data.login : <span className="muted">загрузка</span>}</dd></dl>
+    <p className="muted">Логин и пароль задаются в настройках сервера.</p>
+    <div className="actions"><button type="button" className="btn" onClick={logout}>Выйти</button>{err && <span role="alert">{err}</span>}</div>
   </Section>;
 }

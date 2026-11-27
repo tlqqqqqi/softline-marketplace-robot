@@ -17,8 +17,19 @@ describe("Сделка", () => {
     const facts = screen.getByRole("region", { name: "Условия" });
     expect(within(facts).getByText("Требования")).toBeInTheDocument();
     expect(within(facts).getAllByText("не раскрыто").length).toBeGreaterThan(0);
-    expect(within(facts).getAllByText(/Оплата в течение 7 рабочих дней/).length).toBeGreaterThan(1);
+    // the quote restates the value: shown once, with only its source line under it
+    expect(within(facts).getAllByText(/Оплата в течение 7 рабочих дней/)).toHaveLength(1);
+    expect(within(facts).getAllByText(/карточка в списке, /).length).toBeGreaterThan(0);
     expect(screen.getByRole("link", { name: /Открыть на площадке/ })).toHaveAttribute("href", "https://fixture.example/lots/FX-1001");
+  });
+
+  it("shows a differing quote with raw numbers formatted", async () => {
+    const ev = { ...detail.evidence.nmc, quote: "Начальная цена: 389700.0 руб., с НДС 22%" };
+    mockFetch({ "GET /api/deals/1": { body: { ...detail, evidence: { ...detail.evidence, nmc: ev } } } });
+    mount();
+    const facts = await screen.findByRole("region", { name: "Условия" });
+    expect(within(facts).getByText("Начальная цена: 389 700 руб., с НДС 22%")).toBeInTheDocument();
+    expect(within(facts).queryByText(/389700\.0/)).toBeNull();
   });
 
   it("marks a retro deal on its page", async () => {
