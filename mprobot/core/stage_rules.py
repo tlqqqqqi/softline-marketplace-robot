@@ -109,9 +109,15 @@ async def _facts(session: AsyncSession, lot: Lot) -> Facts:
     latest: dict[str, dict] = {}
     for row in rows:
         latest.setdefault(row.task, stages.analysis_facts(row.result))
-    facts = Facts.from_analyses(latest.get("classify"), latest.get("read_docs"))
-    card = (lot.raw or {}).get("card_facts")
-    if isinstance(card, dict):  # terms read by script from a structured card win over the model's reading
+    return merge_facts(latest.get("classify"), latest.get("read_docs"), lot.raw)
+
+
+def merge_facts(classify: dict | None, read_docs: dict | None, raw: dict | None) -> Facts:
+    """The lot's terms as scoring reads them (and the Excel export shows them): read_docs over classify, then
+    the terms a plugin read by script from a structured card (`raw.card_facts`) over both where they are known."""
+    facts = Facts.from_analyses(classify, read_docs)
+    card = (raw or {}).get("card_facts") if isinstance(raw, dict) else None
+    if isinstance(card, dict):
         facts = Facts.from_analyses(card, dataclasses.asdict(facts))
     return facts
 

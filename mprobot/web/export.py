@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.core.score import Facts
+from mprobot.core.stage_rules import merge_facts
 from mprobot.core.stages import analysis_facts
 from mprobot.db.models import Analysis, KpFile, Lot
 from mprobot.web import schemas as S
@@ -107,7 +108,8 @@ def tz_label(docs: list | None, facts: Facts) -> str:
 
 
 async def _lot_terms(session: AsyncSession, lot_ids: list[int]) -> dict[int, tuple[str | None, str, str]]:
-    """lot id -> (customer ИНН, payment label, ТЗ label); facts from the analyses of the lot's current content."""
+    """lot id -> (customer ИНН, payment label, ТЗ label); facts from the analyses of the lot's current content
+    merged with the card facts exactly as scoring merges them (`stage_rules.merge_facts`)."""
     if not lot_ids:
         return {}
     lots = {lot.id: lot for lot in await session.scalars(select(Lot).where(Lot.id.in_(lot_ids)))}
@@ -122,7 +124,7 @@ async def _lot_terms(session: AsyncSession, lot_ids: list[int]) -> dict[int, tup
     out = {}
     for lot_id, lot in lots.items():
         got = latest.get(lot_id, {})
-        facts = Facts.from_analyses(got.get("classify"), got.get("read_docs"))
+        facts = merge_facts(got.get("classify"), got.get("read_docs"), lot.raw)  # the facts scoring used
         out[lot_id] = (lot.customer_inn, payment_label(facts), tz_label(lot.docs, facts))
     return out
 
