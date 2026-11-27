@@ -25,14 +25,8 @@ class InactivePlatform:
 
 
 INACTIVE: tuple[InactivePlatform, ...] = (
-    InactivePlatform("rts_tender", "РТС-тендер", "https://www.rts-tender.ru/",
-                     "JS-защита Anti-DDoS (503) на каждой странице, нужен браузер"),
-    InactivePlatform("rts_tender_poisk", "РТС-тендер, поиск", "https://www.rts-tender.ru/poisk",
-                     "JS-защита Anti-DDoS (503), поиск подписывается скриптом страницы"),
     InactivePlatform("rts_market", "РТС-маркет", "https://market.rts-tender.ru/",
                      "JS-защита Anti-DDoS (503), API отвечает 400/403 без браузерной сессии"),
-    InactivePlatform("zakupki360", "Закупки360", "https://zakupki360.ru/",
-                     "JS-стена, robots.txt запрещает поиск; агрегатор, ~80% зеркала ЕИС"),
     InactivePlatform("uptrade", "Uptrade", "https://uptrade.ru/",
                      "закупки закрыты, поставщиков подбирают по каталогу после входа"),
     InactivePlatform("maksmart", "Максмарт", "https://maksmart.ru/",
