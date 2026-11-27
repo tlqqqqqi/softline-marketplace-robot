@@ -461,3 +461,73 @@ async def test_match_stage_outage_raises_stage_retry_until_the_last_attempt(db_s
                       validate=_passes)
     match = (await db_session.execute(select(Match))).scalar_one()
     assert lot.stage == stages.MATCHED and match.needs_check and match.offer_id is None
+
+
+# ---------------------------------------------------------------- on-request offers and lots without items
+
+PASSWORK_LINE = ("Право использования обновлений программы для электронных вычислительных машин «Менеджер паролей "
+                 "Пассворк», редакция до 100 пользователей, расширенные функциональные возможности, гарантия на срок "
+                 "2 (два) года")
+NO_KEY = Settings(_env_file=None, openrouter_api_key="")
+
+
+async def _on_request_catalog(session):
+    session.add(CatalogSku(offer_id="https://store.example/passwork/passvork/", sku="ON-REQUEST-passvork",
+                           sku_norm="ONREQUESTPASSVORK", vendor="Пассворк", vendor_slug="passwork", family="passvork",
+                           name="Пассворк", price=None, on_request=True))
+    session.add(CatalogSku(offer_id="OF-PRICED", sku="MGR-1", sku_norm="MGR1", vendor="Other", vendor_slug="other",
+                           name="Менеджер задач для пользователей, редакция Стандарт", price=Decimal("500.00")))
+    await session.flush()
+
+
+async def test_match_stage_default_shortlist_offers_price_on_request_families(db_session):
+    lot = await _lot(db_session, stage=stages.DOCS_READ, items=(PASSWORK_LINE,))
+    await _on_request_catalog(db_session)
+    await match_stage(db_session, lot, NO_KEY)  # the real catalog shortlist, LLM off
+    match = (await db_session.execute(select(Match))).scalar_one()
+    offered = [c["offer_id"] for c in match.shortlist]
+    assert "https://store.example/passwork/passvork/" in offered[:3], offered
+    on_request = next(c for c in match.shortlist if c["sku"] == "ON-REQUEST-passvork")
+    assert on_request["on_request"] is True and on_request["price"] is None
+    assert match.needs_check is True and lot.stage == stages.MATCHED
+
+
+async def _items_of(session, lot):
+    return (await session.execute(select(LotItem).where(LotItem.lot_id == lot.id).order_by(LotItem.position)
+                                  .execution_options(populate_existing=True))).scalars().all()
+
+
+@respx.mock
+async def test_software_lot_without_items_matches_its_title_as_one_line_to_check(db_session):
+    route = respx.post(OPENROUTER_URL).mock(return_value=ok({"offer_id": "OF-1", "confidence": 0.95, "reason": "x"}))
+    lot = await _lot(db_session, stage=stages.DOCS_READ, items=())
+    lot.title = "Закупка лицензий FastReport по потребности ПАО НЛМК"
+    await _classified(db_session, lot, vendor="FastReport")
+    await _catalog(db_session)
+    calls = []
+    await match_stage(db_session, lot, SETTINGS, chain_factory=_factory(_Log()), shortlist=_shortlist_fn(calls),
+                      validate=_passes)
+    assert calls == [(lot.title, None, "FastReport", 20)]  # the title, quantity unknown
+    items = await _items_of(db_session, lot)
+    assert [(i.position, i.name, i.qty) for i in items] == [(0, lot.title, None)]
+    match = (await db_session.execute(select(Match))).scalar_one()
+    assert match.lot_item_id == items[0].id and match.offer_id == "OF-1"
+    assert match.needs_check is True and "названи" in match.reason  # a derived line is always checked
+    marker = (await _analysis(db_session, lot, "match")).result
+    assert marker["derived_items"] == [{"lot_item_id": items[0].id, "source": "title"}]
+
+    # a rerun of the same lot version neither duplicates the line nor asks the model again
+    lot.stage = stages.DOCS_READ
+    await match_stage(db_session, lot, SETTINGS, chain_factory=_factory(_Log()), shortlist=_shortlist_fn([]),
+                      validate=_passes)
+    assert route.call_count == 1 and len(await _items_of(db_session, lot)) == 1
+    assert (await _analysis(db_session, lot, "match")).result["derived_items"] == marker["derived_items"]
+
+
+async def test_non_software_lot_without_items_gets_no_derived_line(db_session):
+    lot = await _lot(db_session, stage=stages.DOCS_READ, items=())
+    await _classified(db_session, lot, is_software=False)
+    calls = []
+    await match_stage(db_session, lot, NO_KEY, shortlist=_shortlist_fn(calls))
+    assert calls == [] and await _items_of(db_session, lot) == []
+    assert lot.stage == stages.MATCHED

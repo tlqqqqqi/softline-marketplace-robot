@@ -402,3 +402,50 @@ async def test_a_duplicated_listing_row_is_fetched_once_and_does_not_eat_the_bud
     source = _CardSource(_page_copy(tmp_path, dup))
     await collect_platform(session_factory, source, DESCRIPTOR, card_delay=0)
     assert source.calls == ["FX-1001", "FX-1002"]
+
+
+async def _add_title_line(sf, external_id):
+    """What the match stage does for a lot without items: one line at position 0, matched."""
+    async with sf() as s, s.begin():
+        lot = (await s.execute(select(Lot).where(Lot.external_id == external_id))).scalar_one()
+        item = LotItem(lot_id=lot.id, position=0, name=lot.title)
+        s.add(item)
+        await s.flush()
+        s.add(Match(lot_item_id=item.id, sku="SKU-T", confidence=Decimal("0.9"), method="llm", needs_check=True))
+
+
+async def _item_names(sf, external_id):
+    async with sf() as s:
+        return list((await s.execute(
+            select(LotItem.name).join(Lot, Lot.id == LotItem.lot_id).where(Lot.external_id == external_id)
+            .order_by(LotItem.position))).scalars().all())
+
+
+async def test_a_line_derived_from_the_title_is_never_duplicated_by_a_recollect(session_factory, tmp_path):
+    def no_items(data):
+        data["lots"][0]["items"] = []
+
+    page = _page_copy(tmp_path, no_items)
+    await collect_platform(session_factory, FixtureSource(page), DESCRIPTOR)
+    await _add_title_line(session_factory, "FX-1001")
+    title = (await _item_names(session_factory, "FX-1001"))[0]
+
+    # unchanged lot: a no-op, the derived line and its match stay
+    await collect_platform(session_factory, FixtureSource(page), DESCRIPTOR)
+    assert await _item_names(session_factory, "FX-1001") == [title]
+    assert await _matched_positions(session_factory, "FX-1001") == [0]
+
+    # changed lot, still no items: the line is dropped (the match stage derives it again)
+    def changed(data):
+        no_items(data)
+        data["lots"][0]["nmc"] = "180000.00"
+
+    await collect_platform(session_factory, FixtureSource(_page_copy(tmp_path, changed)), DESCRIPTOR)
+    assert await _item_names(session_factory, "FX-1001") == []
+
+    # the source starts naming items: they replace the derived line by position, its match goes
+    await _add_title_line(session_factory, "FX-1001")
+    await collect_platform(session_factory, FixtureSource(), DESCRIPTOR)
+    names = await _item_names(session_factory, "FX-1001")
+    assert len(names) == 1 and names != [title]
+    assert await _matched_positions(session_factory, "FX-1001") == []

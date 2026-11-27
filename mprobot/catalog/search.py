@@ -5,9 +5,11 @@ Order: (a) exact article found in the text (sku_norm). Several offers can share 
 wins, then the known vendor and the quantity band narrow the group; offers still tied are returned as
 match='exact_ambiguous' with score < 1.0. (b) pg_trgm similarity on the offer name, prefiltered by the trigram
 index (`name % :q`), within the vendor when one is known (hint or detected in the text), vendor-neutral
-otherwise, then (c) a quantity-band filter (min_qty..max_qty, or the seat count in the name: 'на 67 ПК').
+otherwise (offers of a store vendor named verbatim in the line join that pool with a bonus), then (c) a
+quantity-band filter (min_qty..max_qty, or the seat count in the name: 'на 67 ПК').
 Term and licence type agreement re-rank the trigram pool. Inactive offers are never returned; on-request rows
-only on demand. Every query is LIMITed and runs under a local statement timeout; inputs are length-capped.
+only on demand; on a score tie a priced offer ranks before an on-request one. Every query is LIMITed and runs
+under a local statement timeout; inputs are length-capped.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from mprobot.catalog.rules import (
     band_fits,
     detect_vendor_slugs,
     extract_articles,
+    fold_yo,
     license_type,
     seat_need,
     term_info,
@@ -39,6 +42,12 @@ MAX_HINT = 200
 TRGM_THRESHOLD = "0.05"  # pg_trgm.similarity_threshold for the `%` prefilter (long request vs short name)
 STATEMENT_TIMEOUT = "5s"
 AMBIGUOUS_SCORE = 0.95
+NAMED_VENDOR_BONUS = 0.25  # the store vendor's own name stands in the line as a word ('Менеджер паролей Пассворк')
+MIN_VENDOR_NAME = 3
+NAMED_VENDOR_ROWS = 200  # vendor names found as substrings, before the whole-word check
+FAMILY_PREFIX = 8  # an absent article's first characters name its family ('KL4863RA' + band letter + 'FR')
+FAMILY_PREFIX_BONUS = 0.35
+OUT_OF_BAND_LEAD = 0.15  # an offer outside the band stays only when it outscores every fitting one by this much
 
 # request wording -> store wording (applied to the query only)
 _EXPANSIONS: tuple[tuple[re.Pattern, str], ...] = (
@@ -170,6 +179,25 @@ async def _vendor_slugs(session: AsyncSession, item_text: str, vendor_hint: str 
     return sorted(slugs)
 
 
+async def _named_vendor_slugs(session: AsyncSession, item_text: str) -> set[str]:
+    """Store vendors whose own name stands in the line as a whole word.
+
+    Many vendor names are ordinary words ('Актив', 'Box'), so these slugs only boost their offers and add
+    them to the pool; unlike an alias or a hint they never restrict the search.
+    """
+    folded = fold_yo(item_text.lower())
+    rows = (await session.execute(text(
+        "SELECT DISTINCT vendor, vendor_slug FROM catalog_skus WHERE active AND vendor_slug IS NOT NULL "
+        "AND length(vendor) >= :m AND strpos(:t, replace(lower(vendor), 'ё', 'е')) > 0 LIMIT :n"
+    ), {"t": folded, "m": MIN_VENDOR_NAME, "n": NAMED_VENDOR_ROWS})).all()
+    out = set()
+    for vendor, slug in rows:
+        name = fold_yo(vendor.lower().strip())
+        if re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", folded):
+            out.add(slug)
+    return out
+
+
 _LOOKALIKE = str.maketrans("АВСЕНКМОРТХУ", "ABCEHKMOPTXY")
 
 
@@ -201,7 +229,7 @@ def _exact_candidates(rows, item_text: str, slugs: list[str], need: SeatNeed | N
             out.extend(cands)
         else:
             out.extend(dataclasses.replace(c, score=AMBIGUOUS_SCORE, match="exact_ambiguous") for c in cands)
-    out.sort(key=lambda c: (-c.score, c.offer_id))
+    out.sort(key=_rank)
     return out
 
 
@@ -236,28 +264,71 @@ async def _shortlist(session: AsyncSession, item_text: str, qty: float | int | N
 
     out: list[Candidate] = []
     articles = extract_articles(item_text)
+    prefixes: list[str] = []
     if articles:
         rows = (await session.execute(text(
             f"SELECT {_COLUMNS}, sku_norm FROM catalog_skus WHERE {visible} AND sku_norm = ANY(:a) "
-            f"ORDER BY offer_id LIMIT :n"
+            f"ORDER BY on_request, offer_id LIMIT :n"
         ), {"a": articles, "n": EXACT_LIMIT})).all()
         out.extend(_exact_candidates(rows, item_text, slugs, need))
+        found = {r.sku_norm for r in rows}
+        prefixes = sorted({a[:FAMILY_PREFIX] for a in articles if a not in found and len(a) > FAMILY_PREFIX
+                           and _article_prefix(a[:FAMILY_PREFIX])})
     seen = {c.offer_id for c in out}
 
     query = normalize_query(item_text)
     where = visible + " AND name % :q" + (" AND vendor_slug = ANY(:v)" if slugs else "")
-    rows = (await session.execute(text(
-        f"SELECT {_COLUMNS}, similarity(name, :q) AS sim FROM catalog_skus WHERE {where} "
-        f"ORDER BY sim DESC, offer_id LIMIT :pool"
-    ), {"q": query, "v": slugs, "pool": POOL})).all()
+    rows = list((await session.execute(text(
+        f"SELECT {_COLUMNS}, sku_norm, similarity(name, :q) AS sim FROM catalog_skus WHERE {where} "
+        f"ORDER BY sim DESC, on_request, offer_id LIMIT :pool"
+    ), {"q": query, "v": slugs, "pool": POOL})).all())
+    named = await _named_vendor_slugs(session, item_text)
+    if slugs:  # a hint or alias already restricts the search: only a named vendor inside it is boosted
+        named &= set(slugs)
+    extra = []
+    if named:  # a short store name ('Пассворк') loses the trigram race to a long line: fetch its offers too
+        extra.append(("vendor_slug = ANY(:v)", {"v": sorted(named)}))
+    if prefixes:  # the article is absent, its family (other bands, other terms) may not be
+        extra.append(("sku_norm LIKE ANY(:p)" + (" AND vendor_slug = ANY(:v)" if slugs else ""),
+                      {"p": [f"{x}%" for x in prefixes], "v": slugs}))
+    for cond, params in extra:
+        pooled = {r.offer_id for r in rows}
+        rows.extend(r for r in (await session.execute(text(
+            f"SELECT {_COLUMNS}, sku_norm, similarity(name, :q) AS sim FROM catalog_skus WHERE {visible} "
+            f"AND {cond} ORDER BY sim DESC, on_request, offer_id LIMIT :pool"
+        ), {"q": query, "pool": POOL, **params})).all() if r.offer_id not in pooled)
     rows = [r for r in rows if r.offer_id not in seen]
     overlap = _weighted_overlap(_stems(query), [r.name for r in rows])
     pool: list[Candidate] = []
+    related: set[str] = set()
     for row, ov in zip(rows, overlap, strict=True):
         score = 0.45 * float(row.sim) + 0.4 * ov + _attribute_bonus(row, want_type, term.months, term.perpetual)
+        if row.vendor_slug in named:
+            score += NAMED_VENDOR_BONUS
+        if prefixes and any((row.sku_norm or "").startswith(x) for x in prefixes):
+            score += FAMILY_PREFIX_BONUS
+            related.add(row.offer_id)
         pool.append(_candidate(row, max(0.0, min(0.99, score)), "trgm", need))
-    fitting = [c for c in pool if c.band_ok is not False]
-    pool = fitting or pool  # nothing fits the band: show the closest anyway, flagged band_ok=False
-    pool.sort(key=lambda c: (-c.score, c.offer_id))
-    out.extend(pool)
+    out.extend(_band_filtered(pool, related))
     return out[:limit]
+
+
+def _article_prefix(prefix: str) -> bool:
+    return any(c.isdigit() for c in prefix) and any(c.isalpha() for c in prefix)
+
+
+def _band_filtered(pool: list[Candidate], related: set[str]) -> list[Candidate]:
+    """Offers that miss the requested band stay (flagged band_ok=False) when nothing fits, when they belong to
+    the family of an absent article, or when they clearly outscore every fitting offer: the right family sold only in
+    smaller bands beats an unrelated fitting product, and the manager prices the big band by hand."""
+    fitting = [c for c in pool if c.band_ok is not False]
+    best = max((c.score for c in fitting), default=None)
+    kept = [c for c in pool if c.band_ok is not False or best is None or c.offer_id in related
+            or c.score > best + OUT_OF_BAND_LEAD]
+    kept.sort(key=_rank)
+    return kept
+
+
+def _rank(c: Candidate) -> tuple:
+    """Best score first; on a tie a priced offer before a price-on-request one."""
+    return -c.score, c.on_request, c.offer_id
