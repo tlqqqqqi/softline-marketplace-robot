@@ -28,6 +28,8 @@ h1 { font-size: var(--fs-xl); margin: 0; } h2 { font-size: var(--fs-l); margin: 
 .search, .field input, .field select, .price { height: 32px; border: 1px solid var(--c-line); border-radius: var(--r-s); padding: 0 var(--sp-2); font: 14px var(--font); background: var(--c-surface); color: var(--c-ink); }
 .search { flex: 1; min-width: 200px; }
 .price { width: 110px; text-align: right; font-variant-numeric: tabular-nums; }
+.price.qty { width: 80px; }
+.price.vat { width: 100px; text-align: left; }
 .field { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-s); font-weight: 600; color: var(--c-muted); margin-bottom: var(--sp-3); max-width: 320px; }
 .field-row { flex-direction: row; align-items: center; justify-content: space-between; }
 .field-row input { width: 100px; }

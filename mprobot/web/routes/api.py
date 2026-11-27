@@ -23,20 +23,21 @@ from mprobot.web import schemas as S
 
 
 class QuoteReviser(Protocol):
-    """Lane 14 (`mprobot.kp.quote.revise_line_price`): new revision of `quote_id` with one manager price
-    (ex VAT) on quote line `line_id`; supersedes the old one, marks the КП files for rebuild; returns the new
-    quote id. Runs inside the caller's transaction (no commit)."""
+    """Lane 14 (`mprobot.kp.quote.revise_line_price`): new revision of `quote_id` with one manager edit on
+    quote line `line_id`: the price (ex VAT), and `qty` / `vat` (a fraction) when given (passed only then);
+    None = unchanged. Supersedes the old one, marks the КП files for rebuild; returns the new quote id. Runs
+    inside the caller's transaction (no commit)."""
 
-    async def __call__(self, session: AsyncSession, quote_id: int, line_id: int, unit_price: Decimal, *,
-                      by: str) -> int: ...
+    async def __call__(self, session: AsyncSession, quote_id: int, line_id: int, unit_price: Decimal | None, *,
+                      by: str, qty: Decimal | None = None, vat: Decimal | None = None) -> int: ...
 
 
-async def default_reviser(session, quote_id, line_id, unit_price, *, by):
+async def default_reviser(session, quote_id, line_id, unit_price, *, by, qty=None, vat=None):
     try:
         from mprobot.kp.quote import revise_line_price  # lane 14, imported lazily
     except ImportError as exc:
         raise HTTPException(status_code=503, detail="модуль КП ещё не подключён") from exc
-    return await revise_line_price(session, quote_id, line_id, unit_price, by=by)
+    return await revise_line_price(session, quote_id, line_id, unit_price, by=by, qty=qty, vat=vat)
 
 
 async def get_session(request: Request):
@@ -124,10 +125,11 @@ async def _lock_base_quote(session: AsyncSession, deal_id: int, base_revision: i
     return deal_row, quote
 
 
-async def _revise(request: Request, session: AsyncSession, quote_id: int, line_id: int, unit_price: Decimal,
-                  user: str) -> int:
+async def _revise(request: Request, session: AsyncSession, quote_id: int, line_id: int, edit: S.LinePriceEdit
+                  | S.PriceEditLine, user: str) -> int:
+    extra = {k: v for k, v in (("qty", edit.qty), ("vat", edit.vat)) if v is not None}
     try:
-        return await request.app.state.quote_reviser(session, quote_id, line_id, unit_price, by=user)
+        return await request.app.state.quote_reviser(session, quote_id, line_id, edit.unit_price, by=user, **extra)
     except QuoteConflict as exc:
         await session.rollback()
         raise HTTPException(status_code=409, detail=str(exc)) from None
@@ -156,7 +158,7 @@ async def edit_line(deal_id: int, line_id: int, body: S.LinePriceEdit, request: 
     deal_row, quote = await _lock_base_quote(session, deal_id, body.base_revision)
     if line_id not in (await _line_ids(session, quote.id)).values():
         raise HTTPException(status_code=404, detail="строка КП не найдена")
-    new_id = await _revise(request, session, quote.id, line_id, body.unit_price, user)
+    new_id = await _revise(request, session, quote.id, line_id, body, user)
     return await _finish(session, deal_row, new_id)
 
 
@@ -177,7 +179,7 @@ async def edit_prices(deal_id: int, body: S.PriceEdit, request: Request, user: s
         line_id = lines.get(edit.position)
         if line_id is None:  # the reviser dropped a line: nothing is committed
             raise HTTPException(status_code=409, detail=f"строка {edit.position} пропала из ревизии")
-        quote_id = await _revise(request, session, quote_id, line_id, edit.unit_price, user)
+        quote_id = await _revise(request, session, quote_id, line_id, edit, user)
         lines = await _line_ids(session, quote_id)
     return await _finish(session, deal_row, quote_id)
 

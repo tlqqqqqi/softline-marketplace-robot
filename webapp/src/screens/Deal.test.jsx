@@ -121,6 +121,33 @@ describe("Сделка", () => {
     expect(calls.find((c) => c.method === "PATCH").body.base_revision).toBe(1);
   });
 
+  it("sets quantity, VAT and price on a line derived from the lot title", async () => {
+    const titleLine = { ...detail.quote.lines[0], lot_item_id: null, position: 0, name: "ГРАНД-Смета", sku: "ON-REQUEST-pk-grand-smeta",
+      qty: "0.000", vat: null, vat_mode: "unknown", catalog_price: null, override_price: null, unit_price: "0.00" };
+    const d = { ...detail, items: [], quote: { ...detail.quote, lines: [titleLine], total_ex_vat: null, vat_total: null, total_with_vat: null, files: [] } };
+    const { calls } = mockFetch({
+      "GET /api/deals/1": { body: d },
+      "PATCH /api/deals/1/prices": { body: { ...d.quote, revision: 2, source: "manager" } },
+    });
+    const user = userEvent.setup();
+    mount();
+    const qtyInput = await screen.findByLabelText("Количество, позиция 1");
+    expect(screen.getByText("ГРАНД-Смета")).toBeInTheDocument();
+    const save = screen.getByRole("button", { name: "Сохранить цены" });
+    await user.type(qtyInput, "0");
+    expect(save).toBeDisabled(); // qty must be > 0
+    await user.clear(qtyInput);
+    await user.type(qtyInput, "3");
+    await user.selectOptions(screen.getByLabelText("НДС, позиция 1"), "0.22");
+    const price = screen.getByLabelText("Цена за единицу, позиция 1");
+    await user.clear(price);
+    await user.type(price, "1000");
+    await user.click(save);
+    expect(calls.find((c) => c.method === "PATCH").body).toEqual({
+      lines: [{ position: 0, unit_price: "1000", qty: "3", vat_rate: "0.22" }], base_revision: 1 });
+    expect(await screen.findByText(/Ревизия 2/)).toBeInTheDocument();
+  });
+
   it("does not send a price edit that changes nothing", async () => {
     const { calls } = mockFetch({ "GET /api/deals/1": { body: detail } });
     const user = userEvent.setup();
