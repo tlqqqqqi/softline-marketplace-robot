@@ -122,10 +122,13 @@ def offer_values(row: dict, snapshot: str, now: datetime) -> dict:
     )
 
 
+ON_REQUEST_SKU_PREFIX = "ON-REQUEST-"  # placeholder article of a price-on-request family (not printed in a КП)
+
+
 def family_values(fam: dict, snapshot: str, now: datetime) -> dict:
     """A family page with no offers (price on request) -> one placeholder row."""
     title = (fam.get("family_title") or fam["family_slug"]).strip().strip("«»")
-    sku = f"ON-REQUEST-{fam['family_slug']}"
+    sku = f"{ON_REQUEST_SKU_PREFIX}{fam['family_slug']}"
     raw = dict(fam, snapshot=snapshot, kind="family_on_request", perpetual=False, seats=None, source=FAMILY_SOURCE)
     return dict(
         offer_id=fam["url"], licence_id=None, sku=sku, sku_norm=sku_norm(sku), vendor=fam.get("vendor"),

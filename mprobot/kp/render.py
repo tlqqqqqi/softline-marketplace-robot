@@ -32,6 +32,7 @@ from docx.oxml.ns import qn
 from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from mprobot.catalog.load import ON_REQUEST_SKU_PREFIX
 from mprobot.config import Settings
 from mprobot.db.models import Deal, KpFile, Lot, Quote
 from mprobot.kp.pdf import PdfUnavailable, convert_to_pdf
@@ -178,7 +179,7 @@ def render_docx(doc: KpDocument, path: Path, template: Path = TEMPLATE_PATH) -> 
     for line in doc.lines:
         row = deepcopy(proto)
         _replace_in(row, {
-            "sku": line.sku or "",
+            "sku": "" if (line.sku or "").startswith(ON_REQUEST_SKU_PREFIX) else (line.sku or ""),
             "name": line.name,
             "qty": fmt_qty(line.qty),  # the template column has no unit
             "price": fmt_price(line.price),

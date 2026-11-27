@@ -26,3 +26,12 @@ def test_inserted_text_is_not_expanded_and_control_chars_are_dropped(tmp_path):
     assert "ООО «{grand_total}Плюс»" in kp["text"]
     assert kp["lines"][0]["name"] == "Пакет {customer} {price}"
     assert kp["total"] == D("24.40") and kp["vat_total"] == D("4.40")
+
+
+def test_on_request_placeholder_article_is_not_printed(tmp_path):
+    doc = _doc("ООО Заказчик")
+    doc.lines[0] = KpLine(sku="ON-REQUEST-pk-grand-smeta", name="ПК Гранд-СМЕТА", qty=D("1"), unit=None,
+                          price=D("48500"), total=D("48500"), vat=D("0"), exempt=True)
+    kp = read_kp(render_docx(doc, tmp_path / "kp.docx"))
+    assert kp["lines"][0]["sku"] == ""
+    assert "ON-REQUEST" not in kp["text"]
