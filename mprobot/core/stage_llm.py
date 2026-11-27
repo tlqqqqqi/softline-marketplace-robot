@@ -52,6 +52,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from mprobot.catalog.tier import TIER_CONFIDENCE, TIER_KEY, out_of_band_pick, tier_swap
 from mprobot.config import Settings
 from mprobot.core import docs_read, stages
 from mprobot.core.docs_text import DocText, fetch_doc_texts
@@ -488,8 +489,15 @@ async def match_stage(session: AsyncSession, lot: Lot, settings: Settings, *,
             found = search(session, query, item.qty, vendor_hint=vendor, limit=SHORTLIST_LIMIT)
             candidates = [_as_dict(c) for c in (await found if inspect.isawaitable(found) else found)]
             final = True  # the item got its answer (a re-run skips it)
+            line_text = f"{item.name} {title}" if by_title else item.name
+            tier = out_of_band_pick(line_text, item.qty, candidates) if candidates else None
+            method = None
             if not candidates:
                 pick = _no_call("в каталоге нет кандидатов")
+            elif tier is not None:  # the article's band is missing from the price list: the nearest band, no model
+                pick = SkuPick(offer_id=str(tier.candidate["offer_id"]), confidence=TIER_CONFIDENCE,
+                               reason=tier.reason, needs_check=False)
+                method = "article"
             elif chain is None:
                 pick, final = _no_call("LLM выключен: выберите позицию из списка кандидатов"), False
             elif position >= MAX_MATCH_ITEMS:
@@ -506,8 +514,13 @@ async def match_stage(session: AsyncSession, lot: Lot, settings: Settings, *,
                     pick = _no_call("модель недоступна: подберите вручную")
                 if pick.offer_id is not None:
                     offer = next((c for c in candidates if str(c.get("offer_id")) == pick.offer_id), {})
-                    verdict, reasons = check(f"{item.name} {title}" if by_title else item.name, item.qty, offer)
-                    if verdict != "pass":
+                    verdict, reasons = check(line_text, item.qty, offer)
+                    swap = tier_swap(line_text, item.qty, offer, candidates) if verdict != "pass" else None
+                    if swap is not None:  # the right product, only its band is not sold: the nearest band
+                        tier = swap
+                        pick = pick.model_copy(update={"offer_id": str(swap.candidate["offer_id"]),
+                                                       "reason": f"{pick.reason} [{swap.reason}]"})
+                    elif verdict != "pass":
                         note = "; ".join(reasons) or "проверка не пройдена"
                         pick = pick.model_copy(update={"needs_check": True,
                                                        "reason": f"{pick.reason} [проверка: {verdict}: {note}]"})
@@ -519,9 +532,12 @@ async def match_stage(session: AsyncSession, lot: Lot, settings: Settings, *,
             if item.id in derived_ids:  # the lot named no items: quantity unknown, the manager confirms the line
                 pick = pick.model_copy(update={"needs_check": True, "reason": f"{_DERIVED_REASON}: {pick.reason}"})
             sku = next((c.get("sku") for c in candidates if str(c.get("offer_id")) == pick.offer_id), None)
+            if tier is not None and pick.offer_id is not None:  # the match row has no flags: mark the entry
+                candidates = [{**c, TIER_KEY: True} if str(c.get("offer_id")) == pick.offer_id else c
+                              for c in candidates]
             values = dict(
                 offer_id=pick.offer_id, sku=sku, confidence=Decimal(str(round(pick.confidence, 3))),
-                method=_method(pick, candidates), reason=pick.reason, needs_check=pick.needs_check,
+                method=method or _method(pick, candidates), reason=pick.reason, needs_check=pick.needs_check,
                 shortlist=_json_safe(candidates), llm_call_id=pick.call_id,
             )
             await session.execute(

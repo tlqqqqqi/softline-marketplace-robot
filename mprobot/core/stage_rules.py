@@ -20,7 +20,8 @@ before any SKU matching is paid for; otherwise it writes lots.hard_checks and le
 Card facts: `lots.raw["card_facts"]` (terms a plugin parsed by script from a structured card, e.g. СберB2B payment
 and interaction) win over the LLM facts where they are known; unknown card facts leave the LLM's value.
 Stage: review when a hard check is still unknown or C5 carries a flag (manual price, SKU check):
-the deal is shown, but no automatic КП. Otherwise scored.
+the deal is shown, but no automatic КП. Otherwise scored. The out-of-band tier flag (`catalog.tier`: the nearest
+quantity band of the right offer) is information only: C5 passes, it shows the flag, the stage stays scored.
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from mprobot.catalog.tier import is_tier_match
 from mprobot.core import stages
 from mprobot.core.margin import Offer, vendor_vat_from_rows
 from mprobot.core.prefilter import prefilter
@@ -128,6 +130,7 @@ async def _matches(session: AsyncSession, items: list[LotItemRow]) -> list[ItemM
             confidence=Decimal(m.confidence) if m is not None else None,
             # a match pointing at an offer that is gone from the catalog needs a look
             needs_check=True if m is None else (bool(m.needs_check) or (m.offer_id is not None and sku is None)),
+            tier_out_of_band=m is not None and is_tier_match(m.offer_id, m.shortlist),
         ))
     return out
 

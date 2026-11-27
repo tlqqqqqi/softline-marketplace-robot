@@ -8,6 +8,7 @@ from decimal import Decimal
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from mprobot.catalog.tier import is_tier_match
 from mprobot.db.models import (
     CatalogSku,
     Deal,
@@ -22,7 +23,7 @@ from mprobot.db.models import (
     Run,
 )
 from mprobot.kp.progress import kp_progress
-from mprobot.kp.readiness import kp_readiness
+from mprobot.kp.readiness import kp_notes, kp_readiness
 from mprobot.web import schemas as S
 from mprobot.web.docs_views import docs_read_out
 
@@ -171,7 +172,8 @@ async def _items(session: AsyncSession, lot_id: int) -> list[S.ItemOut]:
                 vendor=sku.vendor if sku else None, price=sku.price if sku else None, vat=sku.vat if sku else None,
                 price_includes_vat=sku.price_includes_vat if sku else None, url=sku.url if sku else None,
                 confidence=float(match.confidence), method=match.method, reason=match.reason,
-                needs_check=match.needs_check, alternatives=_alternatives(match.shortlist))
+                needs_check=match.needs_check, alternatives=_alternatives(match.shortlist),
+                price_tier_out_of_band=is_tier_match(match.offer_id, match.shortlist))
         out.append(S.ItemOut(id=item.id, position=item.position, name=item.name, qty=item.qty, unit=item.unit,
                              unit_price=item.unit_price, okpd2=item.okpd2, match=m))
     return out
@@ -217,7 +219,9 @@ async def deal_detail(session: AsyncSession, deal_id: int) -> S.DealDetail | Non
         stage=lot.stage, collected_at=lot.first_seen_at, changed_at=lot.changed_at,
         kp_missing=[S.KpMissingOut(position=m.position, field=m.field, label=m.label, editable=m.editable)
                     for m in missing],
-        kp_ready=not missing, kp_progress=await kp_progress(session, deal),
+        kp_ready=not missing, kp_notes=[S.KpMissingOut(position=m.position, field=m.field, label=m.label,
+                                                       editable=m.editable) for m in await kp_notes(session, deal.id)],
+        kp_progress=await kp_progress(session, deal),
         docs_read=await docs_read_out(session, lot),
     )
 

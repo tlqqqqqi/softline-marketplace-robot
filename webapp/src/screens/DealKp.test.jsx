@@ -38,6 +38,20 @@ describe("КП: чего не хватает и ход сборки", () => {
     expect(within(kp).getByText("Позиция 1: укажите НДС (22% / без НДС)")).toBeInTheDocument();
   });
 
+  it("shows a price-tier note without blocking the КП, and flags the line", async () => {
+    const note = { position: 0, field: "price_tier", label: "Позиция 1: тир по количеству вне прайса - проверьте цену", editable: true };
+    const items = detail.items.map((it, i) => i === 0 ? { ...it, match: { ...it.match, price_tier_out_of_band: true } } : it);
+    const d = { ...detail, items, kp_ready: true, kp_missing: [], kp_notes: [note] };
+    mockFetch({ "GET /api/deals/1": { body: d } });
+    mountFast();
+    const kp = await screen.findByRole("region", { name: "КП" });
+    expect(within(kp).getByRole("button", { name: "Пересобрать КП" })).toBeEnabled();
+    expect(within(kp).queryByRole("group", { name: "Чего не хватает для КП" })).toBeNull();
+    const notes = within(kp).getByRole("note", { name: "Обратите внимание" });
+    expect(notes).toHaveTextContent("Позиция 1: тир по количеству вне прайса - проверьте цену");
+    expect(screen.getByText("проверьте цену")).toBeInTheDocument();
+  });
+
   it("keeps the button disabled when the deadline has passed", async () => {
     const d = { ...detail, kp_ready: false, kp_missing: [{ position: null, field: "deadline", label: "Срок подачи КП истёк", editable: false }] };
     mockFetch({ "GET /api/deals/1": { body: d } });

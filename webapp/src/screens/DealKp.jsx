@@ -12,10 +12,13 @@ const FIELD_LABEL = {
   vat_mode: "НДС, позиция ",
 };
 const LINE_FIELDS = new Set(Object.keys(FIELD_LABEL));
+// informational notes (kp_notes) that point at a line field; they never block the КП
+const NOTE_LABEL = { price_tier: "Цена за единицу, позиция " };
 
 function fieldFor(m) {
-  if (m.position == null || !FIELD_LABEL[m.field]) return null;
-  return document.querySelector(`[aria-label="${FIELD_LABEL[m.field]}${m.position + 1}"]`);
+  const label = FIELD_LABEL[m.field] || NOTE_LABEL[m.field];
+  if (m.position == null || !label) return null;
+  return document.querySelector(`[aria-label="${label}${m.position + 1}"]`);
 }
 
 function goTo(m) {
@@ -32,6 +35,19 @@ export function KpChecklist({ missing }) {
     <h3 style={{ fontSize: "var(--fs-s)", margin: "var(--sp-2) 0" }}>Чего не хватает для КП</h3>
     <ul style={{ margin: 0, paddingLeft: "1.2em" }}>{missing.map((m, i) => <li key={i}>
       {m.editable && LINE_FIELDS.has(m.field)
+        ? <a href={"#kp-" + m.field + "-" + m.position} onClick={(e) => { e.preventDefault(); goTo(m); }}>{m.label}</a>
+        : <span>{m.label}</span>}
+    </li>)}</ul>
+  </div>;
+}
+
+// «Обратите внимание»: information for the manager that does not block the КП (e.g. a price-tier check).
+export function KpNotes({ notes }) {
+  if (!notes.length) return null;
+  return <div className="kp-notes" role="note" aria-label="Обратите внимание">
+    <h3 style={{ fontSize: "var(--fs-s)", margin: "var(--sp-2) 0" }}>Обратите внимание</h3>
+    <ul style={{ margin: 0, paddingLeft: "1.2em" }}>{notes.map((m, i) => <li key={i}>
+      {m.editable && NOTE_LABEL[m.field]
         ? <a href={"#kp-" + m.field + "-" + m.position} onClick={(e) => { e.preventDefault(); goTo(m); }}>{m.label}</a>
         : <span>{m.label}</span>}
     </li>)}</ul>
@@ -87,6 +103,7 @@ export function Kp({ d, progress, busy, onBuild }) {
     {!pending && act.hint && <p className="muted">{act.hint}</p>}
     {!pending && quote?.refusal && <p role="alert" className="error">КП не выпущено. Причина: {quote.refusal}.</p>}
     {!pending && <KpChecklist missing={missing} />}
+    {!pending && <KpNotes notes={d.kp_notes || []} />}
     {!quote ? !pending && <p className="muted">КП ещё не сформировано.</p> : <>
       <p>Ревизия {quote.revision} · {QSTATUS[quote.status]} · {quote.source === "auto" ? "автоматически" : "менеджер"} · {mskTime(quote.created_at)}</p>
       <dl className="kv">

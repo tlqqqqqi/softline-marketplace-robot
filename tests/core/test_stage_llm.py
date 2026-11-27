@@ -587,3 +587,65 @@ async def test_non_software_lot_without_items_gets_no_derived_line(db_session):
     await match_stage(db_session, lot, NO_KEY, shortlist=_shortlist_fn(calls))
     assert calls == [] and await _items_of(db_session, lot) == []
     assert lot.stage == stages.MATCHED
+
+
+# ---------------------------------------------------------------- out-of-band quantity tier
+
+_TIER_JURY = ("Kaspersky Security для интернет-шлюзов Russian Edition. 500-999 Node 1 year Renewal License, "
+              "артикул KL4413RAUFR")
+_TIER_BANDS = {"K": (10, 14), "S": (150, 249), "T": (250, 499)}
+
+
+def _tier_offers():
+    out = []
+    for band, (lo, hi) in _TIER_BANDS.items():
+        for suffix, term in (("FR", 12), ("DR", 24)):
+            sku = f"KL4413RA{band}{suffix}"
+            out.append({"offer_id": f"T-{sku}", "sku": sku, "family": "ksg", "vendor": "Kaspersky",
+                        "name": f"Kaspersky Security для интернет-шлюзов. Продление лицензии: на {term // 12} год",
+                        "price": Decimal("900.00"), "vat": None, "min_qty": lo, "max_qty": hi, "seats": None,
+                        "term_months": term, "perpetual": False, "license_type": "renewal", "on_request": False,
+                        "band_ok": False, "match": "trgm", "score": 0.7})
+    return out
+
+
+async def _tier_catalog(session):
+    for o in _tier_offers():
+        session.add(CatalogSku(offer_id=o["offer_id"], sku=o["sku"], sku_norm=o["sku"], vendor="Kaspersky",
+                               name=o["name"], price=o["price"], min_qty=o["min_qty"], max_qty=o["max_qty"],
+                               term_months=o["term_months"], license_type="renewal"))
+    await session.flush()
+
+
+def _tier_shortlist(session, item_text, qty, vendor_hint=None, limit=20):
+    return _tier_offers()
+
+
+async def test_match_stage_takes_the_nearest_band_for_an_article_outside_the_price_list(db_session):
+    from mprobot.catalog.tier import is_tier_match
+
+    lot = await _lot(db_session, stage=stages.DOCS_READ, items=(_TIER_JURY,))
+    await _tier_catalog(db_session)
+    with respx.mock(assert_all_called=False) as mock:
+        route = mock.post(OPENROUTER_URL)
+        await match_stage(db_session, lot, SETTINGS, chain_factory=_factory(_Log()), shortlist=_tier_shortlist)
+    assert not route.called  # deterministic: the model is not asked
+    match = (await db_session.execute(select(Match))).scalar_one()
+    assert (match.offer_id, match.method, match.needs_check) == ("T-KL4413RATFR", "article", False)
+    assert match.confidence >= Decimal("0.8")
+    assert "тир по количеству вне прайса - проверьте цену" in match.reason
+    assert is_tier_match(match.offer_id, match.shortlist)
+    assert not is_tier_match("T-KL4413RASFR", match.shortlist)
+
+
+@respx.mock
+async def test_match_stage_swaps_a_model_pick_that_misses_only_the_band(db_session):
+    respx.post(OPENROUTER_URL).mock(return_value=ok({"offer_id": "T-KL4413RAKFR", "confidence": 0.95,
+                                                     "reason": "продление на 1 год"}))
+    lot = await _lot(db_session, stage=stages.DOCS_READ,
+                     items=("Kaspersky Security для интернет-шлюзов, продление лицензии на 1 год, 750 узлов",))
+    await _tier_catalog(db_session)
+    await match_stage(db_session, lot, SETTINGS, chain_factory=_factory(_Log()), shortlist=_tier_shortlist)
+    match = (await db_session.execute(select(Match))).scalar_one()
+    assert (match.offer_id, match.needs_check) == ("T-KL4413RATFR", False)
+    assert "тир по количеству вне прайса" in match.reason

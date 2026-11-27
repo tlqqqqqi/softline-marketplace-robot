@@ -6,6 +6,10 @@ would build from: the latest revision when it was built from the current lot ver
 what the manager edits, so `editable=True`), else the lot items with their catalog snapshot (the job
 first builds a draft from them). The pending job (`kp.stage`) calls it before issuing and refuses with
 these labels, so the checklist and the refusal cannot disagree.
+
+`kp_notes(session, deal_id)` lists information for the manager that never blocks the КП (nor the automatic one),
+on the same lines: a line matched to the nearest quantity band of the right offer (`catalog.tier`) is priced from
+that offer, and the note asks to check the price until the manager sets one on the line.
 """
 
 from __future__ import annotations
@@ -13,20 +17,33 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from mprobot.catalog.tier import TIER_FLAG, is_tier_match
 from mprobot.core import stages
-from mprobot.db.models import Deal, Lot
-from mprobot.kp.quote import current_quote, draft_input, item_lines, line_gaps, quote_lines
+from mprobot.db.models import Deal, Lot, Match, Quote
+from mprobot.kp.quote import LineInput, current_quote, draft_input, item_lines, line_gaps, quote_lines
 from mprobot.kp.render import kp_clock
 
 
 @dataclass(frozen=True)
 class Missing:
     position: int | None  # the line (0-based, shown as N + 1), None for the deal as a whole
-    field: str  # qty | vat_mode | unit_price | offer | items | deadline | excluded | quote | deal
+    field: str  # qty | vat_mode | unit_price | offer | items | deadline | excluded | quote | deal | price_tier (note)
     label: str  # Russian, for the manager
     editable: bool = False  # the value can be filled in on the current draft's line
+
+
+async def _pending_lines(session: AsyncSession, lot: Lot, deal_id: int) -> tuple[Quote | None, list[LineInput]]:
+    """The current draft (None when the job would build one first) and the lines the job would build from."""
+    latest = await current_quote(session, deal_id)
+    draft = latest if (latest is not None and latest.lot_hash == lot.content_hash
+                       and latest.status in ("draft", "issued")) else None
+    if draft is not None:
+        return draft, [draft_input(ln) for ln in await quote_lines(session, draft.id)]
+    _rows, lines = await item_lines(session, lot.id)
+    return None, lines
 
 
 async def kp_readiness(session: AsyncSession, deal_id: int, *, now: datetime | None = None) -> list[Missing]:
@@ -36,13 +53,7 @@ async def kp_readiness(session: AsyncSession, deal_id: int, *, now: datetime | N
     lot = await session.get(Lot, deal.lot_id)
     if lot.stage == stages.EXCLUDED:
         return [Missing(None, "excluded", f"Закупка исключена: {lot.excluded_reason or 'причина не указана'}")]
-    latest = await current_quote(session, deal_id)
-    draft = latest if (latest is not None and latest.lot_hash == lot.content_hash
-                       and latest.status in ("draft", "issued")) else None
-    if draft is not None:
-        lines = [draft_input(ln) for ln in await quote_lines(session, draft.id)]
-    else:
-        _rows, lines = await item_lines(session, lot.id)
+    draft, lines = await _pending_lines(session, lot, deal_id)
     editable = draft is not None
     out = [Missing(ln.position, gap.field, f"Позиция {ln.position + 1}: {gap.ask}", editable)
            for ln in lines for gap in line_gaps(ln)]
@@ -52,4 +63,26 @@ async def kp_readiness(session: AsyncSession, deal_id: int, *, now: datetime | N
         out.append(Missing(None, "quote", "Черновик КП не рассчитан - сохраните цены позиций заново", True))
     if lot.kp_deadline is not None and lot.kp_deadline <= kp_clock(lot, now or datetime.now(UTC)):
         out.append(Missing(None, "deadline", "Срок подачи КП истёк"))
+    return out
+
+
+async def kp_notes(session: AsyncSession, deal_id: int) -> list[Missing]:
+    """Information that does not block the КП: lines priced from the nearest quantity band of their offer."""
+    deal = await session.get(Deal, deal_id)
+    if deal is None:
+        return []
+    lot = await session.get(Lot, deal.lot_id)
+    if lot.stage == stages.EXCLUDED:
+        return []
+    draft, lines = await _pending_lines(session, lot, deal_id)
+    ids = [ln.lot_item_id for ln in lines if ln.lot_item_id is not None]
+    matches = {m.lot_item_id: m for m in (await session.execute(
+        select(Match).where(Match.lot_item_id.in_(ids)))).scalars()} if ids else {}
+    out = []
+    for ln in lines:
+        m = matches.get(ln.lot_item_id)
+        if (m is None or ln.override_price is not None or ln.offer_id != m.offer_id
+                or not is_tier_match(m.offer_id, m.shortlist)):
+            continue  # a manager price on the line means the price was checked
+        out.append(Missing(ln.position, "price_tier", f"Позиция {ln.position + 1}: {TIER_FLAG}", draft is not None))
     return out

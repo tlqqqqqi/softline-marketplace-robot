@@ -19,8 +19,8 @@ from mprobot.db.session import make_engine
 from mprobot.kp import progress as kp_progress_mod
 from mprobot.kp import stage as kp_stage
 from mprobot.kp.pdf import PdfUnavailable
-from mprobot.kp.quote import create_quote, edit_prices
-from mprobot.kp.readiness import kp_readiness
+from mprobot.kp.quote import create_quote, edit_prices, quote_lines
+from mprobot.kp.readiness import kp_notes, kp_readiness
 from tests.conftest import URL
 from tests.kp.test_kp_stage import _deal, _seed_committed, _set, seed
 
@@ -99,6 +99,44 @@ async def test_items_of_a_current_draft_are_editable_and_follow_manager_edits(db
 
     await edit_prices(db_session, deal_id, {}, settings, base_revision=q1.revision, vats={0: D("0")})
     assert await kp_readiness(db_session, deal_id) == []
+
+
+async def _tier_line(session, ext):
+    """Seed a 5/5 deal whose first line was matched to the nearest quantity band (out-of-band tier)."""
+    lot_id, deal_id = await seed(session, ext=ext)
+    await session.execute(update(Match).where(Match.offer_id == "o1" + ext).values(
+        shortlist=[{"offer_id": "o1" + ext, "sku": "KL1" + ext, "tier_out_of_band": True}]))
+    return lot_id, deal_id
+
+
+async def test_an_out_of_band_tier_is_an_info_note_not_a_blocker(db_session, settings):
+    _lot, deal_id = await _tier_line(db_session, "T-1")
+    assert await kp_readiness(db_session, deal_id) == []  # nothing blocks the КП
+    assert _brief(await kp_notes(db_session, deal_id)) == [
+        (0, "price_tier", "Позиция 1: тир по количеству вне прайса - проверьте цену")]
+    quote = await create_quote(db_session, deal_id, settings, source="auto")  # the auto gate lets it through
+    [line, _other] = await quote_lines(db_session, quote.id)
+    assert line.catalog_price == D("3150.00") and quote.total_with_vat is not None
+    assert _brief(await kp_notes(db_session, deal_id)) == [
+        (0, "price_tier", "Позиция 1: тир по количеству вне прайса - проверьте цену")]
+    # the manager sets the price: checked, the note goes
+    await edit_prices(db_session, deal_id, {0: D("3000.00")}, settings, base_revision=quote.revision)
+    assert await kp_notes(db_session, deal_id) == []
+
+
+async def test_the_robot_issues_an_auto_kp_for_a_five_of_five_deal_with_a_tier_line(db_session, settings):
+    from mprobot.db.models import Lot
+
+    lot_id, deal_id = await _tier_line(db_session, "T-3")
+    lot = await db_session.get(Lot, lot_id)
+    await kp_stage.handle(db_session, lot, settings)
+    deal = await db_session.get(Deal, deal_id)
+    assert lot.stage == stages.KP_READY and deal.kp_status == "ready"
+
+
+async def test_a_deal_without_tier_matches_has_no_notes(db_session):
+    _lot, deal_id = await seed(db_session, ext="T-2")
+    assert await kp_notes(db_session, deal_id) == []
 
 
 async def test_without_a_draft_the_items_are_not_editable_yet(db_session):

@@ -78,6 +78,8 @@ class MatchOut(_Model):
     method: Literal["article", "trgm", "llm", "fallback", "manual"]
     reason: str | None
     needs_check: bool
+    # the nearest quantity band of the right offer (the requested tier is not in the price list): check the price
+    price_tier_out_of_band: bool = False
     alternatives: list[AlternativeOut] = []
 
 
@@ -215,6 +217,7 @@ class DealDetail(DealListItem):
     changed_at: datetime | None
     kp_missing: list[KpMissingOut] = []  # what the КП still needs; empty = it can be built
     kp_ready: bool = False
+    kp_notes: list[KpMissingOut] = []  # information that never blocks the КП (e.g. price_tier: check the price)
     kp_progress: KpProgressOut | None = None  # while (or after) a requested build runs
     docs_read: DocsReadOut | None = None  # documents read status, per-document results, facts found
 

@@ -53,6 +53,9 @@ CRITERIA_CODES = ("C1", "C2", "C3", "C4", "C5")
 FLAG_MANUAL_PRICE = "ручная цена"
 FLAG_SKU_CHECK = "проверка SKU"
 FLAG_VAT_CHECK = "проверка НДС"
+# informational: shown with C5, never sends the deal to review nor blocks an automatic КП
+FLAG_PRICE_TIER = "тир по количеству вне прайса - проверьте цену"
+INFO_FLAGS = frozenset({FLAG_PRICE_TIER})
 
 _RUB = {None, "RUB", "RUR"}
 _OKPD2 = re.compile(r"^\d{2}(\.\d{1,2}(\.\d{1,2}(\.\d{3})?)?)?$")
@@ -224,6 +227,7 @@ class ItemMatch:
     offer: Offer | None = None
     confidence: Decimal | None = None
     needs_check: bool = True
+    tier_out_of_band: bool = False  # the nearest quantity band of the right offer (`catalog.tier`): check the price
 
 
 @dataclass(frozen=True)
@@ -415,6 +419,7 @@ def _c5(lot: LotView, items: Sequence[ItemMatch], margin: MarginResult, cfg: Rul
     if not items:
         return Check("C5", title, UNKNOWN, "позиции лота не выделены", flags=(FLAG_SKU_CHECK,))
     missing = manual = check = unpriced = no_qty = 0
+    tiered = sum(1 for it in items if it.matched and it.offer is not None and it.tier_out_of_band)
     for it in items:
         if not it.matched:
             check += 1
@@ -432,7 +437,7 @@ def _c5(lot: LotView, items: Sequence[ItemMatch], margin: MarginResult, cfg: Rul
         elif it.qty is None or it.qty <= 0:
             no_qty += 1
     flags = tuple(f for f, n in ((FLAG_MANUAL_PRICE, manual), (FLAG_SKU_CHECK, check + unpriced + no_qty),
-                                 (FLAG_VAT_CHECK, int(margin.vat_inferred))) if n)
+                                 (FLAG_VAT_CHECK, int(margin.vat_inferred)), (FLAG_PRICE_TIER, tiered)) if n)
     if missing:
         return Check("C5", title, FAIL, f"нет в каталоге: {missing} поз.", flags=flags)
     parts = []
@@ -458,7 +463,8 @@ def _c5(lot: LotView, items: Sequence[ItemMatch], margin: MarginResult, cfg: Rul
         return Check("C5", title, UNKNOWN, "НДС в цене каталога не указан, сравнить с НМЦ нельзя", ev, flags)
     state, phrase = verdicts[0]
     if state == PASS:
-        phrase = f"все позиции в каталоге, {phrase}"
+        tier = f" (тир вне прайса - проверьте цену: {tiered} поз.)" if tiered else ""
+        phrase = f"все позиции в каталоге{tier}, {phrase}"
     return Check("C5", title, state, phrase, ev, flags)
 
 
@@ -543,7 +549,7 @@ def evaluate(lot: LotView, facts: Facts | None, items: Sequence[ItemMatch], now:
     met = sum(1 for c in crit.values() if c.state == PASS)
     left = hours_left(lot.kp_deadline, now)
     fails = [hard[k].why for k in HARD_CODES if hard[k].state == FAIL]
-    review = any(hard[k].state == UNKNOWN for k in HARD_CODES) or bool(crit["C5"].flags)
+    review = any(hard[k].state == UNKNOWN for k in HARD_CODES) or bool(set(crit["C5"].flags) - INFO_FLAGS)
     return ScoreResult(
         hard=hard, criteria=crit, met=met, margin=margin, hours_left=left,
         priority=priority(met, margin.margin, left, cfg), reason=reason_line(crit, hard),

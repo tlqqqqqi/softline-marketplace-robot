@@ -107,6 +107,7 @@ function Items({ d, drafts, setDrafts, onSave, canSave }) {
             <div className="muted">{shownSku(m.sku) && <><span>{m.sku}</span> · </>}{m.vendor ?? ""} · {money(m.price)}</div>
             {m.reason && <div className="muted">{m.reason}</div>}
             {m.needs_check && <Chip>проверить</Chip>}
+            {m.price_tier_out_of_band && <Chip>проверьте цену</Chip>}
           </> : <Chip kind="bad">не найдено в магазине</Chip>}</td>
           <td data-label="Уверенность" className="num">{m ? Math.round(m.confidence * 100) + "%" : UNKNOWN}</td>
           <td data-label="Цена за ед. без НДС" className="num">{f ? f.price : money(m && m.price)}</td>

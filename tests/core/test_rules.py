@@ -484,6 +484,16 @@ def test_on_request_price_sets_manual_flag_and_review():
     assert result.met == 4
 
 
+def test_an_out_of_band_tier_keeps_five_of_five_and_shows_the_price_check():
+    tiered = replace(item(), tier_out_of_band=True)
+    result = evaluate(view(), GOOD_FACTS, [item(), tiered], NOW, CFG)
+    c5 = result.criteria["C5"]
+    assert c5.state == "pass" and result.met == 5 and not result.review_required
+    assert "тир вне прайса - проверьте цену" in c5.why
+    assert "тир по количеству вне прайса - проверьте цену" in c5.flags
+    assert result.reason == "5/5: все условия выполнены"
+
+
 # ---------------------------------------------------------------- stage handlers on the real schema
 
 async def _seed(session, *, nmc=D("200000.00"), msp_only=False, deadline=NOW + 100 * H, classify=None,
@@ -569,6 +579,24 @@ async def test_score_stage_clean_lot_is_scored_not_review(db_session):
     deal = (await db_session.execute(select(Deal))).scalar_one()
     assert lot.stage == stages.SCORED and deal.met == 5 and not deal.review_required
     assert deal.criteria["C1"]["state"] == "pass"  # read_docs only fills gaps, never overrides classify
+
+
+async def test_score_stage_out_of_band_tier_match_stays_five_of_five_and_scored(db_session):
+    from mprobot.core.stage_rules import score_stage
+    from mprobot.db.models import Analysis, Deal, Match
+
+    lot = await _seed(db_session, classify=CLASSIFY_OK)
+    db_session.add(Analysis(lot_id=lot.id, task="read_docs", result={"tz_complexity": "simple"},
+                            prompt_version="v1", lot_hash="h1"))
+    match = (await db_session.execute(select(Match))).scalar_one()
+    match.shortlist = [{"offer_id": "O1", "sku": "KL1", "tier_out_of_band": True}]
+    await db_session.flush()
+    await score_stage(db_session, lot, Settings(_env_file=None), now=NOW)
+    deal = (await db_session.execute(select(Deal))).scalar_one()
+    assert lot.stage == stages.SCORED and deal.met == 5 and not deal.review_required
+    c5 = deal.criteria["C5"]
+    assert c5["state"] == "pass" and "тир вне прайса - проверьте цену" in c5["why"]
+    assert c5["flags"] == ["тир по количеству вне прайса - проверьте цену"]
 
 
 async def test_score_stage_on_request_offer_is_manual_price(db_session):
