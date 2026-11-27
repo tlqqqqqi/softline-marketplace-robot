@@ -6,7 +6,7 @@ from mprobot.db.models import Platform
 from mprobot.sources.inactive import INACTIVE, upsert_inactive
 
 EXPECTED_IDS = {
-    "rts_tender", "rts_tender_poisk", "rts_market", "utp_sbast", "sberb2b", "tenderpro", "zakupki360",
+    "rts_market", "utp_sbast", "sberb2b", "tenderpro", "zakupki360",
     "agregatoreat", "uptrade", "maksmart", "industrial_market", "vesna", "cpp",
 }
 

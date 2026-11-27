@@ -25,10 +25,6 @@ class InactivePlatform:
 
 
 INACTIVE: tuple[InactivePlatform, ...] = (
-    InactivePlatform("rts_tender", "РТС-тендер", "https://www.rts-tender.ru/",
-                     "JS-защита Anti-DDoS (503) на каждой странице, нужен браузер"),
-    InactivePlatform("rts_tender_poisk", "РТС-тендер, поиск", "https://www.rts-tender.ru/poisk",
-                     "JS-защита Anti-DDoS (503), поиск подписывается скриптом страницы"),
     InactivePlatform("rts_market", "РТС-маркет", "https://market.rts-tender.ru/",
                      "JS-защита Anti-DDoS (503), API отвечает 400/403 без браузерной сессии"),
     InactivePlatform("utp_sbast", "Сбербанк-АСТ УТП", "https://utp.sberbank-ast.ru/",
