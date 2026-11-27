@@ -86,6 +86,28 @@ async def test_deals_ranked_and_threshold_from_settings(ctx):
     assert body.items[0].platform_title == "Тестовая площадка" and body.items[0].hours_left > 100
 
 
+async def test_deals_filter_by_exact_fit_set(ctx):
+    client, _, sd, _ = ctx
+    all_items = DealList.model_validate((await client.get("/api/deals", params={"min_fit": 0})).json()).items
+    met = {d.id: d.met for d in all_items}
+    top, mid = met[sd.top_deal], met[sd.mid_deal]
+    assert top != mid
+    r = await client.get("/api/deals", params=[("fit", str(mid))])
+    assert [d["id"] for d in r.json()["items"]] == [sd.mid_deal]
+    r = await client.get("/api/deals", params={"fit": f"{top},{mid}"})
+    assert {d["id"] for d in r.json()["items"]} == {sd.top_deal, sd.mid_deal}
+    assert (await client.get("/api/deals", params={"fit": "9"})).status_code == 422
+
+
+async def test_deal_list_items_carry_criteria(ctx):
+    client, _, sd, _ = ctx
+    body = DealList.model_validate((await client.get("/api/deals", params={"min_fit": 0})).json())
+    mid = next(d for d in body.items if d.id == sd.mid_deal)
+    assert [c.code for c in mid.criteria] == ["C1", "C2", "C3", "C4", "C5"]
+    assert mid.criteria[0].title == "Оплата" and mid.criteria[0].state == "fail"
+    assert mid.criteria[1].state == "unknown" and mid.criteria[1].why
+
+
 async def test_deals_filter_by_platform_and_query(ctx):
     client, _, sd, _ = ctx
     r = await client.get("/api/deals", params={"min_fit": 0, "platform": "other"})

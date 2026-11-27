@@ -23,7 +23,39 @@
       "review_required": false,
       "kp_status": "ready",
       "status": "new",
-      "retro": false
+      "retro": false,
+      "criteria": [
+        {
+          "code": "C1",
+          "title": "Оплата",
+          "state": "pass",
+          "why": "Постоплата 7 р.д."
+        },
+        {
+          "code": "C2",
+          "title": "Формат договора",
+          "state": "pass",
+          "why": "выполнено"
+        },
+        {
+          "code": "C3",
+          "title": "Сложность ТЗ",
+          "state": "pass",
+          "why": "выполнено"
+        },
+        {
+          "code": "C4",
+          "title": "Время на подготовку",
+          "state": "pass",
+          "why": "выполнено"
+        },
+        {
+          "code": "C5",
+          "title": "Есть в каталоге",
+          "state": "pass",
+          "why": "выполнено"
+        }
+      ]
     },
     {
       "id": 2,
@@ -48,7 +80,39 @@
       "review_required": true,
       "kp_status": "none",
       "status": "new",
-      "retro": true
+      "retro": true,
+      "criteria": [
+        {
+          "code": "C1",
+          "title": "Оплата",
+          "state": "fail",
+          "why": "Предоплата 30%"
+        },
+        {
+          "code": "C2",
+          "title": "Формат договора",
+          "state": "unknown",
+          "why": "не раскрыто"
+        },
+        {
+          "code": "C3",
+          "title": "Сложность ТЗ",
+          "state": "pass",
+          "why": "выполнено"
+        },
+        {
+          "code": "C4",
+          "title": "Время на подготовку",
+          "state": "pass",
+          "why": "выполнено"
+        },
+        {
+          "code": "C5",
+          "title": "Есть в каталоге",
+          "state": "pass",
+          "why": "выполнено"
+        }
+      ]
     }
   ],
   "total": 2,

@@ -100,10 +100,12 @@ async def _threshold(session, request) -> int:
 
 @private.get("/deals", response_model=S.DealList)
 async def deals(request: Request, min_fit: int | None = Query(None, ge=0, le=5), platform: str | None = None,
+                fit: str | None = Query(None, pattern=r"^[0-5](,[0-5])*$"),
                 q: str | None = None, session: AsyncSession = Depends(get_session)) -> S.DealList:
     if min_fit is None:
         min_fit = await _threshold(session, request)
-    return await views.list_deals(session, min_fit, platform, q)
+    exact = sorted({int(x) for x in fit.split(",")}) if fit else None
+    return await views.list_deals(session, min_fit, platform, q, fit=exact)
 
 
 @private.get("/deals/{deal_id}", response_model=S.DealDetail)

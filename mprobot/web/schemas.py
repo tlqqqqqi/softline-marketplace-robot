@@ -170,6 +170,7 @@ class DealListItem(_Model):
     kp_status: KpStatus
     status: DealStatus
     retro: bool = False  # a past lot run through the pipeline by `mprobot.retro`, not a live deal
+    criteria: list[CheckOut] = []  # C1-C5 states for the x/5 popover in the list
 
 
 class DealList(_Model):

@@ -88,7 +88,7 @@ def _list_item(deal: Deal, lot: Lot, platform_title: str, now: datetime) -> dict
         kp_deadline=lot.kp_deadline, hours_left=_hours_left(lot.kp_deadline, now), met=deal.met,
         priority=deal.priority, margin=deal.margin, headroom=deal.headroom, reason=deal.reason,
         review_required=deal.review_required, kp_status=deal.kp_status, status=deal.status,
-        retro=(lot.raw or {}).get("retro") is True,
+        retro=(lot.raw or {}).get("retro") is True, criteria=_checks(deal.criteria, CRITERIA_TITLES),
     )
 
 
@@ -100,8 +100,9 @@ def _deal_query():
 
 
 async def list_deals(session: AsyncSession, min_fit: int, platform: str | None = None,
-                     q: str | None = None) -> S.DealList:
-    stmt = _deal_query().where(func.coalesce(Deal.met, 0) >= min_fit)
+                     q: str | None = None, fit: list[int] | None = None) -> S.DealList:
+    met = func.coalesce(Deal.met, 0)
+    stmt = _deal_query().where(met.in_(fit) if fit else met >= min_fit)
     if platform:
         stmt = stmt.where(Lot.platform == platform)
     if q:
@@ -213,7 +214,7 @@ async def deal_detail(session: AsyncSession, deal_id: int) -> S.DealDetail | Non
         customer_inn=lot.customer_inn, procedure_type=lot.procedure_type, msp_only=lot.msp_only,
         payment_text=lot.payment_text, contract_text=lot.contract_text, requirements_text=lot.requirements_text,
         delivery_text=lot.delivery_text, kp_validity_text=lot.kp_validity_text, docs=docs, evidence=evidence,
-        hard_checks=_checks(lot.hard_checks, HARD_TITLES), criteria=_checks(deal.criteria, CRITERIA_TITLES),
+        hard_checks=_checks(lot.hard_checks, HARD_TITLES),
         items=await _items(session, lot.id), margin_detail=_margin(deal, lot),
         quote=await quote_out(session, quote) if quote else None,
         stage=lot.stage, collected_at=lot.first_seen_at, changed_at=lot.changed_at,
