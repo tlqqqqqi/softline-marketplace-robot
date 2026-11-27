@@ -73,12 +73,12 @@ function FoundFacts({ facts }) {
 }
 
 // The deal page «Документы» block: read status, «Прочитать документы», per-document result, facts with quotes.
-export function DealDocs({ dealId, initial, links = [], onDone, pollMs = 3000, pollLimit = 100 }) {
+export function DealDocs({ dealId, initial, links = [], onDone, pollMs = 3000, pollLimit = 100, readOnly = false }) {
   const [read, setRead] = React.useState(initial || { state: "never", docs: [], facts: [], risks: [] });
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState(null);
   React.useEffect(() => { if (initial) setRead(initial); }, [initial]);
-  usePoll(dealId, read, setRead, pollMs, pollLimit, onDone);
+  usePoll(dealId, readOnly ? {} : read, setRead, pollMs, pollLimit, onDone);
 
   const start = async () => {
     setBusy(true); setErr(null);
@@ -88,7 +88,7 @@ export function DealDocs({ dealId, initial, links = [], onDone, pollMs = 3000, p
   };
   const [label, kind] = STATE[read.state] || STATE.never;
   const active = ACTIVE.has(read.state);
-  const canRead = links.length > 0 && read.state !== "no_docs";
+  const canRead = !readOnly && links.length > 0 && read.state !== "no_docs";
   const button = canRead && <button className="btn btn-s" disabled={busy || active} onClick={start}>
     {active ? "Читаем..." : read.state === "never" ? "Прочитать документы" : "Прочитать заново"}
   </button>;

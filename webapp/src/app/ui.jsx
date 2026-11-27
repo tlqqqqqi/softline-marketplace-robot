@@ -15,7 +15,8 @@ export function useLoad(fn, deps) {
   return { ...st, reload: run, setData: (data) => setSt((s) => ({ ...s, data })) };
 }
 
-export function Loadable({ state, children }) {
+export function Loadable({ state, children, notFound }) {
+  if (notFound && state.error?.status === 404) return <div className="state" role="alert">{notFound}</div>;
   if (state.error) return <div className="state" role="alert">Не удалось загрузить. <button className="btn" onClick={state.reload}>Повторить</button></div>;
   if (state.loading && !state.data) return <div className="state">Загрузка...</div>;
   return children(state.data);

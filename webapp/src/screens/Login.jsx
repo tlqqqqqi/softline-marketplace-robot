@@ -11,7 +11,7 @@ export function Login() {
   async function submit(e) {
     e.preventDefault();
     setBusy(true); setErr(null);
-    try { await api.login(login, password); navigate("/", { replace: true }); }
+    try { await api.login(login, password); navigate("/deals", { replace: true }); }
     catch (x) { setErr(x instanceof ApiError && (x.status === 401 || x.status === 403) ? "Неверный логин или пароль" : "Не удалось войти. Попробуйте ещё раз"); }
     finally { setBusy(false); }
   }

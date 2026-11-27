@@ -150,3 +150,70 @@ def test_cli_rejects_an_unknown_feed():
 def test_clock_is_publication_plus_offset():
     published = datetime(2026, 10, 12, 7, 58, 52, tzinfo=UTC)
     assert retro.retro_clock(published, 1.0) == published + timedelta(hours=1)
+
+
+def test_cli_reference_flag_and_mark_commands():
+    args = retro.parse_args(["sberb2b", "--reference", "43005583", "12905116"])
+    assert args.reference is True and args.ids == ["43005583", "12905116"]
+    assert retro.parse_args(["sberb2b", "43005583"]).reference is False
+    args = retro.parse_args(["unmark", "7", "8"])
+    assert args.command == "unmark" and args.lot_ids == [7, 8]
+    assert retro.parse_args(["mark", "7"]).command == "mark"
+    with pytest.raises(SystemExit):
+        retro.parse_args(["unmark", "abc"])
+
+
+async def test_reference_run_marks_the_lot_for_the_showcase_and_unmark_takes_it_out(session_factory):
+    await _catalog(session_factory)
+    with respx.mock(assert_all_called=False) as router:
+        _mock_card(router)
+        router.post(OPENROUTER_URL).mock(side_effect=[
+            ok(CLS, model=SMALL),
+            ok({"offer_id": "OF-KSWG", "confidence": 0.95, "reason": "артикул совпадает"}),
+        ])
+        async with httpx.AsyncClient() as client:
+            source = UtpSbastSource(client, queries=("лицензии",), wait=wait_none())
+            [result] = await retro.run_retro(session_factory, SETTINGS, source, ["43005583"], reference=True,
+                                             chain_factory=_factory, shortlist=_shortlist, validate=_passes,
+                                             fetch_texts=None)
+    assert result.error is None and result.reference is True
+    assert "витрин" in retro.format_result(result)
+    async with session_factory() as s:
+        lot = await s.get(Lot, result.lot_id)
+        assert lot.raw["reference"] is True and lot.raw["retro"] is True
+
+    assert await retro.set_reference(session_factory, [result.lot_id], False) == {result.lot_id: "снята с витрины"}
+    async with session_factory() as s:
+        assert "reference" not in (await s.get(Lot, result.lot_id)).raw
+    assert await retro.set_reference(session_factory, [result.lot_id], True) == {result.lot_id: "на витрине"}
+    async with session_factory() as s:
+        assert (await s.get(Lot, result.lot_id)).raw["reference"] is True
+    assert await retro.set_reference(session_factory, [999999], False) == {999999: "нет такой закупки"}
+
+
+async def test_a_run_without_the_flag_keeps_an_existing_mark(session_factory):
+    await _catalog(session_factory)
+    with respx.mock(assert_all_called=False) as router:
+        [first] = await _run(session_factory, router)
+    await retro.set_reference(session_factory, [first.lot_id], True)
+    with respx.mock(assert_all_called=False) as router:
+        [again] = await _run(session_factory, router)
+    async with session_factory() as s:
+        assert (await s.get(Lot, again.lot_id)).raw["reference"] is True
+
+
+async def test_mark_refuses_a_live_lot(session_factory):
+    from mprobot.core.runner import ensure_platform
+    from mprobot.sources.platforms.utp_sbast import DESCRIPTOR
+
+    async with session_factory() as s, s.begin():
+        await ensure_platform(s, DESCRIPTOR)
+        lot = Lot(platform="utp_sbast", external_id="LIVE-1", url="https://sberb2b.ru/needs/live", title="Живой лот",
+                  content_hash="0" * 64)
+        s.add(lot)
+        await s.flush()
+        lot_id = lot.id
+    out = await retro.set_reference(session_factory, [lot_id], True)
+    assert out == {lot_id: "не ретро-закупка: на витрину не ставится"}
+    async with session_factory() as s:
+        assert "reference" not in ((await s.get(Lot, lot_id)).raw or {})

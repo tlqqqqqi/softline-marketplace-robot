@@ -64,7 +64,7 @@ describe("Сделки", () => {
     const { App } = await import("../app/App.jsx");
     const { render } = await import("@testing-library/react");
     const { MemoryRouter } = await import("react-router");
-    render(<MemoryRouter initialEntries={["/"]}><App /></MemoryRouter>);
+    render(<MemoryRouter initialEntries={["/deals"]}><App /></MemoryRouter>);
     expect(await screen.findByRole("button", { name: "Войти" })).toBeInTheDocument();
   });
 });
