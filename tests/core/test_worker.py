@@ -124,3 +124,31 @@ async def test_stage_error_redacts_the_bot_token(session_factory):
     async with session_factory() as s:
         lot = (await s.execute(select(Lot).limit(1))).scalar_one()
     assert "tok-SECRET" not in lot.stage_error and "leak" in lot.stage_error
+
+
+async def test_client_build_crash_fails_that_platform_only(session_factory, monkeypatch):
+    """A broken transport setup (e.g. a missing CA bundle in the image) must not stop the tick."""
+    import mprobot.worker as worker_mod
+    from mprobot.db.models import Run
+    from mprobot.sources.base import SourceDescriptor
+    from mprobot.sources.platforms.fixture import DESCRIPTOR
+
+    real = worker_mod.build_client
+
+    def build(settings, descriptor):
+        if descriptor.id == "ru_etp":
+            raise FileNotFoundError("russian_trusted_root_ca.pem")
+        return real(settings, descriptor)
+
+    monkeypatch.setattr(worker_mod, "build_client", build)
+    ru = SourceDescriptor(id="ru_etp", title="RU", transport="ru", allowlist=frozenset({"etp.example.ru"}),
+                          factory=lambda s, c: None)
+    worker = Worker(Settings(_env_file=None), session_factory, descriptors={"ru_etp": ru, "fixture": DESCRIPTOR})
+    await worker.seed_platforms()
+    async with session_factory() as s, s.begin():
+        await s.execute(update(Platform).values(enabled=True))
+    await worker.run_once()
+    async with session_factory() as s:
+        runs = {r.platform: r for r in (await s.execute(select(Run))).scalars()}
+    assert runs["ru_etp"].status == "failed" and "russian_trusted_root_ca" in runs["ru_etp"].error
+    assert runs["fixture"].status == "ok" and runs["fixture"].new == 3

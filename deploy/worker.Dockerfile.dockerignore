@@ -5,5 +5,7 @@
 !alembic.ini
 !migrations/**
 !mprobot/**
+!certs/
+!certs/**
 !deploy/kp-fonts.conf
 **/__pycache__

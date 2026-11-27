@@ -223,6 +223,10 @@ class Worker:
                 logger.error("collect %s: %s", descriptor.id, exc)
                 await record_failed_run(self.sf, descriptor, f"TransportConfigError: {exc}")
                 continue
+            except Exception as exc:  # noqa: BLE001 - a broken transport setup fails this platform only
+                logger.exception("collect %s: client setup failed", descriptor.id)
+                await record_failed_run(self.sf, descriptor, f"{type(exc).__name__}: {exc}")
+                continue
             try:
                 source = descriptor.factory(self.settings, client)
                 await collect_platform(self.sf, source, descriptor)

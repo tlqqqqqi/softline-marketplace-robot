@@ -26,6 +26,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY mprobot ./mprobot
+COPY certs ./certs
 RUN uv sync --frozen --no-dev \
     && useradd --system --uid 10001 --home-dir /app mprobot \
     && mkdir -p /app/var && chown -R mprobot /app/var
