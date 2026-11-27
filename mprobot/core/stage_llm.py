@@ -34,6 +34,7 @@ licence type, term, quantity band); fail or unknown -> needs_check.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import inspect
 import json
 from collections import OrderedDict
@@ -317,9 +318,11 @@ async def read_docs_stage(session: AsyncSession, lot: Lot, settings: Settings, *
 # ---------------------------------------------------------------- match
 
 def _default_shortlist() -> Shortlist:
+    """The catalog shortlist with price-on-request offers: a pick on one is qualified with manual pricing
+    (C5 'цена по запросу', no automatic КП); a priced offer wins a score tie."""
     from mprobot.catalog.search import shortlist  # built by the catalog lane
 
-    return shortlist
+    return functools.partial(shortlist, include_on_request=True)
 
 
 def _as_dict(candidate: Any) -> dict:

@@ -461,3 +461,33 @@ async def test_match_stage_outage_raises_stage_retry_until_the_last_attempt(db_s
                       validate=_passes)
     match = (await db_session.execute(select(Match))).scalar_one()
     assert lot.stage == stages.MATCHED and match.needs_check and match.offer_id is None
+
+
+# ---------------------------------------------------------------- on-request offers and lots without items
+
+PASSWORK_LINE = ("Право использования обновлений программы для электронных вычислительных машин «Менеджер паролей "
+                 "Пассворк», редакция до 100 пользователей, расширенные функциональные возможности, гарантия на срок "
+                 "2 (два) года")
+NO_KEY = Settings(_env_file=None, openrouter_api_key="")
+
+
+async def _on_request_catalog(session):
+    session.add(CatalogSku(offer_id="https://store.example/passwork/passvork/", sku="ON-REQUEST-passvork",
+                           sku_norm="ONREQUESTPASSVORK", vendor="Пассворк", vendor_slug="passwork", family="passvork",
+                           name="Пассворк", price=None, on_request=True))
+    session.add(CatalogSku(offer_id="OF-PRICED", sku="MGR-1", sku_norm="MGR1", vendor="Other", vendor_slug="other",
+                           name="Менеджер задач для пользователей, редакция Стандарт", price=Decimal("500.00")))
+    await session.flush()
+
+
+async def test_match_stage_default_shortlist_offers_price_on_request_families(db_session):
+    lot = await _lot(db_session, stage=stages.DOCS_READ, items=(PASSWORK_LINE,))
+    await _on_request_catalog(db_session)
+    await match_stage(db_session, lot, NO_KEY)  # the real catalog shortlist, LLM off
+    match = (await db_session.execute(select(Match))).scalar_one()
+    offered = [c["offer_id"] for c in match.shortlist]
+    assert "https://store.example/passwork/passvork/" in offered[:3], offered
+    on_request = next(c for c in match.shortlist if c["sku"] == "ON-REQUEST-passvork")
+    assert on_request["on_request"] is True and on_request["price"] is None
+    assert match.needs_check is True and lot.stage == stages.MATCHED
+
