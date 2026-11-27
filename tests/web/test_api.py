@@ -11,8 +11,10 @@ from openpyxl import load_workbook
 from sqlalchemy import select
 
 from mprobot.config import Settings
-from mprobot.db.models import Deal, Quote, QuoteLine
+from mprobot.core.score import Facts
+from mprobot.db.models import Analysis, Deal, Lot, Quote, QuoteLine
 from mprobot.web.app import create_app
+from mprobot.web.export import payment_label, tz_label
 from mprobot.web.schemas import DealDetail, DealList, ExcludedList, PlatformOut, SettingsOut, Stats
 from tests.web.seed import seed
 
@@ -200,6 +202,35 @@ async def test_export_workbook(ctx):
     assert top.cell(2, kp_col).hyperlink.target.startswith("https://robot.example/api/files/")
     assert wb["Все подходящие"].max_row == 3
     assert wb["Исключённые"].max_row == 2 and wb["Площадки"].max_row == 3
+
+
+async def test_export_has_inn_payment_and_tz(ctx):
+    client, _, sd, sf = ctx
+    async with sf() as s, s.begin():
+        lot = await s.get(Lot, sd.top_lot)
+        s.add(Analysis(lot_id=lot.id, task="read_docs", prompt_version="t", lot_hash=lot.content_hash,
+                       result={"facts": {"payment_type": "postpay", "payment_days": 10, "tz_complexity": "simple"}}))
+        s.add(Analysis(lot_id=lot.id, task="classify", prompt_version="t", lot_hash="stale".ljust(64, "0"),
+                       result={"payment_type": "prepay"}))  # made from older content: ignored
+    wb = load_workbook(io.BytesIO((await client.get("/api/export.xlsx")).content))
+    top = wb["Топ"]
+    row = dict(zip([c.value for c in top[1]], [c.value for c in top[2]], strict=True))
+    assert row["ИНН заказчика"] == "7701234567"
+    assert row["Оплата"] == "постоплата, 10 дн."
+    assert row["Техническое задание"] == "есть, простое"
+
+
+def test_payment_and_tz_labels():
+    assert payment_label(Facts(payment_type="prepay")) == "предоплата"
+    assert payment_label(Facts(payment_type="mixed")) == "аванс + постоплата"
+    assert payment_label(Facts()) == "не раскрыто"
+    assert tz_label([], Facts()) == "нет документов"
+    assert tz_label([{"name": "Проект договора.docx"}], Facts()) == "нет отдельного файла"
+    assert tz_label([{"name": "Техническое задание на поставку.pdf"}], Facts(tz_complexity="complex")) == \
+        "есть, сложное"
+    assert tz_label([{"name": "Описание объекта закупки.docx"}], Facts()) == "есть"
+    assert tz_label([{"name": "ТЗ_лицензии.xlsx"}], Facts()) == "есть"
+    assert tz_label([{"name": "Отзывы.docx"}], Facts()) == "нет отдельного файла"
 
 
 async def test_prices_by_position(ctx):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 from decimal import Decimal
 from urllib.parse import urlsplit
 
@@ -12,14 +13,20 @@ from openpyxl.utils import get_column_letter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from mprobot.db.models import KpFile
+from mprobot.core.score import Facts
+from mprobot.core.stages import analysis_facts
+from mprobot.db.models import Analysis, KpFile, Lot
 from mprobot.web import schemas as S
 from mprobot.web import views
 
-DEAL_HEADER = ["Приоритет", "Соответствие", "Площадка", "Наименование", "Заказчик", "Регион", "НМЦ", "С НДС",
-               "Срок подачи КП (UTC)", "Маржа (оценка)", "Запас до НМЦ", "Причина", "Проверка менеджером",
+DEAL_HEADER = ["Приоритет", "Соответствие", "Площадка", "Наименование", "Заказчик", "ИНН заказчика", "Регион", "НМЦ",
+               "С НДС", "Срок подачи КП (UTC)", "Оплата", "Техническое задание",
+               "Маржа (оценка)", "Запас до НМЦ", "Причина", "Проверка менеджером",
                "Статус КП", "КП", "Ссылка"]
 LINK = Font(color="0563C1", underline="single")
+# a document whose name says it is the technical specification (ТЗ / описание объекта закупки)
+TZ_NAME = re.compile(r"(?<![а-яё])тз(?![а-яё])|техническ\w*\s+задани|описани\w*\s+объекта\s+закупки|"
+                     r"техническ\w*\s+требовани|спецификаци", re.I)
 FORMULA_LEAD = ("=", "+", "-", "@", "\t", "\r")  # a cell starting with one of these may run as a formula
 
 
@@ -84,13 +91,50 @@ async def _pdf_links(session: AsyncSession, deal_ids: list[int], base: str) -> d
     return out
 
 
-def _deal_rows(deals: list[S.DealListItem], kp: dict[int, str]):
+def payment_label(facts: Facts) -> str:
+    days = f", {facts.payment_days} дн." if facts.payment_days is not None else ""
+    return {"prepay": "предоплата", "postpay": f"постоплата{days}",
+            "mixed": f"аванс + постоплата{days}"}.get(facts.payment_type or "", "не раскрыто")
+
+
+def tz_label(docs: list | None, facts: Facts) -> str:
+    names = [str(d.get("name") or "") for d in docs or [] if isinstance(d, dict)]
+    if not names:
+        return "нет документов"
+    if not any(TZ_NAME.search(n) for n in names):
+        return "нет отдельного файла"
+    return {"simple": "есть, простое", "complex": "есть, сложное"}.get(facts.tz_complexity or "", "есть")
+
+
+async def _lot_terms(session: AsyncSession, lot_ids: list[int]) -> dict[int, tuple[str | None, str, str]]:
+    """lot id -> (customer ИНН, payment label, ТЗ label); facts from the analyses of the lot's current content."""
+    if not lot_ids:
+        return {}
+    lots = {lot.id: lot for lot in await session.scalars(select(Lot).where(Lot.id.in_(lot_ids)))}
+    latest: dict[int, dict[str, dict]] = {}
+    rows = await session.scalars(
+        select(Analysis).join(Lot, Lot.id == Analysis.lot_id)
+        .where(Analysis.lot_id.in_(lot_ids), Analysis.task.in_(("classify", "read_docs")),
+               Analysis.lot_hash == Lot.content_hash)
+        .order_by(Analysis.id.desc()))
+    for row in rows:
+        latest.setdefault(row.lot_id, {}).setdefault(row.task, analysis_facts(row.result))
+    out = {}
+    for lot_id, lot in lots.items():
+        got = latest.get(lot_id, {})
+        facts = Facts.from_analyses(got.get("classify"), got.get("read_docs"))
+        out[lot_id] = (lot.customer_inn, payment_label(facts), tz_label(lot.docs, facts))
+    return out
+
+
+def _deal_rows(deals: list[S.DealListItem], kp: dict[int, str], terms: dict[int, tuple[str | None, str, str]]):
     rows, kp_links, src_links = [], [], []
     for d in deals:
         link = kp.get(d.id)
+        inn, payment, tz = terms.get(d.lot_id, (None, "не раскрыто", "нет документов"))
         rows.append([_num(d.priority), f"{d.met}/5" if d.met is not None else None, d.platform_title, d.title,
-                     d.customer_name, d.region, _num(d.nmc), {True: "да", False: "нет"}.get(d.nmc_with_vat),
-                     _dt(d.kp_deadline), _num(d.margin), _num(d.headroom), d.reason,
+                     d.customer_name, inn, d.region, _num(d.nmc), {True: "да", False: "нет"}.get(d.nmc_with_vat),
+                     _dt(d.kp_deadline), payment, tz, _num(d.margin), _num(d.headroom), d.reason,
                      "да" if d.review_required else "нет", d.kp_status, "скачать" if link else None, "открыть"])
         kp_links.append(link)
         src_links.append(d.url)
@@ -102,11 +146,12 @@ async def build_workbook(session: AsyncSession, threshold: int, base_url: str) -
     everything = (await views.list_deals(session, min_fit=0)).items
     top = [d for d in everything if (d.met or 0) >= threshold]
     kp = await _pdf_links(session, [d.id for d in everything], base)
+    terms = await _lot_terms(session, [d.lot_id for d in everything])
 
     wb = Workbook()
     wb.remove(wb.active)
     for title, deals in (("Топ", top), ("Все подходящие", everything)):
-        rows, links = _deal_rows(deals, kp)
+        rows, links = _deal_rows(deals, kp, terms)
         _sheet(wb, title, DEAL_HEADER, rows, links)
 
     ex = (await views.excluded(session)).items
