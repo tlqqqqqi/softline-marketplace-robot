@@ -19,6 +19,9 @@ facts classify and read_docs found (kp_only, msp_only, is_software, ...); a conc
 before any SKU matching is paid for; otherwise it writes lots.hard_checks and leaves the stage as is.
 Card facts: `lots.raw["card_facts"]` (terms a plugin parsed by script from a structured card, e.g. СберB2B payment
 and interaction) win over the LLM facts where they are known; unknown card facts leave the LLM's value.
+Manager override: `lots.raw["manual_restore"]` = {by, at, reason, codes} (`exclusion.restore_lot`) waives the
+listed hard checks in all three handlers: their fail stays in hard_checks (`_manual`) but does not exclude, and the
+lot goes to review. A fail on a check the manager did not waive still excludes.
 Stage: review when a hard check is still unknown or C5 carries a flag (manual price, SKU check):
 the deal is shown, but no automatic КП. Otherwise scored.
 """
@@ -33,6 +36,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.core import stages
+from mprobot.core.exclusion import waived_codes
 from mprobot.core.margin import Offer, vendor_vat_from_rows
 from mprobot.core.prefilter import prefilter
 from mprobot.core.rule_config import load_rule_config
@@ -49,7 +53,7 @@ async def _items(session: AsyncSession, lot: Lot) -> list[LotItemRow]:
 async def prefilter_stage(session: AsyncSession, lot: Lot, settings, now: datetime | None = None) -> None:
     now = now or datetime.now(UTC)
     cfg = await load_rule_config(session, settings)
-    result = prefilter(LotView.from_row(lot, await _items(session, lot)), now, cfg)
+    result = prefilter(LotView.from_row(lot, await _items(session, lot)), now, cfg, waived=waived_codes(lot.raw))
     lot.hard_checks = result.hard_checks
     if result.excluded:
         await _exclude(session, lot, result.reason, now)
@@ -77,8 +81,9 @@ async def hardfilter_stage(session: AsyncSession, lot: Lot, settings, now: datet
     now = now or datetime.now(UTC)
     cfg = await load_rule_config(session, settings)
     hard = hard_filters(LotView.from_row(lot, await _items(session, lot)), await _facts(session, lot), now, cfg)
-    lot.hard_checks = hard_checks_json(hard)
-    fails = [hard[k].why for k in HARD_CODES if hard[k].state == FAIL]
+    waived = waived_codes(lot.raw)
+    lot.hard_checks = hard_checks_json(hard, waived)
+    fails = [hard[k].why for k in HARD_CODES if hard[k].state == FAIL and k not in waived]
     if fails:
         await _exclude(session, lot, "; ".join(fails), now)
 
@@ -137,9 +142,10 @@ async def score_stage(session: AsyncSession, lot: Lot, settings, now: datetime |
     cfg = await load_rule_config(session, settings)
     items = await _items(session, lot)
     matches = await _matches(session, items)
+    waived = waived_codes(lot.raw)
     result = evaluate(LotView.from_row(lot, items), await _facts(session, lot), matches, now, cfg,
-                      vendor_vat=await _vendor_vat(session, matches))
-    lot.hard_checks = hard_checks_json(result.hard)
+                      vendor_vat=await _vendor_vat(session, matches), waived=waived)
+    lot.hard_checks = hard_checks_json(result.hard, waived)
     if result.excluded_reason:
         await _exclude(session, lot, result.excluded_reason, now)
         return

@@ -9,7 +9,8 @@ Conventions:
 - margin and headroom are an estimate («оценка»), flagged by `is_estimate`.
 
 Endpoints: GET /api/deals?min_fit= -> DealList; GET /api/deals/{id} -> DealDetail;
-GET /api/excluded -> ExcludedList; GET /api/stats -> Stats; GET /api/platforms -> list[PlatformOut];
+GET /api/excluded?category= -> ExcludedList; POST /api/lots/{id}/restore -> RestoreOut;
+GET /api/stats -> Stats; GET /api/platforms -> list[PlatformOut];
 PATCH /api/deals/{id}/prices (PriceEdit) and PATCH /api/deals/{id}/lines/{line_id} (LinePriceEdit) -> QuoteOut;
 POST /api/deals/{id}/kp -> KpRequestOut; GET/POST /api/deals/{id}/read-docs -> DocsReadOut;
 GET/PUT /api/settings -> SettingsOut; GET /api/files/{id} -> file; POST /api/mail/test -> MailTestOut;
@@ -28,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 CheckState = Literal["pass", "fail", "unknown"]
 KpStatus = Literal["none", "pending", "ready", "stale", "failed"]
 DealStatus = Literal["new", "viewed", "submitted", "dismissed"]
+ExclusionCategory = Literal["nmc", "deadline", "not_software", "tender", "msp", "other"]
 
 
 class _Model(BaseModel):
@@ -228,11 +230,31 @@ class ExcludedItem(_Model):
     kp_deadline: datetime | None
     reason: str
     excluded_at: datetime
+    category: ExclusionCategory  # `mprobot.core.exclusion.CATEGORIES`
+    category_label: str  # «НМЦ больше лимита», ...
+
+
+class ExcludedCategoryOut(_Model):
+    key: ExclusionCategory
+    label: str
+    count: int  # over all excluded lots, whatever the filter
 
 
 class ExcludedList(_Model):
+    """Sorted by category (the order of `categories`), then newest exclusion first."""
+
     items: list[ExcludedItem]
-    total: int
+    total: int  # items after the category filter
+    categories: list[ExcludedCategoryOut] = []
+
+
+class RestoreOut(_Model):
+    """POST /api/lots/{id}/restore: the lot is back in the pipeline at `stage` (it is scored again there)."""
+
+    lot_id: int
+    stage: str
+    deal_id: int | None  # the existing deal, if the lot had one
+    restored: bool  # False = it was already restored (idempotent repeat)
 
 
 class FunnelOut(_Model):

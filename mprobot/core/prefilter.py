@@ -23,13 +23,16 @@ class PrefilterResult:
     checks: dict[str, Check]
     excluded: bool
     reason: str | None  # Russian, set when excluded
+    waived: frozenset[str] = frozenset()
 
     @property
     def hard_checks(self) -> dict:
-        return hard_checks_json(self.checks)
+        return hard_checks_json(self.checks, self.waived)
 
 
-def prefilter(lot: LotView, now: datetime, cfg: RuleConfig) -> PrefilterResult:
+def prefilter(lot: LotView, now: datetime, cfg: RuleConfig, waived: frozenset[str] = frozenset()) -> PrefilterResult:
+    """`waived`: hard checks a manager overrode; their fail is recorded but does not exclude."""
     checks = hard_filters(lot, None, now, cfg)
-    fails = [checks[k].why for k in PREFILTER_CODES if checks[k].state == FAIL]
-    return PrefilterResult(checks=checks, excluded=bool(fails), reason="; ".join(fails) if fails else None)
+    fails = [checks[k].why for k in PREFILTER_CODES if checks[k].state == FAIL and k not in waived]
+    return PrefilterResult(checks=checks, excluded=bool(fails), reason="; ".join(fails) if fails else None,
+                           waived=waived)
