@@ -29,6 +29,7 @@ from tenacity.wait import wait_base
 
 from mprobot.core.models import LotCandidate, LotItem, SourceCursor, SourcePage
 from mprobot.core.queries import SEARCH_QUERIES
+from mprobot.core.text_parts import join_unique
 from mprobot.sources.base import BaseSource, ParsedLots, ParseDriftError, SourceDescriptor
 from mprobot.sources.http import RateLimiter, SourceHttpClient, retrying_request_capped
 from mprobot.sources.platforms._shared import clean, money, usable_queries
@@ -106,7 +107,7 @@ def _delivery(row: dict) -> tuple[str | None, str | None]:
         term = f"срок поставки: {row['deliveryPeriod']} дн."
     elif isinstance(row.get("deliveryDate"), str) and row["deliveryDate"]:
         term = f"поставка до {datetime.fromisoformat(row['deliveryDate'][:10]).strftime('%d.%m.%Y')}"
-    text = "; ".join(part for part in (address, term) if part) or None
+    text = join_unique((address, term), "; ")
     return region, text
 
 

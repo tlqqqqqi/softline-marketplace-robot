@@ -24,6 +24,7 @@ from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 from mprobot.core.models import DocRef, Evidence, LotCandidate, LotItem
+from mprobot.core.text_parts import join_unique
 from mprobot.sources.base import ParseDriftError
 from mprobot.sources.platforms._shared import MSK
 
@@ -181,7 +182,7 @@ def _delivery(nc: dict) -> tuple[str | None, int | None]:
     if not parts and address:
         parts.append(address)
     kind = _s(nc.get("delivery_type"))
-    text = "; ".join(p for p in parts if p)
+    text = join_unique(parts, "; ") or ""
     if kind == "pickup":
         text = f"самовывоз: {text}" if text else "самовывоз"
     return text or None, days
@@ -240,7 +241,7 @@ def lot_from_need(need: dict, goods: list[dict] | None, *, platform: str) -> Lot
     law = _LAWS.get(need.get("budget_regulation")) if isinstance(need.get("budget_regulation"), str) else None
     payment = _s(_d(nc, "condition_payment", "string_representation"))
     pay_comment = _s(_d(nc, "condition_payment", "comment"))
-    payment_text = "; ".join(x for x in (payment, pay_comment) if x) or None
+    payment_text = join_unique((payment, pay_comment), "; ")
     interaction_files = [f for f in _list(nc.get("interaction_files")) if f]
     contract_text, contract_format = parse_interaction(nc.get("interaction_type"), interaction_files)
     if contract_text and _s(nc.get("interaction_comment")):
@@ -249,7 +250,7 @@ def lot_from_need(need: dict, goods: list[dict] | None, *, platform: str) -> Lot
     validity = _dt(nc.get("offer_limitation_validity_from_datetime"))
     kp_validity_text = f"КП действует не ранее чем до {validity.astimezone(MSK):%d.%m.%Y}" if validity else None
     extra = _s(nc.get("additional_requirements"))
-    requirements_text = "; ".join(x for x in (_s(nc.get("comment")), extra) if x) or None
+    requirements_text = join_unique((_s(nc.get("comment")), extra), "; ")
     docs = [d for f in [*_list(nc.get("attachments_files")), *interaction_files] if (d := _file_ref(f))]
     items, goods_notes = _items(goods, need)
     deadline = _dt(need.get("send_kp_until_at"))

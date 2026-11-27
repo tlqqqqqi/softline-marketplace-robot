@@ -288,6 +288,8 @@ async def read_docs_stage(session: AsyncSession, lot: Lot, settings: Settings, *
     facts: DocFacts | None = None
     texts: list[DocText] = []
     quotes: list[dict] = []
+    conditions: list[dict] = []  # purchase nuances, each with a verified quote (deal page «Дополнительные условия»)
+    summaries: list[dict] = []  # one or two sentences per read document
     call_id = None
     needs_check = False
     if not lot.docs:
@@ -322,9 +324,14 @@ async def read_docs_stage(session: AsyncSession, lot: Lot, settings: Settings, *
                 quotes = [{"field": e.field, "quote": e.quote, "doc_index": readable[e.doc - 1].index,
                            "name": readable[e.doc - 1].name, "url": readable[e.doc - 1].url}
                           for e in facts.evidence]
+                conditions = [{"text": c.text, "quote": c.quote, "name": readable[c.doc - 1].name,
+                               "url": readable[c.doc - 1].url} for c in facts.conditions]
+                summaries = [{"name": readable[x.doc - 1].name, "url": readable[x.doc - 1].url, "summary": x.summary}
+                             for x in facts.doc_summaries]
     merged, filled = _merged(known, facts)
     result = {"status": status, "facts": merged, "filled_from_docs": filled, "docs": [t.ref() for t in texts],
-              "doc_risks": facts.risks if facts else [], "needs_check": needs_check, "quotes": quotes}
+              "doc_risks": facts.risks if facts else [], "needs_check": needs_check, "quotes": quotes,
+              "conditions": conditions, "doc_summaries": summaries}
     await _write_analysis(session, lot, "read_docs", result, READ_DOCS_SCHEMA_NAME, call_id)
     if request is not None:
         docs_read.finish_request(request, status)

@@ -39,6 +39,7 @@ from decimal import Decimal
 from tenacity.wait import wait_base
 
 from mprobot.core.models import Evidence, LotCandidate, SourceCursor, SourcePage
+from mprobot.core.text_parts import join_unique
 from mprobot.sources.base import BaseSource, ParsedLots, ParseDriftError, SourceDescriptor
 from mprobot.sources.browser import BROWSER_UA, BrowserError, Launcher, browser_session, new_page
 from mprobot.sources.http import RateLimiter, SourceHttpClient, retrying_get_capped
@@ -199,7 +200,7 @@ class Zakupki360Source(BaseSource):
             external_id=ext,
             url=url,
             title=html.unescape(title),
-            customer_name="; ".join(customers) or None,
+            customer_name=join_unique(customers, "; "),
             region=clean(region_node.get("name")),
             nmc=nmc,
             currency="RUB" if nmc is not None else None,

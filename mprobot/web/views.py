@@ -8,6 +8,7 @@ from decimal import Decimal
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from mprobot.core.text_parts import dedupe_parts
 from mprobot.db.models import (
     CatalogSku,
     Deal,
@@ -24,7 +25,7 @@ from mprobot.db.models import (
 from mprobot.kp.progress import kp_progress
 from mprobot.kp.readiness import kp_readiness
 from mprobot.web import schemas as S
-from mprobot.web.docs_views import docs_read_out
+from mprobot.web.docs_views import docs_read_out, extra_conditions_out
 
 HARD_TITLES = {
     "H1": "Программное обеспечение",
@@ -82,7 +83,7 @@ def _hours_left(deadline: datetime | None, now: datetime) -> float | None:
 def _list_item(deal: Deal, lot: Lot, platform_title: str, now: datetime) -> dict:
     return dict(
         id=deal.id, lot_id=lot.id, platform=lot.platform, platform_title=platform_title, url=lot.url,
-        title=lot.title, customer_name=lot.customer_name, region=lot.region, nmc=lot.nmc,
+        title=lot.title, customer_name=dedupe_parts(lot.customer_name), region=dedupe_parts(lot.region), nmc=lot.nmc,
         nmc_with_vat=lot.nmc_with_vat, currency=lot.currency, published_at=lot.published_at,
         kp_deadline=lot.kp_deadline, hours_left=_hours_left(lot.kp_deadline, now), met=deal.met,
         priority=deal.priority, margin=deal.margin, headroom=deal.headroom, reason=deal.reason,
@@ -209,8 +210,10 @@ async def deal_detail(session: AsyncSession, deal_id: int) -> S.DealDetail | Non
     return S.DealDetail(
         **_list_item(deal, lot, title, datetime.now(UTC)),
         customer_inn=lot.customer_inn, procedure_type=lot.procedure_type, msp_only=lot.msp_only,
-        payment_text=lot.payment_text, contract_text=lot.contract_text, requirements_text=lot.requirements_text,
-        delivery_text=lot.delivery_text, kp_validity_text=lot.kp_validity_text, docs=docs, evidence=evidence,
+        # joined card fields can repeat a part («адрес | адрес»): shown once, older rows included
+        payment_text=dedupe_parts(lot.payment_text), contract_text=dedupe_parts(lot.contract_text),
+        requirements_text=dedupe_parts(lot.requirements_text), delivery_text=dedupe_parts(lot.delivery_text),
+        kp_validity_text=dedupe_parts(lot.kp_validity_text), docs=docs, evidence=evidence,
         hard_checks=_checks(lot.hard_checks, HARD_TITLES), criteria=_checks(deal.criteria, CRITERIA_TITLES),
         items=await _items(session, lot.id), margin_detail=_margin(deal, lot),
         quote=await quote_out(session, quote) if quote else None,
@@ -218,7 +221,7 @@ async def deal_detail(session: AsyncSession, deal_id: int) -> S.DealDetail | Non
         kp_missing=[S.KpMissingOut(position=m.position, field=m.field, label=m.label, editable=m.editable)
                     for m in missing],
         kp_ready=not missing, kp_progress=await kp_progress(session, deal),
-        docs_read=await docs_read_out(session, lot),
+        docs_read=await docs_read_out(session, lot), extra_conditions=await extra_conditions_out(session, lot),
     )
 
 

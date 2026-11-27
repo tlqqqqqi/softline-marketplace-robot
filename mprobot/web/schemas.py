@@ -217,6 +217,7 @@ class DealDetail(DealListItem):
     kp_ready: bool = False
     kp_progress: KpProgressOut | None = None  # while (or after) a requested build runs
     docs_read: DocsReadOut | None = None  # documents read status, per-document results, facts found
+    extra_conditions: ExtraConditionsOut = Field(default_factory=lambda: ExtraConditionsOut())
 
 
 class ExcludedItem(_Model):
@@ -457,6 +458,34 @@ class DocsReadOut(_Model):
     docs: list[DocReadOut] = Field(default_factory=list)
     facts: list[DocFactOut] = Field(default_factory=list)
     risks: list[str] = Field(default_factory=list)
+
+
+
+class ConditionOut(_Model):
+    """A nuance of this purchase: a lot card field (`source` card, `label` names it) or a condition the read found
+    in the documents (`source` docs, always with its verified quote)."""
+
+    source: Literal["card", "docs"]
+    label: str | None = None  # «Поставка», «Срок действия КП», «Требования» (card fields only)
+    text: str
+    quote: str | None = None
+    source_name: str | None = None  # document name
+    source_url: str | None = None
+
+
+class DocSummaryOut(_Model):
+    """One or two sentences on what a read document is and what matters in it (no quote)."""
+
+    name: str
+    url: str | None = None
+    summary: str
+
+
+class ExtraConditionsOut(_Model):
+    """DealDetail.extra_conditions: the deal page «Дополнительные условия» block. Not part of the daily mail."""
+
+    conditions: list[ConditionOut] = Field(default_factory=list)
+    doc_summaries: list[DocSummaryOut] = Field(default_factory=list)
 
 
 DealDetail.model_rebuild()

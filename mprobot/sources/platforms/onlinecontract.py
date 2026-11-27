@@ -30,6 +30,7 @@ from tenacity.wait import wait_base
 
 from mprobot.core.models import DocRef, Evidence, LotCandidate, LotItem, SourceCursor, SourcePage
 from mprobot.core.queries import SEARCH_QUERIES
+from mprobot.core.text_parts import join_unique
 from mprobot.sources.base import BaseSource, ParsedLots, ParseDriftError, SourceDescriptor, TransportError
 from mprobot.sources.http import RateLimiter, SourceHttpClient, retrying_get_capped
 from mprobot.sources.platforms._shared import (
@@ -143,7 +144,7 @@ class OnlinecontractSource(BaseSource):
         payment = _visible(row.get("paymentTerms")) or _visible(row.get("formOfPayment"))
         delivery_parts = [v for v in (_visible(row.get("deliveryPlace")), _visible(row.get("deliveryTerms")),
                                       _visible(row.get("deliveryTime"))) if v]
-        delivery = "; ".join(delivery_parts) or None
+        delivery = join_unique(delivery_parts, "; ")
         evidence: dict[str, str] = {}
         if session:  # the session start is not a submission cutoff: kept in raw, kp_deadline stays None
             evidence["session_at"] = f"Дата торгов: {session}"
