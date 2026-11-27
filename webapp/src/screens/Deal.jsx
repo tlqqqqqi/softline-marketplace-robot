@@ -171,7 +171,8 @@ function lineEdits(quote, drafts) {
     if (dr.unit_price !== undefined) {
       const v = normNum(dr.unit_price);
       if (!validNum(v, false)) return null;
-      if (Number(v) !== Number(l.unit_price)) e.unit_price = v;
+      const unpriced = l.override_price == null && Number(l.line_total) === 0; // "0.00" is a placeholder
+      if (unpriced || Number(v) !== Number(l.unit_price)) e.unit_price = v;
     }
     if (dr.qty !== undefined) {
       const v = normNum(dr.qty);

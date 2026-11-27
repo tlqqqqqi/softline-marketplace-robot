@@ -146,3 +146,11 @@ async def test_invalid_edits_are_422_and_write_nothing(client, session_factory, 
                            json={"base_revision": 1, "lines": [{"position": 0, **edit}]})
     assert r.status_code == 422, r.text
     assert await _count(session_factory, deal_id) == 1
+
+
+async def test_an_edit_whose_amounts_overflow_the_money_column_is_422(client, session_factory):
+    deal_id, line_id = await _seed_title_line(session_factory)
+    r = await client.patch(f"/api/deals/{deal_id}/lines/{line_id}", json={
+        "base_revision": 1, "qty": "2", "vat_rate": "0.22", "unit_price": "999999999999.99"})
+    assert r.status_code == 422, r.text
+    assert await _count(session_factory, deal_id) == 1

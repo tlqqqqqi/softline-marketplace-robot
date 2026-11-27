@@ -148,6 +148,20 @@ describe("Сделка", () => {
     expect(await screen.findByText(/Ревизия 2/)).toBeInTheDocument();
   });
 
+  it("sends an explicit zero price on a line that has no price yet", async () => {
+    const titleLine = { ...detail.quote.lines[0], lot_item_id: null, qty: "1.000", vat: "0", vat_mode: "exempt",
+      override_price: null, unit_price: "0.00", line_ex_vat: "0.00", line_vat: "0.00", line_total: "0.00" };
+    const d = { ...detail, items: [], quote: { ...detail.quote, lines: [titleLine] } };
+    const { calls } = mockFetch({ "GET /api/deals/1": { body: d }, "PATCH /api/deals/1/prices": { body: d.quote } });
+    const user = userEvent.setup();
+    mount();
+    const price = await screen.findByLabelText("Цена за единицу, позиция 1");
+    await user.clear(price);
+    await user.type(price, "0");
+    await user.click(screen.getByRole("button", { name: "Сохранить цены" }));
+    expect(calls.find((c) => c.method === "PATCH").body.lines).toEqual([{ position: 0, unit_price: "0" }]);
+  });
+
   it("does not send a price edit that changes nothing", async () => {
     const { calls } = mockFetch({ "GET /api/deals/1": { body: detail } });
     const user = userEvent.setup();

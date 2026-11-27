@@ -40,6 +40,7 @@ MSK = ZoneInfo("Europe/Moscow")
 CENT = Decimal("0.01")
 ZERO = Decimal("0.00")
 HUNDRED = Decimal("100")
+MONEY_LIMIT = Decimal("1e12")  # NUMERIC(14, 2): amounts and totals stay below it
 
 
 class QuoteError(Exception):
@@ -395,6 +396,9 @@ async def edit_prices(
         if ln.position in vats:
             inp = _with_vat(inp, Decimal(vats[ln.position]))
         lines.append(inp)
+    amounts = [a for a in map(price_line, lines) if a is not None]
+    if sum((a.line_total for a in amounts), ZERO) >= MONEY_LIMIT:
+        raise QuoteError("сумма КП слишком велика: проверьте цену и количество")
     return await _write_revision(session, deal, lot, lines, settings, source="manager", created_by=created_by,
                                  today=today)
 
