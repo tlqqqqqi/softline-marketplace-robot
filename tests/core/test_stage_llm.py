@@ -328,6 +328,60 @@ async def test_match_stage_caps_items_and_llm_requests_per_lot(db_session, monke
     assert lot.stage == stages.MATCHED
 
 
+_PG_TITLE = "Закупка неисключительных прав на использование программного обеспечения “СУБД Postgres Pro Standard”"
+_GENERIC_LINE = "Услуги по предоставлению лицензий на право использовать компьютерное программное обеспечение"
+
+
+@respx.mock
+async def test_match_stage_matches_a_generic_line_by_the_lot_title(db_session):
+    route = respx.post(OPENROUTER_URL).mock(return_value=ok({"offer_id": "OF-1", "confidence": 0.95, "reason": "да"}))
+    lot = await _lot(db_session, stage=stages.DOCS_READ, items=(_GENERIC_LINE,))
+    lot.title = _PG_TITLE
+    await _catalog(db_session)
+    calls, checked = [], []
+
+    def passes(item_text, qty, offer):
+        checked.append(item_text)
+        return "pass", []
+
+    await match_stage(db_session, lot, SETTINGS, chain_factory=_factory(_Log()),
+                      shortlist=_shortlist_fn(calls), validate=passes)
+    assert "Postgres Pro" in calls[0][0] and calls[0][1] == Decimal("40.000")  # qty stays the item's
+    sent = route.calls[0].request.content.decode()
+    assert "Postgres Pro" in sent and "lot_title" in sent  # the model sees the title
+    assert "Postgres Pro" in checked[0]
+    match = (await db_session.execute(select(Match))).scalar_one()
+    assert match.offer_id == "OF-1" and match.needs_check is True  # the manager confirms a title-based pick
+    assert "названию лота" in match.reason
+
+
+@respx.mock
+async def test_match_stage_keeps_a_specific_line_as_is(db_session):
+    route = respx.post(OPENROUTER_URL).mock(return_value=ok({"offer_id": "OF-1", "confidence": 0.95, "reason": "да"}))
+    lot = await _lot(db_session, stage=stages.DOCS_READ, items=("Лицензия на СУБД Postgres Pro Standard на 1 год",))
+    lot.title = _PG_TITLE
+    await _catalog(db_session)
+    calls = []
+    await match_stage(db_session, lot, SETTINGS, chain_factory=_factory(_Log()),
+                      shortlist=_shortlist_fn(calls), validate=_passes)
+    assert calls[0][0] == "Лицензия на СУБД Postgres Pro Standard на 1 год"
+    assert "lot_title" not in route.calls[0].request.content.decode()
+    match = (await db_session.execute(select(Match))).scalar_one()
+    assert match.needs_check is False and "названию лота" not in match.reason
+
+
+def test_generic_line_rule():
+    from mprobot.core.stage_llm import generic_item_line
+
+    assert generic_item_line(_GENERIC_LINE, _PG_TITLE)
+    assert generic_item_line("Поставка программного обеспечения", "Поставка лицензий Kaspersky Endpoint Security")
+    assert not generic_item_line("KES Стандартный 1 год", "Лицензии Kaspersky")
+    assert not generic_item_line("Лицензия Astra Linux", _PG_TITLE)
+    # the title names no product either: nothing to gain
+    assert not generic_item_line(_GENERIC_LINE, "Поставка лицензий на право использования программного обеспечения")
+    assert not generic_item_line(_GENERIC_LINE, "")
+
+
 @respx.mock
 async def test_read_docs_stage_foreign_host_is_recorded_and_the_stage_completes(db_session, monkeypatch):
     from mprobot.sources import registry
