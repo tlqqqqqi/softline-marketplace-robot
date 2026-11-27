@@ -5,15 +5,20 @@ the daily digest as new), telegram / email channel toggles, quiet_start / quiet_
 midnight; a half-set or empty window is no window), days_off [0..6] (Mon=0, MSK calendar), urgent_always (a deal whose
 КП deadline is less than URGENT away goes out even in quiet time or on a day off).
 Quiet time and days off never drop a Telegram message: the lot waits in its pre-notify stage (see `notify.stage`).
+cohort {mode, every_hours, times}: when the e-mail goes out (see `notify.cohort`). mode "daily" (default) is the
+09:00 digest; "every" mails the deals new since the previous mail every `every_hours` (1..24) hours, windows
+anchored at MSK midnight; "times" mails at each "HH:MM" MSK of `times` (1..6 entries). A PUT replaces cohort as a
+whole (sub-fields left out take their defaults).
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, time, timedelta, timezone
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,6 +33,27 @@ URGENT = timedelta(hours=24)
 HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
 
 
+class CohortSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["daily", "every", "times"] = "daily"
+    every_hours: int = Field(default=4, ge=1, le=24)
+    times: list[str] = Field(default_factory=list, max_length=6)
+
+    @field_validator("times")
+    @classmethod
+    def _times(cls, v: list[str]) -> list[str]:
+        if any(not re.match(HHMM, t) for t in v):
+            raise ValueError("время ЧЧ:ММ (МСК)")
+        return sorted(set(v))
+
+    @model_validator(mode="after")
+    def _times_needed(self) -> CohortSettings:
+        if self.mode == "times" and not self.times:
+            raise ValueError("для режима times нужно хотя бы одно время")
+        return self
+
+
 class NotifySettings(BaseModel):
     """Also the PUT patch: only the fields sent are applied (`exclude_unset`), so an explicit null is validated."""
 
@@ -40,6 +66,7 @@ class NotifySettings(BaseModel):
     quiet_end: str | None = Field(default=None, pattern=HHMM)
     days_off: list[int] = Field(default_factory=list, max_length=7)
     urgent_always: bool = True
+    cohort: CohortSettings = Field(default_factory=CohortSettings)
 
     @field_validator("days_off")
     @classmethod

@@ -16,7 +16,7 @@ step's handler (the hard filters before match). `seed_platforms` also upserts th
 platforms via `mprobot.sources.inactive.upsert_inactive` when that module exists.
 Scheduled jobs run at the end of every tick: orphan КП directories (no kp_files row, older than 30 min)
 are removed, pending КП builds (`kp.stage.build_pending`: API requests and
-price edits), then the daily e-mail digest (idempotent per date).
+price edits), then the scheduled e-mail (`notify.cohort.run_mail`: the daily digest or the cohort mail).
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ from mprobot.db.models import Lot, Platform
 from mprobot.db.session import make_engine, make_session_factory
 from mprobot.kp import render as kp_render
 from mprobot.kp import stage as kp_stage
-from mprobot.notify import daily
+from mprobot.notify import cohort, daily
 from mprobot.sources.base import SourceDescriptor, TransportConfigError
 from mprobot.sources.http import build_client
 from mprobot.sources.registry import load_descriptors
@@ -310,7 +310,7 @@ class Worker:
         except Exception:  # noqa: BLE001 - a КП build problem never stops the tick
             logger.exception("pending КП job failed")
         try:
-            sent = await daily.run_daily(self.sf, self.settings, now=self.clock(), excel_builder=self.excel_builder)
+            sent = await cohort.run_mail(self.sf, self.settings, now=self.clock(), excel_builder=self.excel_builder)
             if sent:
                 logger.info("daily mail sent to %s", ", ".join(sent))
         except Exception:  # noqa: BLE001 - a delivery problem never stops the pipeline

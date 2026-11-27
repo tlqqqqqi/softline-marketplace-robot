@@ -272,7 +272,8 @@ def _web(**kw):
 async def test_api_notify_defaults_configured_flag_and_no_token(client_for):
     body = (await (await client_for(_web())).get("/api/settings")).json()
     assert body["notify"] == {"min_fit": 4, "telegram": True, "email": True, "quiet_start": None,
-                              "quiet_end": None, "days_off": [], "urgent_always": True}
+                              "quiet_end": None, "days_off": [], "urgent_always": True,
+                              "cohort": {"mode": "daily", "every_hours": 4, "times": []}}
     assert body["telegram_configured"] is True
     assert "1:t" not in str(body)
     body = (await (await client_for(_web(telegram_bot_token=""))).get("/api/settings")).json()
@@ -286,7 +287,8 @@ async def test_api_notify_put_merges_and_validates(client_for):
                                                            "quiet_end": "08:00", "days_off": [6, 5]}})
     assert r.status_code == 200, r.text
     assert r.json()["notify"] == {"min_fit": 5, "telegram": True, "email": True, "quiet_start": "22:00",
-                                  "quiet_end": "08:00", "days_off": [5, 6], "urgent_always": True}
+                                  "quiet_end": "08:00", "days_off": [5, 6], "urgent_always": True,
+                                  "cohort": {"mode": "daily", "every_hours": 4, "times": []}}
     # a partial patch keeps the other fields; null clears the quiet window
     r = await client.put("/api/settings", json={"notify": {"email": False, "quiet_start": None, "quiet_end": None}})
     n = r.json()["notify"]
