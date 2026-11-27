@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { publicApi } from "../app/publicApi.js";
 import "../app/public.css";
 
-// The public first screen: what the robot does and two paths - the showcase (no login) and the product.
+// The first screen (after the login, see RequireLogin): what the robot does and two paths - the showcase and the product.
 export function Start() {
   const [signedIn, setSignedIn] = React.useState(false);
   React.useEffect(() => {
@@ -24,7 +24,7 @@ export function Start() {
           <span className="start-path-text">
             Прошедшие закупки, которые жюри назвало идеальными, пройденные роботом от карточки до готового КП.
           </span>
-          <span className="start-path-foot">Без входа, только просмотр</span>
+          <span className="start-path-foot">Только просмотр</span>
         </Link>
         <Link className="start-path start-path-main" to={signedIn ? "/deals" : "/login"}>
           <span className="start-path-title">Рабочий продукт</span>

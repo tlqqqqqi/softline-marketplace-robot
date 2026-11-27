@@ -1,4 +1,5 @@
-"""Public showcase «Идеальные заявки»: read-only API under /api/public, no session.
+"""Showcase «Идеальные заявки»: read-only API under /api/public, behind the same login as the rest of /api
+(no session -> 401; there is no anonymous access).
 
 Strictly scoped: every query here filters on `lots.raw @> {"reference": true}` (set only by
 `python -m mprobot.retro ... --reference` or `python -m mprobot.retro mark <lot id>`) and on a lot that is not
@@ -22,11 +23,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.db.models import Deal, KpFile, Lot, Quote
+from mprobot.web import auth, views
 from mprobot.web import schemas as S
-from mprobot.web import views
 from mprobot.web.routes.api import _safe_path, get_session
 
-router = APIRouter(prefix="/api/public", tags=["public"])
+router = APIRouter(prefix="/api/public", tags=["public"], dependencies=[Depends(auth.require_user)])
 
 REFERENCE = Lot.raw.contains({"reference": True})  # jsonb @>: only a real boolean true counts
 

@@ -8,6 +8,8 @@ import detail from "../fixtures/deal_detail.json";
 import deals from "../fixtures/deals.json";
 import { App } from "../app/App.jsx";
 
+const ME = { "GET /api/me": { body: { login: "jury" } } };
+
 const CRITERIA = ["Оплата", "Формат договора", "Сложность ТЗ", "Время на подготовку", "Есть в каталоге"]
   .map((title, i) => ({ code: "C" + (i + 1), title, state: i === 1 ? "unknown" : "pass", why: i === 1 ? "договор платформы" : "ok", evidence: null }));
 const item = { ...deals.items[0], retro: true, margin: null, criteria: CRITERIA };
@@ -21,8 +23,8 @@ const pubDetail = {
 const at = (path) => render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
 
 describe("Идеальные заявки", () => {
-  it("lists reference deals with fit, criteria states and the retro note, without a login", async () => {
-    const { calls } = mockFetch({ "GET /api/public/deals": { body: { items: [item], total: 1, min_fit: 0 } } });
+  it("lists reference deals with fit, criteria states and the retro note", async () => {
+    const { calls } = mockFetch({ ...ME, "GET /api/public/deals": { body: { items: [item], total: 1, min_fit: 0 } } });
     at("/ideal");
     const card = (await screen.findByRole("link", { name: /Kaspersky Endpoint Security/ })).closest("article");
     expect(within(card).getByText("5/5")).toBeInTheDocument();
@@ -31,21 +33,21 @@ describe("Идеальные заявки", () => {
     expect(within(card).getByText("договор платформы")).toBeInTheDocument();
     expect(within(card).getByText(/ретро/)).toBeInTheDocument();
     expect(screen.getByText(/прошедшие закупки/i)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Войти в рабочий продукт" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Открыть рабочий продукт" })).toHaveAttribute("href", "/deals");
     // no private screens in the public header
     expect(screen.queryByRole("link", { name: "Настройки" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Excel" })).toBeNull();
-    expect(calls.every((c) => c.path.startsWith("/api/public/"))).toBe(true);
+    expect(calls.every((c) => c.path === "/api/me" || c.path.startsWith("/api/public/"))).toBe(true);
   });
 
   it("explains an empty showcase", async () => {
-    mockFetch({ "GET /api/public/deals": { body: { items: [], total: 0, min_fit: 0 } } });
+    mockFetch({ ...ME, "GET /api/public/deals": { body: { items: [], total: 0, min_fit: 0 } } });
     at("/ideal");
     expect(await screen.findByText(/пока нет/)).toBeInTheDocument();
   });
 
   it("opens a reference deal read-only: КП files to download, no edits, no actions", async () => {
-    const { calls } = mockFetch({ "GET /api/public/deals/1": { body: pubDetail } });
+    const { calls } = mockFetch({ ...ME, "GET /api/public/deals/1": { body: pubDetail } });
     at("/ideal/1");
     expect(await screen.findByRole("heading", { name: /Kaspersky Endpoint Security/ })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Критерии 5/5" })).toBeInTheDocument();
@@ -60,29 +62,29 @@ describe("Идеальные заявки", () => {
     expect(within(kp).getByText(/Итого с НДС/)).toBeInTheDocument();
     for (const a of screen.getAllByRole("link", { name: "Идеальные заявки" })) expect(a).toHaveAttribute("href", "/ideal");
     expect(screen.queryByRole("link", { name: "Сделки" })).toBeNull();
-    expect(calls.every((c) => c.path.startsWith("/api/public/"))).toBe(true);
+    expect(calls.every((c) => c.path === "/api/me" || c.path.startsWith("/api/public/"))).toBe(true);
   });
 
   it("a non-reference id reads as not found", async () => {
-    mockFetch({});
+    mockFetch({ ...ME });
     at("/ideal/77");
     expect(await screen.findByText(/не найдена/)).toBeInTheDocument();
   });
 
-  it("goes to the login from the showcase header", async () => {
-    mockFetch({ "GET /api/public/deals": { body: { items: [], total: 0, min_fit: 0 } } });
+  it("goes to the working product from the showcase header", async () => {
+    mockFetch({ ...ME, "GET /api/public/deals": { body: { items: [], total: 0, min_fit: 0 } }, "GET /api/deals": { body: deals } });
     const user = userEvent.setup();
     at("/ideal");
-    await user.click(screen.getByRole("link", { name: "Войти в рабочий продукт" }));
-    expect(await screen.findByRole("heading", { name: "Вход" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("link", { name: "Открыть рабочий продукт" }));
+    expect(await screen.findByRole("heading", { name: "Сделки" })).toBeInTheDocument();
   });
 });
 
 describe("Маршруты", () => {
   it("opens the start page at / and the deal list at /deals", async () => {
-    mockFetch({ "GET /api/me": { status: 401 }, "GET /api/deals": { body: deals } });
+    mockFetch({ ...ME, "GET /api/deals": { body: deals } });
     at("/");
-    expect(screen.getByRole("link", { name: /Идеальные заявки/ })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Идеальные заявки/ })).toBeInTheDocument();
   });
 
   it("keeps the private list under /deals with its nav", async () => {

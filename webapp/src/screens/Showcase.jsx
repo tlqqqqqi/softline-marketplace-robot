@@ -6,7 +6,7 @@ import { Chip, FitBadge, Loadable, StateChip, useLoad } from "../app/ui.jsx";
 import { Deal } from "./Deal.jsx";
 import "../app/public.css";
 
-// «Идеальные заявки»: the public, read-only showcase of reference lots (raw.reference = true), no login.
+// «Идеальные заявки»: the read-only showcase of reference lots (raw.reference = true); behind the login (RequireLogin).
 
 const KP = { ready: ["КП готово", "ok"], stale: ["КП устарело", "warn"], failed: ["КП не выпущено", "bad"], pending: ["КП формируется", "unknown"], none: ["КП нет", "unknown"] };
 
@@ -15,7 +15,7 @@ export function PublicShell() {
     <header className="topbar">
       <Link to="/" className="wordmark">Робот маркетплейсов ПО</Link>
       <nav className="nav"><NavLink to="/ideal" end>Идеальные заявки</NavLink></nav>
-      <Link className="btn btn-s btn-primary" to="/login">Войти в рабочий продукт</Link>
+      <Link className="btn btn-s btn-primary" to="/deals">Открыть рабочий продукт</Link>
     </header>
     <main className="page">
       <p className="showcase-note">

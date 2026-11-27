@@ -1,5 +1,5 @@
-"""The public showcase («Идеальные заявки»): /api/public/... works without a session, and only for lots marked
-raw.reference = true; anything else is 404, and the private API stays closed."""
+"""The showcase («Идеальные заявки»): /api/public/... needs the same login as the rest of /api (401 without it),
+and serves only lots marked raw.reference = true; anything else is 404."""
 
 from __future__ import annotations
 
@@ -27,11 +27,24 @@ async def pub(session_factory, tmp_path, database_url):
     seeded = await seed(session_factory, tmp_path)
     app = create_app(settings=settings, session_factory=session_factory)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as anon:
-        yield anon, seeded, session_factory
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+            r = await client.post("/api/login", json={"login": "jury", "password": "s3cret"})
+            assert r.status_code == 200, r.text
+            yield client, anon, seeded, session_factory
 
 
-async def test_reference_deal_list_detail_and_files_without_a_cookie(pub):
-    anon, sd, sf = pub
+async def test_every_showcase_endpoint_needs_a_login(pub):
+    client, anon, sd, sf = pub
+    await _mark(sf, sd.top_lot, reference=True, retro=True)
+    for path in ("/api/public/deals", f"/api/public/deals/{sd.top_deal}", f"/api/public/files/{sd.pdf_file}",
+                 "/api/public/deals/999999", "/api/public/files/999999"):
+        assert (await anon.get(path)).status_code == 401, path
+    for path in ("/api/public/deals", f"/api/public/deals/{sd.top_deal}", f"/api/public/files/{sd.pdf_file}"):
+        assert (await client.get(path)).status_code == 200, path
+
+
+async def test_reference_deal_list_detail_and_files_for_a_signed_in_user(pub):
+    anon, _, sd, sf = pub
     await _mark(sf, sd.top_lot, reference=True, retro=True)
 
     r = await anon.get("/api/public/deals")
@@ -61,8 +74,8 @@ async def test_reference_deal_list_detail_and_files_without_a_cookie(pub):
     assert r.headers["content-type"] == "application/pdf"
 
 
-async def test_non_reference_and_excluded_lots_are_404_without_a_cookie(pub):
-    anon, sd, sf = pub
+async def test_non_reference_and_excluded_lots_are_404(pub):
+    anon, _, sd, sf = pub
     # nothing marked: the showcase is empty and nothing leaks
     assert (await anon.get("/api/public/deals")).json() == {"items": [], "total": 0, "min_fit": 0}
     assert (await anon.get(f"/api/public/deals/{sd.top_deal}")).status_code == 404
@@ -87,7 +100,7 @@ async def test_non_reference_and_excluded_lots_are_404_without_a_cookie(pub):
 
 
 async def test_a_reference_deal_serves_only_its_current_kp_files(pub):
-    anon, sd, sf = pub
+    anon, _, sd, sf = pub
     await _mark(sf, sd.top_lot, reference=True)
     # a file of the other (non-reference) deal's quote is not reachable through the public route
     async with sf() as s, s.begin():
@@ -112,7 +125,7 @@ async def test_a_reference_deal_serves_only_its_current_kp_files(pub):
 
 
 async def test_private_api_stays_closed_and_public_has_no_mutations(pub):
-    anon, sd, sf = pub
+    client, anon, sd, sf = pub
     await _mark(sf, sd.top_lot, reference=True)
     for path in ("/api/deals", f"/api/deals/{sd.top_deal}", "/api/excluded", "/api/stats", "/api/platforms",
                  "/api/settings", "/api/export.xlsx", f"/api/files/{sd.pdf_file}", "/api/me"):
@@ -127,9 +140,9 @@ async def test_private_api_stays_closed_and_public_has_no_mutations(pub):
                          ("POST", f"/api/public/deals/{sd.top_deal}/read-docs"),
                          ("DELETE", f"/api/public/deals/{sd.top_deal}"),
                          ("POST", "/api/public/deals")):
-        assert (await anon.request(method, path)).status_code in (404, 405), (method, path)
+        assert (await client.request(method, path)).status_code in (404, 405), (method, path)
     for path in ("/api/public/stats", "/api/public/platforms", "/api/public/settings", "/api/public/excluded"):
-        assert (await anon.get(path)).status_code == 404, path
+        assert (await client.get(path)).status_code == 404, path
     async with sf() as s:
         assert (await s.get(Deal, sd.top_deal)).kp_status == "ready"
 
