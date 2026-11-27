@@ -19,6 +19,11 @@ const parseRecipients = (text) => {
   return text.split(/[\n,;]+/).map((s) => s.trim()).filter((s) => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase()));
 };
 const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+// Notification settings (`notify`): defaults match the server's when the row is absent.
+const NOTIFY_DEFAULTS = { min_fit: 4, telegram: true, email: true, quiet_start: null, quiet_end: null, days_off: [], urgent_always: true };
+const THRESHOLDS = [[5, "5/5"], [4, "4/5 и выше"], [3, "3/5 и выше"]];
+const DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+const sameNotify = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const validPct = (v) => normPct(v) !== "" && Number.isFinite(Number(normPct(v))) && Number(normPct(v)) >= 0 && Number(normPct(v)) <= 100;
 
 function Form({ initial }) {
@@ -31,6 +36,9 @@ function Form({ initial }) {
   const [mailText, setMailText] = React.useState((initial.mail_recipients || []).join("\n"));
   const [testMsg, setTestMsg] = React.useState(null);
   const [testing, setTesting] = React.useState(false);
+  const [savedNotify, setSavedNotify] = React.useState({ ...NOTIFY_DEFAULTS, ...(initial.notify || {}) });
+  const [notify, setNotify] = React.useState(savedNotify);
+  const notifyDirty = !sameNotify(notify, savedNotify);
   const mailList = parseRecipients(mailText);
   const mailDirty = !sameList(mailList, savedMail);
   async function save(e) {
@@ -40,15 +48,23 @@ function Form({ initial }) {
     const bad = mailList.find((a) => !EMAIL.test(a));
     if (bad) { setMsg("Некорректный адрес: " + bad); return; }
     if (mailList.length > MAX_RECIPIENTS) { setMsg("Не больше " + MAX_RECIPIENTS + " получателей"); return; }
+    if (!notify.quiet_start !== !notify.quiet_end) { setMsg("Укажите начало и конец тихих часов"); return; }
     const vendor_discounts = Object.fromEntries(Object.entries(disc).map(([k, v]) => [k, normPct(v)]));
     // recipients are sent only when edited: an unrelated save never pins the env list into the database
-    const patch = { fit_threshold: Number(thr), vendor_discounts, ...(mailDirty ? { mail_recipients: mailList } : {}) };
+    // notification settings likewise only when edited
+    const patch = { fit_threshold: Number(thr), vendor_discounts, ...(mailDirty ? { mail_recipients: mailList } : {}),
+      ...(notifyDirty ? { notify } : {}) };
     try {
       const out = await api.saveSettings(patch);
       if (mailDirty) {
         const stored = (out && out.mail_recipients) || mailList;
         setSavedMail(stored);
         setMailText(stored.join("\n"));
+      }
+      if (notifyDirty) {
+        const stored = { ...NOTIFY_DEFAULTS, ...((out && out.notify) || notify) };
+        setSavedNotify(stored);
+        setNotify(stored);
       }
       setMsg("Сохранено");
     } catch { setMsg("Не удалось сохранить"); }
@@ -94,6 +110,7 @@ function Form({ initial }) {
         <button type="button" className="btn btn-s" onClick={add} disabled={!newName.trim()}>Добавить</button>
       </div>
     </Section>
+    <Notifications value={notify} onChange={setNotify} telegramConfigured={initial.telegram_configured !== false} />
     <Section title="Почта">
       <p className="muted">Ежедневный отчёт с Excel-выгрузкой и файлами КП. Отправитель: {initial.mail_from ? <b>{initial.mail_from}</b> : "не задан"}</p>
       {!initial.mail_configured && <p role="alert"><Chip kind="warn">Почта не настроена</Chip> <span className="muted">нужны ключ SMTP и адрес отправителя в настройках сервера</span></p>}
@@ -109,4 +126,48 @@ function Form({ initial }) {
     </Section>
     <div className="actions"><button className="btn btn-primary" type="submit">Сохранить</button>{msg && <span role="status">{msg}</span>}</div>
   </form>;
+}
+
+function Notifications({ value, onChange, telegramConfigured }) {
+  const set = (patch) => onChange({ ...value, ...patch });
+  const toggleDay = (d) => set({ days_off: value.days_off.includes(d) ? value.days_off.filter((x) => x !== d) : [...value.days_off, d].sort((a, b) => a - b) });
+  return <Section title="Уведомления">
+    <div className="field" role="radiogroup" aria-labelledby="notify-min-fit">
+      <span id="notify-min-fit">Порог уведомлений</span>
+      {THRESHOLDS.map(([v, label]) => <label key={v} className="check">
+        <input type="radio" name="notify-min-fit" checked={value.min_fit === v} onChange={() => set({ min_fit: v })} />{label}
+      </label>)}
+    </div>
+    <div className="field">
+      <span>Каналы</span>
+      <label className="check">
+        <input type="checkbox" checked={telegramConfigured && value.telegram} disabled={!telegramConfigured} onChange={(e) => set({ telegram: e.target.checked })} />Telegram
+      </label>
+      {!telegramConfigured && <span><Chip kind="warn">не настроен</Chip> <span className="muted">нужны токен бота и чат в настройках сервера</span></span>}
+      <label className="check">
+        <input type="checkbox" checked={value.email} onChange={(e) => set({ email: e.target.checked })} />Ежедневное письмо
+      </label>
+    </div>
+    <div className="field">
+      <span>Тихие часы, МСК</span>
+      <div className="quiet">
+        <input type="time" aria-label="Тихие часы с" value={value.quiet_start || ""} onChange={(e) => set({ quiet_start: e.target.value || null })} />
+        <span className="muted">до</span>
+        <input type="time" aria-label="Тихие часы до" value={value.quiet_end || ""} onChange={(e) => set({ quiet_end: e.target.value || null })} />
+      </div>
+    </div>
+    <div className="field">
+      <span id="notify-days-off">Выходные дни</span>
+      <div className="seg seg-wrap" role="group" aria-labelledby="notify-days-off">
+        {DAYS.map((name, d) => {
+          const on = value.days_off.includes(d);
+          return <button key={d} type="button" className={on ? "active" : ""} aria-pressed={on} onClick={() => toggleDay(d)}>{name}</button>;
+        })}
+      </div>
+    </div>
+    <label className="check">
+      <input type="checkbox" checked={value.urgent_always} onChange={(e) => set({ urgent_always: e.target.checked })} />Срочные (КП &lt; 24 ч) присылать всегда
+    </label>
+    <p className="muted">В тихие часы и выходные сообщения в Telegram не теряются: они придут, как только время станет рабочим. В выходные дни ежедневное письмо не отправляется.</p>
+  </Section>;
 }

@@ -26,6 +26,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
+from mprobot.notify.prefs import NotifySettings
+
 CheckState = Literal["pass", "fail", "unknown"]
 KpStatus = Literal["none", "pending", "ready", "stale", "failed"]
 DealStatus = Literal["new", "viewed", "submitted", "dismissed"]
@@ -387,6 +389,8 @@ class SettingsOut(_Model):
     mail_recipients: list[str]  # daily report recipients: the stored list, else env RECIPIENT; [] = mail off
     mail_from: str  # read-only: the sender address ("" when not set)
     mail_configured: bool  # read-only: SMTP key and sender present (or the local catcher)
+    notify: NotifySettings  # notification settings as stored (defaults filled in)
+    telegram_configured: bool  # read-only: bot token and chat id present on the server; the token is never exposed
 
 
 MAX_RECIPIENTS = 10
@@ -416,6 +420,7 @@ class SettingsIn(_Model):
     vendor_discounts: dict[VendorName, Percent] | None = None
     weights: WeightsOut | None = None
     mail_recipients: list[str] | None = Field(default=None, max_length=50)
+    notify: NotifySettings | None = None  # a patch: only the fields sent change, null clears a quiet bound
 
     @field_validator("mail_recipients")
     @classmethod

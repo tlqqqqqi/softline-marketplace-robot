@@ -97,7 +97,7 @@ async def smtp_server():
 
 
 async def seed_deal(session_factory, *, ext="L-1", met=5, deadline_in=timedelta(days=3), created_at=None,
-                    kp_files: dict[str, bytes] | None = None, data_dir=None, stage="kp_ready"):
+                    kp_files: dict[str, bytes] | None = None, data_dir=None, stage="kp_ready", raw=None):
     """Platform + lot + deal (+ quote revision 1 and kp files written under data_dir)."""
     async with session_factory() as s, s.begin():
         if (await s.execute(select(Platform).where(Platform.name == "fixture"))).scalar_one_or_none() is None:
@@ -105,7 +105,7 @@ async def seed_deal(session_factory, *, ext="L-1", met=5, deadline_in=timedelta(
             await s.flush()
         lot = Lot(platform="fixture", external_id=ext, url=f"https://example.test/{ext}",
                   title=f"Лицензии Kaspersky {ext}", customer_name="ГБУ Тест", content_hash="h" * 64,
-                  kp_deadline=datetime.now(UTC) + deadline_in, stage=stage)
+                  kp_deadline=datetime.now(UTC) + deadline_in, stage=stage, raw=raw or {})
         s.add(lot)
         await s.flush()
         deal = Deal(lot_id=lot.id, met=met, lot_hash=lot.content_hash, reason="все критерии выполнены")

@@ -1,4 +1,4 @@
-"""Stage `notify`: Telegram on a new 5/5 deal, idempotent per deal + event, attempts persisted."""
+"""Stage `notify`: Telegram on a new deal at or above notify.min_fit, idempotent per deal + event."""
 
 from datetime import timedelta
 
@@ -60,14 +60,14 @@ async def test_new_5of5_deal_sends_once_and_rerun_is_a_noop(session_factory, see
 
 
 @respx.mock
-async def test_below_5of5_and_disabled_telegram_pass_through_without_messages(session_factory, seed):
+async def test_below_min_fit_and_disabled_telegram_pass_through_without_messages(session_factory, seed):
     route = respx.post(URL).mock(return_value=OK)
-    four, _ = await seed(ext="B-4", met=4)
+    three, _ = await seed(ext="B-3", met=3)
     await _worker(session_factory, _settings()).run_step(stages.STEP_BY_NAME["notify"])
     five, _ = await seed(ext="B-5", met=5)
     await _worker(session_factory, _settings(telegram_bot_token="")).run_step(stages.STEP_BY_NAME["notify"])
     assert route.call_count == 0 and await _rows(session_factory) == []
-    assert (await _lot(session_factory, four)).stage == stages.NOTIFIED
+    assert (await _lot(session_factory, three)).stage == stages.NOTIFIED
     assert (await _lot(session_factory, five)).stage == stages.NOTIFIED
 
 

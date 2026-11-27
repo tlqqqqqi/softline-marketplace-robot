@@ -37,6 +37,10 @@ h1 { font-size: var(--fs-xl); margin: 0; } h2 { font-size: var(--fs-l); margin: 
 .field { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-s); font-weight: 600; color: var(--c-muted); margin-bottom: var(--sp-3); max-width: 320px; }
 .field-row { flex-direction: row; align-items: center; justify-content: space-between; }
 .field-row input { width: 100px; }
+.check { display: flex; align-items: center; gap: var(--sp-2); font-weight: 400; color: var(--c-ink); font-size: 14px; margin-bottom: var(--sp-1); cursor: pointer; }
+.check input { margin: 0; }
+.quiet { display: flex; align-items: center; gap: var(--sp-2); }
+.field .quiet input { width: 110px; }
 .table { width: 100%; border-collapse: collapse; background: var(--c-surface); font-size: 13px; }
 .card > .table { background: none; }
 .table th { text-align: left; font-size: var(--fs-s); font-weight: 600; color: var(--c-muted); padding: var(--sp-2); border-bottom: 1px solid var(--c-line); }

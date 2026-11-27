@@ -1,10 +1,13 @@
 """Daily e-mail digest: one per recipient per MSK date, at or after `daily_mail_hour_msk`.
 
 The worker calls `run_daily` every tick; the idempotency key `email:<recipient>:<MSK date>` makes every call after
-the first successful one a no-op for that date. "New deals" are deals eligible now (met >= fit_threshold, not
+the first successful one a no-op for that date. "New deals" are deals eligible now (met >= notify.min_fit, not
 dismissed, deadline not passed) whose id is not in `payload.deal_ids` of any digest already sent to that recipient
 (tracked on the existing notifications rows, no extra table). КП files are read only from relative paths that
 resolve under DATA_DIR. The claim commits before the send (see `deliver`).
+Notification settings (`prefs`): `email: false` sends nothing; on a day off the digest is skipped before the claim
+(nothing recorded, its deals stay new for the next digest) unless urgent_always is on and a new deal's КП deadline is
+less than 24 h away, then the whole digest goes out.
 Attached: the Excel export (injectable `excel_builder(session, settings) -> bytes`) and the КП files (docx, pdf) of
 the latest quote revision of each new deal, within ATTACH_BUDGET bytes.
 """
@@ -23,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from mprobot.config import Settings
 from mprobot.db.models import Deal, KpFile, Lot, Notification, Quote
-from mprobot.notify import deliver
+from mprobot.notify import deliver, prefs
 from mprobot.notify.mail import DOCX_MIME, XLSX_MIME, Attachment, MailError, mail_enabled, send_mail, transport_ready
 from mprobot.notify.recipients import effective_recipients
 from mprobot.notify.stage import deal_url, money
@@ -89,15 +92,18 @@ async def included_deal_ids(session: AsyncSession, recipient: str) -> set[int]:
     return {int(i) for p in payloads for i in (p or {}).get("deal_ids", [])}
 
 
-async def new_deals(session: AsyncSession, settings: Settings, recipient: str, now: datetime):
-    """Eligible now (met >= fit_threshold, not dismissed, deadline not passed) and not yet sent to `recipient`.
+async def new_deals(session: AsyncSession, settings: Settings, recipient: str, now: datetime,
+                    min_fit: int | None = None):
+    """Eligible now (met >= min_fit, default notify.min_fit; not dismissed, deadline not passed), not yet sent.
 
     No time window: a deal that commits late or qualifies after a re-score is still picked up by the next digest.
     """
+    if min_fit is None:
+        min_fit = (await prefs.notify_settings(session, settings)).min_fit
     seen = await included_deal_ids(session, recipient)
     query = (
         select(Lot, Deal).join(Deal, Deal.lot_id == Lot.id)
-        .where(Deal.met >= settings.fit_threshold, Deal.status != "dismissed",
+        .where(Deal.met >= min_fit, Deal.status != "dismissed",
                or_(Lot.kp_deadline.is_(None), Lot.kp_deadline > now))
         .order_by(Deal.met.desc(), Deal.priority.desc().nulls_last(), Deal.id)
     )
@@ -168,14 +174,21 @@ def render_body(settings: Settings, day, pairs, skipped: list[str]) -> str:
 
 
 async def _send_one(sf: async_sessionmaker, settings: Settings, recipient: str, now: datetime,
-                    builder: ExcelBuilder) -> bool:
+                    builder: ExcelBuilder, p: prefs.NotifySettings) -> bool:
+    if prefs.is_day_off(p, now):
+        if not p.urgent_always:
+            return False
+        async with sf() as session:
+            pending = await new_deals(session, settings, recipient, now, p.min_fit)
+        if not any(prefs.is_urgent(lot.kp_deadline, now) for lot, _ in pending):
+            return False
     claim = await deliver.claim(sf, channel="email", key=deliver.email_key(recipient, now.date()),
                                 recipient=recipient, event=EVENT_DAILY, now=now)
     if claim.outcome != deliver.GO:
         return False
     try:
         async with sf() as session:
-            pairs = await new_deals(session, settings, recipient, now)
+            pairs = await new_deals(session, settings, recipient, now, p.min_fit)
             excel = await builder(session, settings)
             kp, skipped = await kp_attachments(session, settings, pairs)
         attachments = [Attachment(f"sdelki-{now:%Y-%m-%d}.xlsx", excel, XLSX_MIME), *kp]
@@ -207,13 +220,14 @@ async def run_daily(sf: async_sessionmaker, settings: Settings, now: datetime | 
         return []
     async with sf() as session:
         recipients = await effective_recipients(session, settings)
-    if not mail_enabled(settings, recipients):
+        p = await prefs.notify_settings(session, settings)
+    if not p.email or not mail_enabled(settings, recipients):
         return []
     builder = excel_builder or default_excel_builder()
     sent = []
     for recipient in recipients:
         try:
-            if await _send_one(sf, settings, recipient, now, builder):
+            if await _send_one(sf, settings, recipient, now, builder, p):
                 sent.append(recipient)
         except Exception:  # noqa: BLE001 - one recipient never blocks the others
             logger.exception("daily mail to %s failed", recipient)

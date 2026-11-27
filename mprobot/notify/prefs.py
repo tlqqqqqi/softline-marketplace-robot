@@ -1,0 +1,101 @@
+"""Notification settings: the `settings` row `notify` (jsonb), edited in the web app, read on every worker tick.
+
+Fields (all optional in the row, defaults below): min_fit 3|4|5 (a deal with met >= min_fit is announced and listed in
+the daily digest as new), telegram / email channel toggles, quiet_start / quiet_end "HH:MM" MSK (the window may wrap
+midnight; a half-set or empty window is no window), days_off [0..6] (Mon=0, MSK calendar), urgent_always (a deal whose
+КП deadline is less than URGENT away goes out even in quiet time or on a day off).
+Quiet time and days off never drop a Telegram message: the lot waits in its pre-notify stage (see `notify.stage`).
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, time, timedelta, timezone
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from mprobot.config import Settings
+from mprobot.db.models import Setting
+
+logger = logging.getLogger("mprobot.notify")
+
+KEY = "notify"
+MSK = timezone(timedelta(hours=3))
+URGENT = timedelta(hours=24)
+HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
+class NotifySettings(BaseModel):
+    """Also the PUT patch: only the fields sent are applied (`exclude_unset`), so an explicit null is validated."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    min_fit: Literal[3, 4, 5] = 4
+    telegram: bool = True
+    email: bool = True
+    quiet_start: str | None = Field(default=None, pattern=HHMM)
+    quiet_end: str | None = Field(default=None, pattern=HHMM)
+    days_off: list[int] = Field(default_factory=list, max_length=7)
+    urgent_always: bool = True
+
+    @field_validator("days_off")
+    @classmethod
+    def _days(cls, v: list[int]) -> list[int]:
+        if any(d < 0 or d > 6 for d in v):
+            raise ValueError("день недели 0..6 (Пн=0)")
+        return sorted(set(v))
+
+
+async def stored(session: AsyncSession) -> NotifySettings:
+    """The row as saved (defaults for missing fields); a corrupt row falls back to the defaults."""
+    row = await session.scalar(select(Setting.value).where(Setting.key == KEY))
+    if not isinstance(row, dict):
+        return NotifySettings()
+    try:
+        return NotifySettings.model_validate(row)
+    except ValidationError:
+        logger.warning("settings row %r is invalid, using the defaults", KEY)
+        return NotifySettings()
+
+
+async def notify_settings(session: AsyncSession, settings: Settings) -> NotifySettings:
+    """Effective settings: the stored row with Telegram off when the bot token / chat id are not configured."""
+    p = await stored(session)
+    if not settings.telegram_enabled:
+        p = p.model_copy(update={"telegram": False})
+    return p
+
+
+def merged(current: NotifySettings, patch: NotifySettings) -> NotifySettings:
+    return NotifySettings.model_validate({**current.model_dump(), **patch.model_dump(exclude_unset=True)})
+
+
+def _hhmm(value: str) -> time:
+    h, m = value.split(":")
+    return time(int(h), int(m))
+
+
+def in_quiet(p: NotifySettings, now: datetime) -> bool:
+    if not p.quiet_start or not p.quiet_end or p.quiet_start == p.quiet_end:
+        return False
+    t, start, end = now.astimezone(MSK).time(), _hhmm(p.quiet_start), _hhmm(p.quiet_end)
+    if start < end:
+        return start <= t < end
+    return t >= start or t < end  # wraps midnight
+
+
+def is_day_off(p: NotifySettings, now: datetime) -> bool:
+    return now.astimezone(MSK).weekday() in p.days_off
+
+
+def is_urgent(deadline: datetime | None, now: datetime) -> bool:
+    return deadline is not None and now < deadline < now + URGENT
+
+
+def may_send(p: NotifySettings, now: datetime, *, urgent: bool) -> bool:
+    if urgent and p.urgent_always:
+        return True
+    return not is_day_off(p, now) and not in_quiet(p, now)

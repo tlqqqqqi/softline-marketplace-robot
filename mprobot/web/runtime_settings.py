@@ -4,6 +4,7 @@ Keys: fit_threshold (int), default_discount_pct (str decimal), vendor_discounts 
 weights ({criteria, margin, urgency}: str decimals; spec default 0.5 / 0.35 / 0.15),
 mail_recipients ([e-mail]; when the row exists it replaces env RECIPIENT, [] = e-mail off).
 mail_from / mail_configured are read-only views of the SMTP config; the SMTP key is never exposed.
+notify (see `mprobot.notify.prefs`) is merged field by field on save; telegram_configured is read-only.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.db.models import Setting
-from mprobot.notify import recipients
+from mprobot.notify import prefs, recipients
 from mprobot.notify.mail import sender, transport_ready
 from mprobot.web.schemas import SettingsIn, SettingsOut, WeightsOut
 
@@ -34,11 +35,16 @@ async def load(session: AsyncSession, config) -> SettingsOut:
         mail_recipients=await recipients.effective_recipients(session, config),
         mail_from=sender(config) if transport_ready(config) else config.mail_from,
         mail_configured=transport_ready(config),
+        notify=await prefs.stored(session),
+        telegram_configured=config.telegram_enabled,
     )
 
 
 async def save(session: AsyncSession, patch: SettingsIn) -> None:
-    for key, value in patch.model_dump(mode="json", exclude_none=True).items():
+    values = patch.model_dump(mode="json", exclude_none=True, exclude={"notify"})
+    if patch.notify is not None:
+        values[prefs.KEY] = prefs.merged(await prefs.stored(session), patch.notify).model_dump(mode="json")
+    for key, value in values.items():
         stmt = insert(Setting).values(key=key, value=value)
         stmt = stmt.on_conflict_do_update(index_elements=[Setting.key], set_={"value": value, "updated_at": func.now()})
         await session.execute(stmt)
