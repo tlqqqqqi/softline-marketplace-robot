@@ -58,7 +58,7 @@ from mprobot.core import docs_read, stages
 from mprobot.core.docs_text import DocText, fetch_doc_texts
 from mprobot.db.models import Analysis, Lot, LotItem, Match
 from mprobot.llm.calllog import DbCallLog
-from mprobot.llm.chain import ChainDead, LlmChain, make_chain, make_openrouter_client
+from mprobot.llm.chain import ChainDead, LlmChain, make_anymodel_client, make_chain, make_openrouter_client
 from mprobot.llm.errors import LlmBudgetExhausted
 from mprobot.llm.tasks import (
     CLASSIFY_SCHEMA_NAME,
@@ -101,12 +101,16 @@ async def _chains(session: AsyncSession, settings: Settings,
     if chain_factory is not None:
         yield chain_factory
         return
-    client = make_openrouter_client(settings)
+    client = make_openrouter_client(settings)  # one managed client per provider: each allowlists only its host
+    anymodel = make_anymodel_client(settings) if settings.anymodel_api_key.get_secret_value() else None
     log = DbCallLog(async_sessionmaker(session.bind, expire_on_commit=False))
     try:
-        yield lambda role: make_chain(settings, log, role=role, client=client)  # type: ignore[arg-type]
+        yield lambda role: make_chain(settings, log, role=role, client=client,  # type: ignore[arg-type]
+                                      anymodel_client=anymodel)
     finally:
         await client.aclose()
+        if anymodel is not None:
+            await anymodel.aclose()
 
 
 def _json_safe(value: Any) -> Any:

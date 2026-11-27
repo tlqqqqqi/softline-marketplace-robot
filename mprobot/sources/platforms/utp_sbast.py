@@ -32,9 +32,16 @@ from xml.sax.saxutils import escape
 
 from tenacity.wait import wait_base
 
-from mprobot.core.models import LotCandidate, SourceCursor, SourcePage
+from mprobot.core.models import Evidence, LotCandidate, SourceCursor, SourcePage
 from mprobot.core.queries import SEARCH_QUERIES
-from mprobot.sources.base import BaseSource, ParsedLots, ParseDriftError, SourceDescriptor, SourceError
+from mprobot.sources.base import (
+    BaseSource,
+    ParsedLots,
+    ParseDriftError,
+    RateLimitError,
+    SourceDescriptor,
+    SourceError,
+)
 from mprobot.sources.http import RateLimiter, SourceHttpClient, retrying_request_capped
 from mprobot.sources.platforms import _sberb2b as sb
 from mprobot.sources.platforms._shared import MSK, clean, money, usable_queries
@@ -211,40 +218,57 @@ class UtpSbastSource(BaseSource):
             headers=headers, **kwargs,
         )
 
-    async def _goods(self, need: dict, referer: str) -> tuple[list[dict] | None, str | None]:
-        """Goods rows of the need, or (None, error) when the API did not answer usably."""
+    async def _goods(self, need: dict, referer: str) -> tuple[list[dict] | None, str | None, int | None]:
+        """(goods rows, error, total when the list was cut short). Rows = None when the API did not answer usably.
+
+        Pages are read until `total` rows are in, or - total not stated - while a page comes back full, up to
+        GOODS_MAX_PAGES. A 429 is not swallowed: it reaches the collector's backoff."""
         nc = need.get("need_condition") if isinstance(need.get("need_condition"), dict) else {}
         nc_id = nc.get("id")
         if not isinstance(nc_id, str):
-            return None, "need_condition.id missing"
+            return None, "need_condition.id missing", None
         try:
             sb.valid_ident(nc_id)
             rows: list[dict] = []
+            total: int | None = None
+            complete = False
             for page in range(1, sb.GOODS_MAX_PAGES + 1):
                 body = await self._get(sb.GOODS_URL.format(nc=nc_id), {**_GOODS_HEADERS, "Referer": referer},
                                        params={"page": page, "limit": sb.GOODS_LIMIT})
                 data = json.loads(body)
-                rows.extend(sb.goods_from_json(data))
-                total = sb.goods_total(data)
-                if total is None or len(rows) >= total or not sb.goods_from_json(data):
+                chunk = sb.goods_from_json(data)
+                rows.extend(chunk)
+                total = sb.goods_total(data) if sb.goods_total(data) is not None else total
+                if not chunk or (total is not None and len(rows) >= total) or (
+                        total is None and len(chunk) < sb.GOODS_LIMIT):
+                    complete = True
                     break
-            return rows, None
+            short = None if complete else (total if total is not None else -1)
+            return rows, None, short
+        except RateLimitError:
+            raise
         except (SourceError, ValueError) as exc:
             logger.warning("sberb2b goods %s: %s", nc_id, exc)
-            return None, f"{type(exc).__name__}: {exc}"[:300]
+            return None, f"{type(exc).__name__}: {exc}"[:300], None
 
     async def fetch_need(self, ident: str, *, retro: bool = False) -> LotCandidate:
         """A need by number or uuid, without a listing row."""
         url = sb.NEED_URL.format(ident=sb.valid_ident(ident))
         need = sb.need_from_html(await self._get(url, _CARD_HEADERS))
-        goods, goods_error = await self._goods(need, url)
+        goods, goods_error, short = await self._goods(need, url)
         lot = sb.lot_from_need(need, goods, platform=self.name)
         raw = dict(lot.raw)
+        evidence = dict(lot.evidence)
         if goods_error:
             raw["goods_error"] = goods_error
+        if short is not None:  # the list is longer than the pages read: scoring sends the lot to the manager
+            raw["goods_incomplete"] = True
+            of = f" из {short}" if short >= 0 else " (всего не указано, последняя страница полная)"
+            evidence["goods_incomplete"] = Evidence(
+                quote=f"Позиции прочитаны не полностью: {len(goods or [])}{of}", source="card", url=url)
         if retro:
             raw["retro"] = True
-        return replace(lot, raw=raw)
+        return replace(lot, raw=raw, evidence=evidence)
 
     async def fetch_card(self, lot: LotCandidate) -> LotCandidate:
         if not self.card_needed(lot):

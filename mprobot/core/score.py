@@ -127,6 +127,7 @@ class LotView:
     msp_only: bool | None = None
     items: tuple[ItemView, ...] = ()
     evidence: Mapping[str, Any] = field(default_factory=dict)  # field -> evidence json
+    items_incomplete: bool = False  # the source listed more items than were read (`raw["goods_incomplete"]`)
 
     @classmethod
     def build(cls, *, items: Iterable[tuple] = (), **kw: Any) -> LotView:
@@ -139,6 +140,7 @@ class LotView:
             kp_deadline=lot.kp_deadline, procedure_type=lot.procedure_type, msp_only=lot.msp_only,
             items=tuple(ItemView(i.name, i.qty, i.okpd2) for i in lot.items),
             evidence={k: (v.to_json() if hasattr(v, "to_json") else v) for k, v in lot.evidence.items()},
+            items_incomplete=_incomplete(lot),
         )
 
     @classmethod
@@ -148,7 +150,13 @@ class LotView:
             title=lot.title, nmc=lot.nmc, nmc_with_vat=lot.nmc_with_vat, currency=lot.currency,
             kp_deadline=lot.kp_deadline, procedure_type=lot.procedure_type, msp_only=lot.msp_only,
             items=tuple(ItemView(i.name, i.qty, i.okpd2) for i in ordered), evidence=dict(lot.evidence or {}),
+            items_incomplete=_incomplete(lot),
         )
+
+
+def _incomplete(lot: Any) -> bool:
+    raw = getattr(lot, "raw", None)
+    return isinstance(raw, Mapping) and raw.get("goods_incomplete") is True
 
 
 def _str(v: Any) -> str | None:
@@ -450,6 +458,9 @@ def _c5(lot: LotView, items: Sequence[ItemMatch], margin: MarginResult, cfg: Rul
         parts.append(f"нет цены в каталоге: {unpriced} поз.")
     if no_qty:
         parts.append(f"количество не указано: {no_qty} поз.")
+    if lot.items_incomplete:  # lines beyond the ones read are unknown: no verdict, the manager checks the list
+        parts.append("позиции лота прочитаны не полностью")
+        flags = tuple(dict.fromkeys((*flags, FLAG_SKU_CHECK)))
     if parts or not margin.complete or not margin.scenarios:
         return Check("C5", title, UNKNOWN, ", ".join(parts) or "предложение не рассчитано", flags=flags)
 

@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import mprobot.kp.render as render
@@ -19,7 +19,7 @@ from mprobot.db.session import make_engine
 from mprobot.kp import progress as kp_progress_mod
 from mprobot.kp import stage as kp_stage
 from mprobot.kp.pdf import PdfUnavailable
-from mprobot.kp.quote import create_quote, edit_prices, quote_lines
+from mprobot.kp.quote import QuoteError, create_quote, edit_prices, quote_lines
 from mprobot.kp.readiness import kp_notes, kp_readiness
 from tests.conftest import URL
 from tests.kp.test_kp_stage import _deal, _seed_committed, _set, seed
@@ -109,29 +109,50 @@ async def _tier_line(session, ext):
     return lot_id, deal_id
 
 
-async def test_an_out_of_band_tier_is_an_info_note_not_a_blocker(db_session, settings):
+TIER_ASK = "Позиция 1: тир по количеству вне прайса - подтвердите цену"
+
+
+async def test_an_out_of_band_tier_asks_the_manager_to_confirm_the_line_price(db_session, settings):
     _lot, deal_id = await _tier_line(db_session, "T-1")
-    assert await kp_readiness(db_session, deal_id) == []  # nothing blocks the КП
-    assert _brief(await kp_notes(db_session, deal_id)) == [
-        (0, "price_tier", "Позиция 1: тир по количеству вне прайса - проверьте цену")]
-    quote = await create_quote(db_session, deal_id, settings, source="auto")  # the auto gate lets it through
+    assert _brief(await kp_readiness(db_session, deal_id)) == [(0, "unit_price", TIER_ASK)]
+    assert await kp_notes(db_session, deal_id) == []  # one place: the checklist, not a note
+    with pytest.raises(QuoteError, match="тир по количеству вне прайса - подтвердите цену"):
+        await create_quote(db_session, deal_id, settings, source="auto")  # no automatic КП at that price
+    quote = await create_quote(db_session, deal_id, settings, source="manager")
     [line, _other] = await quote_lines(db_session, quote.id)
     assert line.catalog_price == D("3150.00") and quote.total_with_vat is not None
-    assert _brief(await kp_notes(db_session, deal_id)) == [
-        (0, "price_tier", "Позиция 1: тир по количеству вне прайса - проверьте цену")]
-    # the manager sets the price: checked, the note goes
+    [m] = await kp_readiness(db_session, deal_id)
+    assert (m.position, m.field, m.label, m.editable) == (0, "unit_price", TIER_ASK, True)
+    # the manager sets the price: confirmed, nothing is missing
     await edit_prices(db_session, deal_id, {0: D("3000.00")}, settings, base_revision=quote.revision)
-    assert await kp_notes(db_session, deal_id) == []
+    assert await kp_readiness(db_session, deal_id) == []
 
 
-async def test_the_robot_issues_an_auto_kp_for_a_five_of_five_deal_with_a_tier_line(db_session, settings):
-    from mprobot.db.models import Lot
+async def test_the_robot_leaves_a_tier_deal_for_the_manager_and_issues_it_once_the_price_is_set(
+        db_session, settings):
+    from mprobot.db.models import Lot, Quote
 
     lot_id, deal_id = await _tier_line(db_session, "T-3")
     lot = await db_session.get(Lot, lot_id)
     await kp_stage.handle(db_session, lot, settings)
     deal = await db_session.get(Deal, deal_id)
-    assert lot.stage == stages.KP_READY and deal.kp_status == "ready"
+    assert lot.stage == stages.KP_READY and deal.kp_status != "ready"
+    assert (await db_session.execute(select(Quote).where(Quote.deal_id == deal_id))).first() is None
+
+    quote = await create_quote(db_session, deal_id, settings, source="manager")
+    await edit_prices(db_session, deal_id, {0: D("3150.00")}, settings, base_revision=quote.revision)
+    deal.kp_status = "pending"
+    assert await kp_stage._build_one(db_session, deal_id, settings) == "ready"
+
+
+async def test_an_auto_revision_with_a_tier_line_is_refused_at_issue(db_session, settings):
+    """An auto draft built before the tier mark (or by an older robot) is not issued at that price."""
+    _lot_id, deal_id = await seed(db_session, ext="T-4")
+    quote = await create_quote(db_session, deal_id, settings, source="auto")
+    await db_session.execute(update(Match).where(Match.offer_id == "o1T-4").values(
+        shortlist=[{"offer_id": "o1T-4", "sku": "KL1T-4", "tier_out_of_band": True}]))
+    with pytest.raises(QuoteError, match="тир по количеству вне прайса - подтвердите цену"):
+        await render.issue_quote(db_session, quote, settings, pdf=False)
 
 
 async def test_a_deal_without_tier_matches_has_no_notes(db_session):
