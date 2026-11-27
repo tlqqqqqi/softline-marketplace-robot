@@ -339,3 +339,14 @@ async def test_export_choice_of_deals_and_sheets(ctx):
     assert load_workbook(io.BytesIO(r.content))["Все подходящие"].max_row == 2
     assert (await client.get("/api/export.xlsx", params={"sheets": "bogus"})).status_code == 422
     assert (await client.get("/api/export.xlsx", params={"fit": "x"})).status_code == 422
+
+
+async def test_retro_lots_stay_out_of_the_working_list_and_excel(ctx):
+    client, _, sd, sf = ctx
+    async with sf() as s, s.begin():
+        lot = await s.get(Lot, sd.top_lot)
+        lot.raw = {**(lot.raw or {}), "retro": True}
+    body = DealList.model_validate((await client.get("/api/deals", params={"min_fit": 0})).json())
+    assert sd.top_deal not in [d.id for d in body.items]
+    wb = load_workbook(io.BytesIO((await client.get("/api/export.xlsx")).content))
+    assert wb["Все подходящие"].max_row == 2  # header + the one live deal

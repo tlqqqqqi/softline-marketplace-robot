@@ -100,6 +100,10 @@ def _list_item(deal: Deal, lot: Lot, platform_title: str, now: datetime) -> dict
     )
 
 
+# retro lots (past purchases replayed by `mprobot.retro`) live on the public showcase only, never in the working list
+NOT_RETRO = func.coalesce(Lot.raw["retro"].astext, "false") != "true"
+
+
 def _deal_query():
     return (select(Deal, Lot, Platform.title)
             .join(Lot, Lot.id == Deal.lot_id)
@@ -110,7 +114,7 @@ def _deal_query():
 async def list_deals(session: AsyncSession, min_fit: int, platform: str | None = None,
                      q: str | None = None, fit: list[int] | None = None) -> S.DealList:
     met = func.coalesce(Deal.met, 0)
-    stmt = _deal_query().where(met.in_(fit) if fit else met >= min_fit)
+    stmt = _deal_query().where(NOT_RETRO, met.in_(fit) if fit else met >= min_fit)
     if platform:
         stmt = stmt.where(Lot.platform == platform)
     if q:
