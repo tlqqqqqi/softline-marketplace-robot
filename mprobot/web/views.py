@@ -22,6 +22,7 @@ from mprobot.db.models import (
     Run,
 )
 from mprobot.web import schemas as S
+from mprobot.web.docs_views import docs_read_out
 
 HARD_TITLES = {
     "H1": "Программное обеспечение",
@@ -210,6 +211,7 @@ async def deal_detail(session: AsyncSession, deal_id: int) -> S.DealDetail | Non
         items=await _items(session, lot.id), margin_detail=_margin(deal, lot),
         quote=await quote_out(session, quote) if quote else None,
         stage=lot.stage, collected_at=lot.first_seen_at, changed_at=lot.changed_at,
+        docs_read=await docs_read_out(session, lot),
     )
 
 

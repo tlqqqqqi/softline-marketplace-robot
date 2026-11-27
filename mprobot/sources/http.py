@@ -312,6 +312,14 @@ class _RetryableResponse(Exception):
     """Internal marker: a response that must be retried (5xx or an empty 200)."""
 
 
+class RedirectError(TransportError):
+    """A 3xx answer (redirects are never followed here); `location` is the raw Location header."""
+
+    def __init__(self, *args: object, location: str | None = None, read_total: int = 0) -> None:
+        super().__init__(*args, read_total=read_total)
+        self.location = location
+
+
 def _classify_status(method: str, url: str, response: httpx.Response, retry_statuses: frozenset[int]) -> None:
     status = response.status_code
     if status == 429:
@@ -322,7 +330,8 @@ def _classify_status(method: str, url: str, response: httpx.Response, retry_stat
         raise TransportError(f"{method} {url} -> {status}")
     if status >= 300:
         # redirects are not followed: passing one through as success would look like parse drift
-        raise TransportError(f"{method} {url} -> {status} redirect to {response.headers.get('location')}")
+        location = response.headers.get("location")
+        raise RedirectError(f"{method} {url} -> {status} redirect to {location}", location=location)
 
 
 def _retryer(attempts: int, wait: wait_base | None) -> AsyncRetrying:
@@ -486,6 +495,8 @@ async def retrying_download_capped(
         async with client.stream("GET", url, follow_redirects=False, **request_kwargs) as response:
             try:
                 _classify_status("GET", url, response, frozenset())
+            except RedirectError as exc:
+                raise RedirectError(str(exc), location=exc.location, read_total=read_total) from exc
             except TransportError as exc:
                 raise TransportError(str(exc), read_total=read_total) from exc
             written = 0
