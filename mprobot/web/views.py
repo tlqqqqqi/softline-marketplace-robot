@@ -128,7 +128,15 @@ async def quote_out(session: AsyncSession, quote: Quote) -> S.QuoteOut:
             unit_price=ln.unit_price, vat_mode=ln.vat_mode, vat=ln.vat, line_ex_vat=ln.line_ex_vat,
             line_vat=ln.line_vat, line_total=ln.line_total) for ln in lines],
         files=[S.KpFileOut(kind=f.kind, url=file_url(f.id), size_bytes=f.size_bytes) for f in files],
+        refusal=_refusal(quote.note),
     )
+
+
+def _refusal(note: str | None) -> str | None:
+    from mprobot.kp.render import REFUSED
+
+    parts = [p[len(REFUSED):] for p in (note or "").split("; ") if p.startswith(REFUSED)]
+    return parts[-1].removeprefix("КП не готово: ") if parts else None
 
 
 def _alternatives(shortlist) -> list[S.AlternativeOut]:

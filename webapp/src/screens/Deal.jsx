@@ -146,6 +146,8 @@ const QSTATUS = { draft: "черновик", issued: "выпущено", stale: 
 function Kp({ quote, pending, onBuild, busy }) {
   return <Section title="КП" aside={<button className="btn btn-s" onClick={onBuild} disabled={busy || pending}>{quote ? "Пересобрать КП" : "Сформировать КП"}</button>}>
     {pending && <p role="status"><Chip kind="unknown">КП формируется</Chip></p>}
+    {!pending && quote?.refusal && <p role="alert" className="error">КП не выпущено: {quote.refusal}.
+      Заполните количество, цену и НДС в позициях ниже и нажмите «Пересобрать КП».</p>}
     {!quote ? !pending && <p className="muted">КП ещё не сформировано.</p> : <>
       <p>Ревизия {quote.revision} · {QSTATUS[quote.status]} · {quote.source === "auto" ? "автоматически" : "менеджер"} · {mskTime(quote.created_at)}</p>
       <dl className="kv">
@@ -204,7 +206,7 @@ function usePollWhilePending(id, state, pollMs, limit, setErr) {
         if (!live) return;
         if (fresh.kp_status !== "pending") {
           setData(fresh);
-          if (fresh.kp_status === "failed") setErr("Не удалось сформировать КП. Попробуйте ещё раз");
+          if (fresh.kp_status === "failed" && !fresh.quote?.refusal) setErr("Не удалось сформировать КП. Попробуйте ещё раз");
           return;
         }
       } catch { if (!live) return; }

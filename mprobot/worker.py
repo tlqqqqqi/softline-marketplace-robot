@@ -234,6 +234,7 @@ class Worker:
                 logger.exception("collect %s failed", descriptor.id)
             finally:
                 await client.aclose()
+            await self.build_requested_kp()  # a long collection (17 platforms) must not hold a manager's КП
 
     async def run_step(self, step: stages.Step) -> int:
         handler = self.handlers.get(step.name)
@@ -276,7 +277,17 @@ class Worker:
         await self.collect_due()
         for step in stages.STEPS:
             await self.run_step(step)
+            await self.build_requested_kp()
         await self.run_scheduled()
+
+    async def build_requested_kp(self) -> None:
+        """КП a manager asked for are built between platforms and stages, not only at the end of a long tick."""
+        try:
+            built = await kp_stage.build_pending(self.sf, self.settings)
+            if built:
+                logger.info("pending КП: %s", built)
+        except Exception:  # noqa: BLE001 - a КП build problem never stops the tick
+            logger.exception("pending КП job failed")
 
     async def run_scheduled(self) -> None:
         try:

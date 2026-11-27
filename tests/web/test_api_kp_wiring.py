@@ -107,3 +107,11 @@ async def test_deals_of_excluded_lots_are_not_listed(make_client, session_factor
     async with session_factory() as s:
         excluded_deal = (await s.execute(select(Deal.id).where(Deal.lot_id == sd.excluded_lot))).scalar_one()
     assert excluded_deal not in listed and sd.top_deal in listed
+
+
+def test_the_refusal_reason_of_the_last_kp_build_is_shown():
+    from mprobot.web.views import _refusal
+
+    assert _refusal("ручная цена; не выпущено: КП не готово: Позиция 1: НДС не определён") == \
+        "Позиция 1: НДС не определён"
+    assert _refusal("ручная цена") is None and _refusal(None) is None

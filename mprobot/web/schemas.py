@@ -139,6 +139,7 @@ class QuoteOut(_Model):
     created_at: datetime
     lines: list[QuoteLineOut]
     files: list[KpFileOut]
+    refusal: str | None = None  # why the last КП build was refused (e.g. VAT not set on a line)
 
 
 class DealListItem(_Model):
