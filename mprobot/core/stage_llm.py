@@ -197,6 +197,10 @@ async def classify_stage(session: AsyncSession, lot: Lot, settings: Settings, *,
 
 # ---------------------------------------------------------------- read_docs
 
+# state-adjacent platforms block an IP after a burst; the gov proxy is shared, so documents go as slowly as listings
+GOV_DOC_RATE = 0.1  # requests per second
+
+
 async def _default_fetch_texts(lot: Lot, settings: Settings) -> list[DocText]:
     from mprobot.sources.base import TransportConfigError
     from mprobot.sources.http import RateLimiter, build_client
@@ -214,7 +218,7 @@ async def _default_fetch_texts(lot: Lot, settings: Settings) -> list[DocText]:
         return await fetch_doc_texts(client, lot.docs or [], max_bytes=settings.attachment_max_bytes,
                                      timeout=settings.attachment_timeout_seconds,
                                      allowlist=descriptor.allowlist, total_timeout=DOC_FETCH_BUDGET_SECONDS,
-                                     limiter=RateLimiter(1.0))
+                                     limiter=RateLimiter(GOV_DOC_RATE if descriptor.transport == "gov" else 1.0))
     finally:
         await client.aclose()
 
@@ -406,7 +410,8 @@ _GENERIC_STEMS = frozenset({
     "лиценз", "право", "права", "прав", "неискл", "исключ", "просто", "просты", "исполь", "компью", "програ",
     "обеспе", "продук", "электр", "экземп", "единиц", "товар", "товаро", "работы", "выполн", "технич", "поддер",
     "сопров", "подпис", "доступ", "ключ", "ключей", "ключа", "сертиф", "срок", "год", "года", "лет", "мес",
-    "месяце", "месяца", "для", "нужд", "при", "без", "или", "and", "the", "for", "softwa", "licens", "licenc",
+    "месяце", "месяца", "для", "нужд", "ктру", "окпд", "окпд2", "код",
+    "при", "без", "или", "and", "the", "for", "softwa", "licens", "licenc",
 })
 
 

@@ -384,6 +384,7 @@ def test_generic_line_rule():
     assert not generic_item_line("Лицензия на ПО 1С", "Поставка лицензий Kaspersky")
     assert not generic_item_line("Право использования Р7", "Поставка лицензий Kaspersky")
     assert generic_item_line("Лицензия на ПО на 1 год", "Поставка лицензий Kaspersky")
+    assert generic_item_line("Программное обеспечение КТРУ: 58.29.32.000-00000002", "VR-тренажер «Криминалистика»")
 
 
 @respx.mock

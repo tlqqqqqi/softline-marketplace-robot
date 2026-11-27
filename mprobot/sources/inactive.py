@@ -15,6 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.db.models import Platform
 
+# prefix of `last_error` on rows written here: a plugin built later re-enables only rows carrying it
+INACTIVE_MARK = "неактивна: "
+
 
 @dataclass(frozen=True)
 class InactivePlatform:
@@ -57,7 +60,7 @@ async def upsert_inactive(session: AsyncSession, skip_ids: Iterable[str] = ()) -
             session.add(row)
         row.title = item.title
         row.enabled = False
-        row.last_error = f"неактивна: {item.reason}"
+        row.last_error = f"{INACTIVE_MARK}{item.reason}"
         written.append(item.id)
     await session.flush()
     return written

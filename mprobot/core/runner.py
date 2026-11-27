@@ -40,6 +40,7 @@ from mprobot.core.locks import lock_lot_chain
 from mprobot.core.models import LotCandidate, content_hash
 from mprobot.db.models import Deal, Lot, LotItem, Match, Platform, Quote, Run
 from mprobot.sources.base import BaseSource, RateLimitError, SourceDescriptor, SourceError
+from mprobot.sources.inactive import INACTIVE_MARK
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +86,10 @@ async def ensure_platform(session: AsyncSession, descriptor: SourceDescriptor) -
     else:
         platform.title = descriptor.title
         platform.transport = descriptor.transport
+        if (platform.last_error or "").startswith(INACTIVE_MARK):  # was listed inactive, now has a plugin
+            platform.enabled = descriptor.enabled_by_default
+            platform.last_error = None
+            platform.last_error_at = None
     return platform
 
 

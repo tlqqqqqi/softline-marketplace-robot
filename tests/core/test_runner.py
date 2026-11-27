@@ -449,3 +449,26 @@ async def test_a_line_derived_from_the_title_is_never_duplicated_by_a_recollect(
     names = await _item_names(session_factory, "FX-1001")
     assert len(names) == 1 and names != [title]
     assert await _matched_positions(session_factory, "FX-1001") == []
+
+
+async def test_a_platform_listed_inactive_is_enabled_once_its_plugin_exists(session_factory):
+    from mprobot.core.runner import ensure_platform
+    from mprobot.sources.inactive import INACTIVE_MARK
+
+    async with session_factory() as session:
+        session.add(Platform(name=DESCRIPTOR.id, title="old", transport="direct", enabled=False, cursor={},
+                             last_error=f"{INACTIVE_MARK}нужен российский IP"))
+        await session.flush()
+        row = await ensure_platform(session, DESCRIPTOR)
+        assert row.enabled is DESCRIPTOR.enabled_by_default and row.last_error is None
+
+
+async def test_a_manually_disabled_platform_stays_disabled(session_factory):
+    from mprobot.core.runner import ensure_platform
+
+    async with session_factory() as session:
+        session.add(Platform(name=DESCRIPTOR.id, title="old", transport="direct", enabled=False, cursor={},
+                             last_error="TransportError: timeout"))
+        await session.flush()
+        row = await ensure_platform(session, DESCRIPTOR)
+        assert row.enabled is False and row.last_error == "TransportError: timeout"

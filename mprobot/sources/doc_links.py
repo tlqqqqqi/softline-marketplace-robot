@@ -29,8 +29,14 @@ def filter_doc_links(
         url = urljoin(base_url, (href or "").strip())
         parts = urlsplit(url)
         host = (parts.hostname or "").lower()
+        try:
+            port = parts.port
+        except ValueError:
+            port = -1
         if host not in allowed:
             reason = "host not in allowlist"
+        elif port not in (None, {"https": 443, "http": 80}.get(parts.scheme)):
+            reason = f"port {port} not allowed"
         elif parts.scheme == "https" or (parts.scheme == "http" and host in plain):
             kept.append(DocRef(name=name, url=url))
             continue
