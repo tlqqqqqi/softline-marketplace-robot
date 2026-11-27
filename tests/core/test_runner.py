@@ -339,3 +339,48 @@ async def test_failing_overdue_cards_rotate_to_the_back_of_the_refresh_budget(se
     assert sorted(tried) == ["FX-1001", "FX-1002", "FX-1003"]  # each overdue card gets its turn
     lots = await _lots(session_factory)
     assert all(lot.raw.get("card_attempt_at") for lot in lots.values())
+
+
+async def _overwrite_elsewhere(sf, external_id):
+    """Another collector stores a fresh card for `external_id`: new fields and a new hash."""
+    async with sf() as s, s.begin():
+        row = (await s.execute(select(Lot).where(Lot.external_id == external_id))).scalar_one()
+        row.payment_text = "Свежая карточка другого сборщика"
+        row.content_hash = "fresh-hash"
+        row.raw = {**row.raw, "fresh": True}
+
+
+async def test_a_failed_refresh_keeps_fresh_fields_written_meanwhile(session_factory):
+    await collect_platform(session_factory, _CardSource(), DESCRIPTOR, card_delay=0)
+    await _age_cards(session_factory, 25)
+
+    class Overlap(_CardSource):
+        async def fetch_card(self, lot):
+            if lot.external_id == "FX-1002":
+                await _overwrite_elsewhere(session_factory, "FX-1002")
+                raise TransportError("card timeout")
+            return await super().fetch_card(lot)
+
+    await collect_platform(session_factory, Overlap(), DESCRIPTOR, card_delay=0)
+    lot = (await _lots(session_factory))["FX-1002"]
+    assert lot.content_hash == "fresh-hash" and lot.payment_text == "Свежая карточка другого сборщика"
+    assert lot.raw.get("fresh") and "TransportError" in lot.raw["card_error"]
+
+
+async def test_a_skipped_refresh_keeps_fresh_fields_written_meanwhile(session_factory, tmp_path):
+    await collect_platform(session_factory, _CardSource(), DESCRIPTOR, card_delay=0)
+
+    def bump(data):
+        data["lots"][0]["nmc"] = "99000"  # FX-1001 listing changed: its card is read; the others are young
+
+    class Overlap(_CardSource):
+        async def fetch_card(self, lot):
+            if lot.external_id == "FX-1001":
+                await _overwrite_elsewhere(session_factory, "FX-1002")
+            return await super().fetch_card(lot)
+
+    source = Overlap(_page_copy(tmp_path, bump))
+    await collect_platform(session_factory, source, DESCRIPTOR, card_delay=0)
+    assert source.calls == ["FX-1001"]
+    lot = (await _lots(session_factory))["FX-1002"]
+    assert lot.content_hash == "fresh-hash" and lot.payment_text == "Свежая карточка другого сборщика"

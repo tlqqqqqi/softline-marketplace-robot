@@ -186,7 +186,7 @@ async def enrich_cards(
     session_factory: async_sessionmaker, source: BaseSource, platform: str, lots: list[LotCandidate], *,
     delay: float = CARD_DELAY_SECONDS, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     now: datetime | None = None, max_age: timedelta = CARD_MAX_AGE, refresh_budget: int | None = None,
-) -> tuple[list[LotCandidate], dict[str, str], list[dict], set[str]]:
+) -> tuple[list[LotCandidate], dict[str, str], list[dict], set[str], dict[str, dict]]:
     """Card pages for one page of listing lots.
 
     Fetched: a lot whose listing is new or changed (listing fingerprint in raw differs), always; a lot with
@@ -194,7 +194,9 @@ async def enrich_cards(
     The stored hash is the hash of the ENRICHED material fields, so a card-only change (items, documents,
     deadline, НМЦ) invalidates the pipeline like a listing change. A lot not fetched keeps its stored hash
     (no-op). Returns (lots, {external_id: hash to store}, errors, ids whose raw must be written even when
-    the hash is unchanged)."""
+    the hash is unchanged, {external_id: raw notes} for unchanged listings whose card was skipped or failed:
+    the upsert keeps the LOCKED row as it is then - fields and hash - and only merges these notes into its
+    raw, so a refresh read meanwhile by an overlapping collector is never overwritten)."""
     now = now or _now()
     if refresh_budget is None:
         refresh_budget = CARD_REFRESH_PER_PAGE
@@ -216,6 +218,7 @@ async def enrich_cards(
     digests: dict[str, str] = {}
     errors: list[dict] = []
     refresh_raw: set[str] = set()
+    keep: dict[str, dict] = {}
     fetched = 0
     limited: str | None = None
     for lot in lots:
@@ -227,6 +230,7 @@ async def enrich_cards(
             if lot.external_id not in chosen or limited:
                 out.append(lot)
                 digests[lot.external_id] = row.content_hash  # unchanged: no-op
+                keep[lot.external_id] = {}
                 continue
         if limited is None:
             if fetched:
@@ -255,20 +259,23 @@ async def enrich_cards(
         if listing_changed:  # store the listing as is; the card is retried on the refresh cadence
             out.append(replace(lot, raw={**(lot.raw or {}), LISTING_HASH_KEY: listing, **notes}))
             digests[lot.external_id] = listing
+            refresh_raw.add(lot.external_id)
         else:  # keep the stored (enriched) version, note the failed refresh
-            out.append(replace(lot, raw={**row_raw, **notes}))
+            out.append(lot)
             digests[lot.external_id] = row.content_hash
-        refresh_raw.add(lot.external_id)
-    return out, digests, errors, refresh_raw
+            keep[lot.external_id] = notes
+    return out, digests, errors, refresh_raw, keep
 
 
 async def upsert_page(
     session: AsyncSession, platform: str, lots: list[LotCandidate], extractor: str, now: datetime,
     digests: Mapping[str, str] | None = None, refresh_raw: set[str] | frozenset[str] = frozenset(),
+    keep: Mapping[str, dict] | None = None,
 ) -> tuple[int, int]:
     """Upsert one page's lots inside the caller's transaction. Returns (new, changed).
     `digests` overrides the content hash per external_id (card enrichment); `refresh_raw` ids get their raw
-    rewritten even when the hash is unchanged (card fetch time, card errors)."""
+    rewritten even when the hash is unchanged (card fetch time, card errors); `keep` ids leave an existing
+    locked row as it is (fields, hash) and only merge the given notes into its raw."""
     by_id: dict[str, LotCandidate] = {}
     for lot in lots:
         if lot.platform != platform:
@@ -300,6 +307,10 @@ async def upsert_page(
             new += 1
             continue
         row.last_seen_at = now
+        if keep and external_id in keep:
+            if keep[external_id]:
+                row.raw = {**(row.raw or {}), **keep[external_id]}
+            continue
         if row.content_hash == digest:
             if external_id in refresh_raw:
                 row.raw = lot.raw
@@ -357,9 +368,9 @@ async def collect_platform(
     try:
         async for page in source.iter_pages(cursor):
             lots = source.parse(page)
-            batch, digests, refresh_raw = list(lots), None, set()
+            batch, digests, refresh_raw, keep = list(lots), None, set(), None
             if source.supports_card:
-                batch, digests, card_errors, refresh_raw = await enrich_cards(
+                batch, digests, card_errors, refresh_raw, keep = await enrich_cards(
                     session_factory, source, descriptor.id, batch, delay=card_delay, sleep=sleep)
                 for detail in card_errors:
                     if len(error_rows) < MAX_ERROR_ROWS:
@@ -367,7 +378,7 @@ async def collect_platform(
             now = _now()
             async with session_factory() as session, session.begin():
                 new, changed = await upsert_page(session, descriptor.id, batch, extractor, now, digests,
-                                                 refresh_raw)
+                                                 refresh_raw, keep)
                 if page.next_cursor is not None:
                     await session.execute(
                         update(Platform).where(Platform.name == descriptor.id).values(cursor=page.next_cursor)
