@@ -208,3 +208,49 @@ async def test_lone_survivor_of_an_ambiguous_key_is_not_a_certain_hit(catalog):
     exact = [c for c in cands if c.match != "trgm"]
     assert [c.offer_id for c in exact] == ["503598"]
     assert exact[0].match == "exact_ambiguous" and exact[0].score < 1.0
+
+
+# --- price-on-request families (every on-request family of the store snapshot) ----------------------
+
+PASSWORK_LINE = ("Право использования обновлений программы для электронных вычислительных машин «Менеджер паролей "
+                 "Пассворк», редакция до 100 пользователей, расширенные функциональные возможности, гарантия на срок "
+                 "2 (два) года")
+PT_AF_LINE = ("Поставка лицензий программного обеспечения Web Application Firewall (далее «PT AF Pro») для защиты "
+              "веб-приложений, API-шлюзов и сайтов от внешних угроз для ООО \"УК \"ВОЛМА\"")
+
+
+@pytest.fixture
+async def full_catalog(db_session):
+    await load_catalog(db_session, [FIX / "offers.jsonl.gz"], FIX / "families_on_request.jsonl.gz")
+    return db_session
+
+
+@pytest.mark.parametrize(("line", "family"), [
+    (PASSWORK_LINE, "passvork"),
+    (PT_AF_LINE, "pt-application-firewall-pro-pt-af-pro"),
+])
+async def test_on_request_family_named_in_a_long_line_ranks_in_the_top_three(full_catalog, line, family):
+    cands = await shortlist(full_catalog, line, None, include_on_request=True)
+    top = [c.family for c in cands[:3]]
+    assert family in top, [(c.family, round(c.score, 3)) for c in cands[:5]]
+    hit = next(c for c in cands if c.family == family)
+    assert hit.on_request and hit.price is None
+
+
+async def test_priced_offer_wins_a_tie_with_an_on_request_one(catalog):
+    # the same offer as an on-request copy: identical name and attributes, so identical scores
+    await _clone(catalog, "PRO32-PSS-CLS-1Y-112-RN-RU", offer_id="0-on-request", licence_id=None,
+                 sku="PRO32-ON-REQUEST-COPY", price=None, on_request=True)
+    cands = await shortlist(catalog, "Продление лицензии антивирус PRO32 Endpoint Security Standart на 1 год на 112 "
+                                     "пользователей", 1, include_on_request=True)
+    pair = [c for c in cands if c.offer_id in {"0-on-request"} or c.sku == "PRO32-PSS-CLS-1Y-112-RN-RU"]
+    assert len(pair) == 2 and pair[0].score == pair[1].score
+    assert not pair[0].on_request and pair[1].on_request
+
+
+async def test_on_request_families_do_not_push_bench_skus_out_of_the_top_three(full_catalog):
+    for case_id, item, qty, ok in BENCH:
+        if case_id == "sku_y360":
+            continue
+        cands = await shortlist(full_catalog, item, qty, include_on_request=True)
+        assert ok & {c.sku for c in cands[:3]}, (case_id, [(c.sku, round(c.score, 3)) for c in cands[:5]])
