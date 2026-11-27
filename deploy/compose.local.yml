@@ -72,11 +72,9 @@ services:
       migrate: {condition: service_completed_successfully}
 
   worker:
-    # TODO(integrator): switch to deploy/worker.Dockerfile (lane 14, LibreOffice for КП PDF) once it is on main:
-    #   build: {context: .., dockerfile: deploy/worker.Dockerfile}
-    #   image: mprobot-worker:local
-    build: {context: .., dockerfile: deploy/app.Dockerfile}
-    image: mprobot-app:local
+    # worker image = app + headless LibreOffice (КП DOCX -> PDF)
+    build: {context: .., dockerfile: deploy/worker.Dockerfile}
+    image: mprobot-worker:local
     restart: unless-stopped
     environment: *app-env
     command: ["python", "-m", "mprobot.worker"]
