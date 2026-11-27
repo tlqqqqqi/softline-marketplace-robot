@@ -219,6 +219,22 @@ async def test_cards_are_fetched_for_new_lots_only_and_politely(session_factory)
     assert (await _lots(session_factory))["FX-1001"].payment_text == "Оплата по карточке FX-1001"
 
 
+async def test_lots_whose_card_makes_no_request_get_no_pause(session_factory):
+    sleeps = []
+
+    async def sleep(seconds):
+        sleeps.append(seconds)
+
+    class OnlyOne(_CardSource):
+        def card_needed(self, lot):
+            return lot.external_id == "FX-1002"
+
+    source = OnlyOne()
+    stats = await collect_platform(session_factory, source, DESCRIPTOR, card_delay=0.7, sleep=sleep)
+    assert stats.status == "ok" and len(source.calls) == 3  # every lot still goes through fetch_card
+    assert sleeps == []  # one real request: no pause before it, none for the others
+
+
 async def test_a_changed_listing_refetches_that_card_only(session_factory, tmp_path):
     await collect_platform(session_factory, _CardSource(), DESCRIPTOR, card_delay=0)
 

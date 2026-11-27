@@ -165,6 +165,7 @@ class DealListItem(_Model):
     review_required: bool
     kp_status: KpStatus
     status: DealStatus
+    retro: bool = False  # a past lot run through the pipeline by `mprobot.retro`, not a live deal
 
 
 class DealList(_Model):

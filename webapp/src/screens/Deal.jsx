@@ -264,6 +264,7 @@ export function Deal({ pollMs = 3000, pollLimit = 40 }) {
       <span>{d.platform_title}</span>
       <span className={"t-" + urgency(d.hours_left)}>Дедлайн {mskTime(d.kp_deadline)} МСК, осталось {countdown(d.hours_left)}</span>
       <ExtLink href={d.url}>Открыть на площадке</ExtLink>
+      {d.retro && <Chip kind="retro">ретро: прошедшая закупка, оценка на момент публикации</Chip>}
       {d.review_required && <Chip>нужна проверка менеджера</Chip>}
     </p>
     {d.reason && <p className="reason">{d.reason}</p>}

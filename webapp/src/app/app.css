@@ -49,6 +49,7 @@ h1 { font-size: var(--fs-xl); margin: 0; } h2 { font-size: var(--fs-l); margin: 
 .chip-bad { background: var(--c-bad-soft); color: var(--c-bad); }
 .chip-warn { background: var(--c-warn-soft); color: var(--c-warn); }
 .chip-unknown { background: var(--c-unknown-soft); color: var(--c-unknown); }
+.chip-retro { background: var(--c-unknown-soft); color: var(--c-unknown); border: 1px dashed currentColor; }
 .t-bad { color: var(--c-bad); font-weight: 600; } .t-warn { color: var(--c-warn); font-weight: 600; }
 .kv { display: grid; grid-template-columns: minmax(140px, 1fr) 2fr; gap: var(--sp-2) var(--sp-4); margin: 0; }
 .kv dt { color: var(--c-muted); font-size: var(--fs-s); font-weight: 600; } .kv dd { margin: 0; }

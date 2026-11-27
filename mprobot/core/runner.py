@@ -239,9 +239,10 @@ async def enrich_cards(
                 keep[lot.external_id] = {}
                 continue
         if limited is None:
-            if fetched:
-                await sleep(delay)
-            fetched += 1
+            if source.card_needed(lot):  # a card read without a request (e.g. another feed) needs no delay
+                if fetched:
+                    await sleep(delay)
+                fetched += 1
             try:
                 card = await source.fetch_card(lot)
                 if (card.platform, card.external_id) != (lot.platform, lot.external_id):

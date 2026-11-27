@@ -32,6 +32,7 @@ export function Deals() {
           <td data-label="Сделка">
             <Link to={"/deals/" + d.id} className="title">{d.title}</Link>
             <div className="muted"><span>{d.customer_name ?? "не раскрыто"}</span>{d.region && <span> · {d.region}</span>}</div>
+            {d.retro && <Chip kind="retro">ретро</Chip>}
             {d.review_required && <Chip>проверить</Chip>}
           </td>
           <td data-label="НМЦ" className="num">{money(d.nmc, d.currency)}</td>

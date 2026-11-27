@@ -21,6 +21,19 @@ describe("Сделка", () => {
     expect(screen.getByRole("link", { name: /Открыть на площадке/ })).toHaveAttribute("href", "https://fixture.example/lots/FX-1001");
   });
 
+  it("marks a retro deal on its page", async () => {
+    mockFetch({ "GET /api/deals/1": { body: { ...detail, retro: true } } });
+    mount();
+    expect(await screen.findByText(/ретро: прошедшая закупка/)).toBeInTheDocument();
+  });
+
+  it("shows no retro badge on a live deal", async () => {
+    mockFetch({ "GET /api/deals/1": { body: detail } });
+    mount();
+    await screen.findByRole("heading", { name: /Kaspersky Endpoint Security/ });
+    expect(screen.queryByText(/ретро/)).toBeNull();
+  });
+
   it("shows criteria C1-C5 with states and reasons", async () => {
     mockFetch({ "GET /api/deals/1": { body: { ...detail, criteria: detail.criteria.map((c) => c.code === "C2" ? { ...c, state: "unknown", why: "Договор не приложен" } : c) } } });
     mount();

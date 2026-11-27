@@ -42,6 +42,15 @@ describe("Сделки", () => {
     expect(screen.getByText(/Dr.Web/)).toBeInTheDocument();
   });
 
+  it("marks a retro deal with a badge, live deals have none", async () => {
+    mockFetch({ "GET /api/deals": { body: deals } });
+    mount();
+    const retro = (await screen.findByText(/Dr.Web/)).closest("tr");
+    expect(within(retro).getByText("ретро")).toBeInTheDocument();
+    const live = screen.getByText(/Kaspersky Endpoint Security/).closest("tr");
+    expect(within(live).queryByText("ретро")).toBeNull();
+  });
+
   it("opens a deal on click", async () => {
     mockFetch({ "GET /api/deals": { body: deals } });
     const user = userEvent.setup();

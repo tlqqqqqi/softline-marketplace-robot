@@ -84,6 +84,7 @@ def _list_item(deal: Deal, lot: Lot, platform_title: str, now: datetime) -> dict
         kp_deadline=lot.kp_deadline, hours_left=_hours_left(lot.kp_deadline, now), met=deal.met,
         priority=deal.priority, margin=deal.margin, headroom=deal.headroom, reason=deal.reason,
         review_required=deal.review_required, kp_status=deal.kp_status, status=deal.status,
+        retro=(lot.raw or {}).get("retro") is True,
     )
 
 

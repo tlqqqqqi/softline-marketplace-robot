@@ -1,4 +1,4 @@
-"""Сбербанк-АСТ УТП (utp.sberbank-ast.ru): one open Elasticsearch listing, no login, no card phase.
+"""Сбербанк-АСТ УТП (utp.sberbank-ast.ru): one open Elasticsearch listing, no login; СберB2B rows get a card.
 
 `POST /Main/SearchQuery/UnitedPurchaseListNew` takes a form with an `xmlData` search expression and
 answers a two-layer envelope: `{"result": "success", "data": {"Data": {"data": "<ES JSON string>"}}}`.
@@ -11,6 +11,12 @@ plugin but are tagged `raw["feed"] = "sberb2b"` and their procedure type is pref
 
 Listing fields: title, customer (no INN), amount (0 = hidden; VAT not stated), currency, dates as
 MSK «dd.mm.yyyy HH:MM», procedure type, IsSMP, region. No positions in the listing.
+
+Card phase: only СберB2B rows (`card_needed`); a УТП row is returned unchanged without a request. The card is the
+need JSON embedded in sberb2b.ru/needs/<uuid> plus its goods API (see `_sberb2b`): ИНН, positions with qty and
+price with VAT, НМЦ, payment and interaction terms, deliveries, attachments; the listing's customer name,
+publication time and IsSMP are kept. sberb2b.ru requests go at most one per `SBERB2B_INTERVAL` seconds.
+`fetch_need(number|uuid)` reads a need without a listing row (the retro ingest).
 """
 
 from __future__ import annotations
@@ -18,6 +24,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import AsyncIterator, Sequence
+from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 from urllib.parse import urlsplit
@@ -29,19 +36,24 @@ from mprobot.core.models import LotCandidate, SourceCursor, SourcePage
 from mprobot.core.queries import SEARCH_QUERIES
 from mprobot.sources.base import BaseSource, ParsedLots, ParseDriftError, SourceDescriptor, SourceError
 from mprobot.sources.http import RateLimiter, SourceHttpClient, retrying_request_capped
+from mprobot.sources.platforms import _sberb2b as sb
 from mprobot.sources.platforms._shared import MSK, clean, money, usable_queries
 
 logger = logging.getLogger(__name__)
 
 SEARCH_URL = "https://utp.sberbank-ast.ru/Main/SearchQuery/UnitedPurchaseListNew"
 _REFERER = "https://utp.sberbank-ast.ru/Main/List/UnitedPurchaseListNew"
-ALLOWLIST = frozenset({"utp.sberbank-ast.ru"})
+ALLOWLIST = frozenset({"utp.sberbank-ast.ru", "sberb2b.ru"})
 # Hosts a lot link may point to (not called by us).
 LINK_HOSTS = frozenset({"utp.sberbank-ast.ru", "www.sberbank-ast.ru", "44.sberbank-ast.ru", "sberb2b.ru"})
 PAGE_SIZE = 100
 MAX_BYTES = 3_000_000
 _HEADERS = {"X-Requested-With": "XMLHttpRequest", "Referer": _REFERER}
 _DATE_FORMAT = "%d.%m.%Y %H:%M"
+SBERB2B_INTERVAL = 2.0  # seconds between sberb2b.ru requests (polite)
+CARD_MAX_BYTES = 2_000_000
+_CARD_HEADERS = {"Accept": "text/html,application/xhtml+xml"}
+_GOODS_HEADERS = {"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"}
 
 _FIELDS = (
     "TradeSectionId", "purchAmount", "purchCurrency", "purchCodeTerm", "purchCode", "PurchaseTypeName",
@@ -176,13 +188,88 @@ def _msp(raw: object) -> bool | None:
 
 class UtpSbastSource(BaseSource):
     name = "utp_sbast"
+    supports_card = True
+    parser_version = 2
 
     def __init__(self, client: SourceHttpClient | None, *, queries: Sequence[str] = SEARCH_QUERIES,
-                 limiter: RateLimiter | None = None, wait: wait_base | None = None) -> None:
+                 limiter: RateLimiter | None = None, wait: wait_base | None = None,
+                 card_limiter: RateLimiter | None = None) -> None:
         self.client = client
         self.queries = usable_queries(queries)
         self.limiter = limiter
         self.wait = wait
+        self.card_limiter = card_limiter
+
+    # ------------------------------------------------------------ СберB2B card
+
+    def card_needed(self, lot: LotCandidate) -> bool:
+        return (lot.raw or {}).get("feed") == "sberb2b"
+
+    async def _get(self, url: str, headers: dict, **kwargs) -> bytes:
+        return await retrying_request_capped(
+            self.client, "GET", url, max_bytes=CARD_MAX_BYTES, limiter=self.card_limiter, wait=self.wait,
+            headers=headers, **kwargs,
+        )
+
+    async def _goods(self, need: dict, referer: str) -> tuple[list[dict] | None, str | None]:
+        """Goods rows of the need, or (None, error) when the API did not answer usably."""
+        nc = need.get("need_condition") if isinstance(need.get("need_condition"), dict) else {}
+        nc_id = nc.get("id")
+        if not isinstance(nc_id, str):
+            return None, "need_condition.id missing"
+        try:
+            sb.valid_ident(nc_id)
+            rows: list[dict] = []
+            for page in range(1, sb.GOODS_MAX_PAGES + 1):
+                body = await self._get(sb.GOODS_URL.format(nc=nc_id), {**_GOODS_HEADERS, "Referer": referer},
+                                       params={"page": page, "limit": sb.GOODS_LIMIT})
+                data = json.loads(body)
+                rows.extend(sb.goods_from_json(data))
+                total = sb.goods_total(data)
+                if total is None or len(rows) >= total or not sb.goods_from_json(data):
+                    break
+            return rows, None
+        except (SourceError, ValueError) as exc:
+            logger.warning("sberb2b goods %s: %s", nc_id, exc)
+            return None, f"{type(exc).__name__}: {exc}"[:300]
+
+    async def fetch_need(self, ident: str, *, retro: bool = False) -> LotCandidate:
+        """A need by number or uuid, without a listing row."""
+        url = sb.NEED_URL.format(ident=sb.valid_ident(ident))
+        need = sb.need_from_html(await self._get(url, _CARD_HEADERS))
+        goods, goods_error = await self._goods(need, url)
+        lot = sb.lot_from_need(need, goods, platform=self.name)
+        raw = dict(lot.raw)
+        if goods_error:
+            raw["goods_error"] = goods_error
+        if retro:
+            raw["retro"] = True
+        return replace(lot, raw=raw)
+
+    async def fetch_card(self, lot: LotCandidate) -> LotCandidate:
+        if not self.card_needed(lot):
+            return lot
+        card = await self.fetch_need(lot.external_id)
+        if card.external_id != lot.external_id:
+            raise ValueError(f"card {card.external_id} answered for {lot.external_id}")
+        ptype = lot.procedure_type or "СберB2B"
+        law = card.raw.get("law")
+        return replace(
+            card,
+            url=lot.url,
+            title=lot.title or card.title,
+            customer_name=lot.customer_name or card.customer_name,
+            region=lot.region,
+            published_at=lot.published_at or card.published_at,
+            kp_deadline=card.kp_deadline or lot.kp_deadline,
+            nmc=card.nmc if card.nmc is not None else lot.nmc,
+            nmc_with_vat=card.nmc_with_vat if card.nmc is not None else lot.nmc_with_vat,
+            currency=card.currency if card.nmc is not None else lot.currency,
+            procedure_type=f"{ptype}, {law}" if law and law not in ptype else ptype,
+            msp_only=lot.msp_only,
+            raw={**(lot.raw or {}), **card.raw},
+            evidence={**lot.evidence, **card.evidence},
+        )
 
     async def _window(self, query: str) -> bytes:
         form = {"xmlData": build_xml(query), "orgId": "", "buId": "0", "personId": "0", "buMainId": "0",
@@ -264,6 +351,8 @@ DESCRIPTOR = SourceDescriptor(
     title="Сбербанк-АСТ УТП (+ СберB2B)",
     transport="ru",
     allowlist=ALLOWLIST,
-    factory=lambda settings, client: UtpSbastSource(client, limiter=RateLimiter(1.0)),
-    notes="UnitedPurchaseListNew ES feed, newest 100 per word; 44-ФЗ and sales skipped; СберB2B rows tagged",
+    factory=lambda settings, client: UtpSbastSource(client, limiter=RateLimiter(1.0),
+                                                    card_limiter=RateLimiter(1 / SBERB2B_INTERVAL)),
+    notes="UnitedPurchaseListNew ES feed, newest 100 per word; 44-ФЗ and sales skipped; СберB2B rows tagged and "
+          "read from the sberb2b.ru card (ИНН, positions, payment, interaction)",
 )
