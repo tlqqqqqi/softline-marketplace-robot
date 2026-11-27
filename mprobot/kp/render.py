@@ -331,27 +331,37 @@ async def _issue(
 
 
 def remove_on_rollback(session: AsyncSession, path: Path) -> None:
-    """Delete `path` when the transaction that published it (or any enclosing one) rolls back, so files on
-    disk never outlive their kp_files rows; forget it once the outermost transaction commits."""
+    """Delete `path` unless the transaction that published it and every enclosing one commit, so files on
+    disk never outlive their kp_files rows. A released SAVEPOINT also fires `after_commit`, so the cleanup
+    stays armed until the outermost transaction ends: committed - forget the path; rolled back or closed
+    without a commit (at any level of the chain) - delete it."""
     sync = session.sync_session
     published_in = sync.get_nested_transaction() or sync.get_transaction()
+    chain = []
+    tx = published_in
+    while tx is not None:
+        chain.append(tx)
+        tx = tx.parent
 
     live = [True]  # listeners stay attached (removing one while the event dispatches is not allowed)
+    committed: list = []
 
-    def on_rollback(_session, previous) -> None:
-        tx = published_in
-        while live[0] and tx is not None:
-            if tx is previous:
-                shutil.rmtree(path, ignore_errors=True)
-                live[0] = False
-                return
-            tx = tx.parent
+    def on_commit(sess) -> None:  # fires for a SAVEPOINT release too; the committing tx is still current
+        tx = sess.get_nested_transaction() or sess.get_transaction()
+        if live[0] and any(tx is t for t in chain):
+            committed.append(tx)
 
-    def on_commit(_session) -> None:  # the outermost commit only (not a SAVEPOINT release)
-        live[0] = False
+    def on_end(_sess, tx) -> None:
+        if not live[0] or not any(tx is t for t in chain):
+            return
+        if not any(tx is t for t in committed):
+            shutil.rmtree(path, ignore_errors=True)
+            live[0] = False
+        elif tx.parent is None:
+            live[0] = False
 
-    event.listen(sync, "after_soft_rollback", on_rollback)
     event.listen(sync, "after_commit", on_commit)
+    event.listen(sync, "after_transaction_end", on_end)
 
 
 def reconcile_orphans(data_dir: Path, referenced: set[str], *, older_than_seconds: float = 1800,
