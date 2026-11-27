@@ -26,6 +26,7 @@ h1 { font-size: var(--fs-xl); margin: 0; } h2 { font-size: var(--fs-l); margin: 
 .seg button + button { border-left: 1px solid var(--c-line); }
 .seg button.active { background: var(--c-brand); color: #fff; }
 .search, .field input, .field select, .price { height: 32px; border: 1px solid var(--c-line); border-radius: var(--r-s); padding: 0 var(--sp-2); font: 14px var(--font); background: var(--c-surface); color: var(--c-ink); }
+.field textarea { border: 1px solid var(--c-line); border-radius: var(--r-s); padding: var(--sp-2); font: 14px var(--font); background: var(--c-surface); color: var(--c-ink); resize: vertical; min-height: 80px; }
 .search { flex: 1; min-width: 200px; }
 .price { width: 110px; text-align: right; font-variant-numeric: tabular-nums; }
 .price.qty { width: 80px; }
