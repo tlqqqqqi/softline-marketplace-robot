@@ -19,6 +19,7 @@ dependencies = [
     "openpyxl",
     "pypdf",
     "certifi",
+    "playwright>=1.62.0",
 ]
 
 [dependency-groups]
