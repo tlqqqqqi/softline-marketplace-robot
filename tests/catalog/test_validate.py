@@ -143,3 +143,32 @@ async def test_validates_a_loaded_catalog_row(db_session):
                          customer_text="ФГАОУ ВО «Уральский федеральный университет»").verdict == "pass"
     v = validate_pick(KES, 180, OfferFacts.from_row(rows["KL4210RASDS"]))  # Лицензия Base = new, not renewal
     assert v.verdict == "fail" and v.checks["license_type"].verdict == "fail"
+
+
+def test_update_period_is_not_a_licence_term():
+    text = "Kaspersky Endpoint Security, обновления на 12 месяцев, 180 узлов"
+    licence = offer(license_type="renewal", term_months=12, seats=None, min_qty=150, max_qty=249,
+                    name="Kaspersky Endpoint Security продление лицензии на 12 мес.")
+    assert validate_pick(text, 180, licence).checks["term"].verdict == "unknown"
+    support = offer(license_type="support", term_months=12, seats=None, min_qty=1, max_qty=9999,
+                    name="Сертификат на техническую поддержку, 1 год")
+    assert validate_pick(text, 180, support).checks["term"].verdict == "pass"
+    assert validate_pick(text, 180, offer(license_type="support", term_months=24, seats=None, min_qty=1,
+                                          max_qty=9999, name="Техподдержка 2 года")).checks["term"].verdict == "fail"
+
+
+def test_licence_term_with_support_compares_with_an_offer_naming_its_support():
+    text = ("ОС РЕД ОС, Рабочая станция, право использования с технической поддержкой стандартного уровня "
+            "на 2 года")
+    redos = offer(license_type="new", term_months=24, seats=None, min_qty=1, max_qty=9999,
+                  name="РЕД ОС Рабочая станция, с технической поддержкой стандартного уровня на 2 года")
+    assert validate_pick(text, 15, redos).checks["term"].verdict == "pass"
+    licence = "Kaspersky Endpoint Security, электронная лицензия на 24 месяца"
+    assert validate_pick(licence, 1, offer(term_months=24, seats=None, min_qty=1, max_qty=9999)).checks[
+        "term"].verdict == "pass"
+
+
+def test_explicit_single_seat_is_compared_with_a_package():
+    pkg = offer(seats=(67, 67))
+    assert validate_pick("Продление Dr.Web Desktop Security Suite на 1 узел, 12 мес.", 1, pkg).checks[
+        "quantity"].verdict == "fail"

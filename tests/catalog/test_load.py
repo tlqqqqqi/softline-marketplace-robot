@@ -166,3 +166,25 @@ def test_cli_rejects_missing_file(tmp_path):
     res = subprocess.run(["uv", "run", "python", "-m", "mprobot.catalog.load", str(tmp_path / "nope.jsonl")],
                          cwd=root, capture_output=True, text=True)
     assert res.returncode == 2 and "not found" in res.stderr
+
+
+async def test_covered_sources_come_from_every_input_row_not_the_deduplicated_ones(db_session, tmp_path):
+    rows = _rows()
+    await load_catalog(db_session, [OFFERS], FAMILIES)
+    first = rows[0]
+    store = _write(tmp_path / "store.jsonl.gz", [first])
+    conf = _write(tmp_path / "conf.jsonl.gz", [dict(first, source="configurator")])  # wins the dedup
+    stats = await load_catalog(db_session, [store, conf], None, complete=True)
+    other = next(r for r in rows if r["licence_id"] != first["licence_id"])
+    assert stats.deactivated > 0
+    assert (await _by_offer(db_session, str(other["licence_id"]))).active is False
+
+
+async def test_legacy_family_placeholders_are_not_store_rows(db_session):
+    await load_catalog(db_session, [OFFERS], FAMILIES)
+    await db_session.execute(text("UPDATE catalog_skus SET raw = raw - 'source' "
+                                  "WHERE raw->>'kind' = 'family_on_request'"))
+    await load_catalog(db_session, [OFFERS], None, complete=True)
+    inactive = (await db_session.execute(select(func.count()).select_from(CatalogSku).where(
+        CatalogSku.active.is_(False)))).scalar_one()
+    assert inactive == 0

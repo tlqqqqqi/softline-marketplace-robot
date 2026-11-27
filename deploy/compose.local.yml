@@ -52,7 +52,10 @@ services:
     build: {context: .., dockerfile: deploy/app.Dockerfile}
     image: mprobot-app:local
     environment: *app-env
-    command: ["alembic", "upgrade", "head"]
+    # schema, then the store catalog (idempotent upsert by offer_id; crawl/ is mounted read-only)
+    command: ["sh", "-c", "alembic upgrade head && python -m mprobot.catalog.load /crawl/catalog.jsonl --families /crawl/families.jsonl"]
+    volumes:
+      - ../crawl:/crawl:ro
     depends_on:
       postgres: {condition: service_healthy}
     restart: "no"
