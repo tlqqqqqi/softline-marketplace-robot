@@ -17,7 +17,7 @@ def test_defaults_match_the_product_decisions():
     s = _settings()
     assert s.llm_model_small == "google/gemma-4-31b-it"
     assert s.llm_model_big == "z-ai/glm-5.3-flash"
-    assert s.llm_model_fallback == "anthropic/claude-opus-5.5"
+    assert s.llm_model_fallback == "google/gemini-4-carbon"
     assert s.llm_fallback_effort == "low"
     assert s.nmc_cap == Decimal("1000000")
     assert s.fit_threshold == 4

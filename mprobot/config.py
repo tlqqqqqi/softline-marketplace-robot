@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     openrouter_api_key: SecretStr = SecretStr("")
     llm_model_small: str = "google/gemma-4-31b-it"  # classify, justify
     llm_model_big: str = "z-ai/glm-5.3-flash"  # read_docs, pick_sku
-    llm_model_fallback: str = "anthropic/claude-opus-5.5"
+    llm_model_fallback: str = "google/gemini-4-carbon"  # only when the primary does not answer
     llm_small_effort: Effort | None = None  # Gemma takes no reasoning effort
     llm_big_effort: Effort | None = "low"
     llm_fallback_effort: Effort = "low"

@@ -129,7 +129,7 @@ def test_make_chain_uses_settings_roles():
     big = make_chain(s, MemoryCallLog(), role="big")
     assert small.primary == ModelSpec("google/gemma-4-31b-it", None)
     assert big.primary == ModelSpec("z-ai/glm-5.3-flash", "low")
-    assert small.fallback == big.fallback == ModelSpec("anthropic/claude-opus-5.5", "low")
+    assert small.fallback == big.fallback == ModelSpec("google/gemini-4-carbon", "low")
 
 
 def test_sanitize_strips_controls_and_caps():

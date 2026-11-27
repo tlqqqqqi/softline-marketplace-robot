@@ -218,7 +218,6 @@ async def test_match_stage_writes_one_match_per_item_and_advances(db_session):
     respx.post(OPENROUTER_URL).mock(side_effect=[
         ok({"offer_id": "OF-1", "confidence": 0.95, "reason": "редакция и срок совпадают"}),
         ok({"offer_id": "OF-2", "confidence": 0.5, "reason": "?"}),
-        ok({"offer_id": "OF-2", "confidence": 0.9, "reason": "верно"}, model=FALLBACK),
     ])
     lot = await _lot(db_session, stage=stages.DOCS_READ,
                      items=("KES Стандартный 1 год", "KES Расширенный 2 года", "MS Office 2021"))
@@ -235,7 +234,7 @@ async def test_match_stage_writes_one_match_per_item_and_advances(db_session):
     got = [(p, m.offer_id, m.sku, m.method, m.needs_check, m.confidence) for p, m in rows]
     assert got == [
         (0, "OF-1", "KL-1", "llm", False, Decimal("0.950")),
-        (1, "OF-2", "KL-2", "fallback", False, Decimal("0.900")),
+        (1, "OF-2", "KL-2", "llm", True, Decimal("0.500")),  # unsure: the manager checks, no second model
         (2, None, None, "trgm", True, Decimal("0.000")),
     ]
     assert rows[0][1].shortlist[0]["price"] == "1000.00"  # shortlist snapshot is JSON-safe
@@ -466,15 +465,13 @@ def _retrying_factory(log, attempts=2):
 
 
 @respx.mock
-async def test_match_budget_is_checked_before_every_request_including_retries_and_escalation(db_session,
-                                                                                             monkeypatch):
+async def test_match_budget_is_checked_before_every_request(db_session, monkeypatch):
     import mprobot.core.stage_llm as stage_llm
 
-    monkeypatch.setattr(stage_llm, "MATCH_CALL_BUDGET", 3)
+    monkeypatch.setattr(stage_llm, "MATCH_CALL_BUDGET", 2)
     route = respx.post(OPENROUTER_URL).mock(side_effect=[
-        ok({"offer_id": "OF-0", "confidence": 0.5, "reason": "?"}),  # item 0 primary, low
-        ok({"offer_id": "OF-1", "confidence": 0.9, "reason": "ok"}, model=FALLBACK),  # item 0 escalation
-        ok({"offer_id": "OF-2", "confidence": 0.5, "reason": "?"}),  # item 1 primary; escalation is over budget
+        ok({"offer_id": "OF-0", "confidence": 0.5, "reason": "?"}),  # item 0: unsure, no second model
+        ok({"offer_id": "OF-2", "confidence": 0.9, "reason": "ok"}),  # item 1
     ])
     lot = await _lot(db_session, stage=stages.DOCS_READ, items=[f"KES позиция {i}" for i in range(3)])
     await _catalog(db_session)
@@ -483,8 +480,8 @@ async def test_match_budget_is_checked_before_every_request_including_retries_an
     rows = (await db_session.execute(
         select(LotItem.position, Match).join(Match, Match.lot_item_id == LotItem.id)
         .where(LotItem.lot_id == lot.id).order_by(LotItem.position))).all()
-    assert route.call_count == 3
-    assert [(p, m.offer_id, m.needs_check) for p, m in rows] == [(0, "OF-1", False), (1, "OF-2", True),
+    assert route.call_count == 2
+    assert [(p, m.offer_id, m.needs_check) for p, m in rows] == [(0, "OF-0", True), (1, "OF-2", False),
                                                                 (2, None, True)]
     assert "лимит" in rows[2][1].reason
 

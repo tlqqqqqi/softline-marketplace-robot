@@ -179,7 +179,8 @@ async def test_pick_sku_low_confidence_escalates_to_fallback_with_low_effort():
         ok({"offer_id": "OF-2", "confidence": 0.9, "reason": "срок совпадает"}, model=FALLBACK),
     ])
     log = MemoryCallLog()
-    pick = await pick_sku({"name": "Продукт 2", "qty": "1"}, _candidates(), chain=make_test_chain(log))
+    chain = make_test_chain(log)
+    pick = await pick_sku({"name": "Продукт 2", "qty": "1"}, _candidates(), chain=chain, escalate_to=chain.fallback)
     assert (pick.offer_id, pick.needs_check, pick.escalated, pick.model) == ("OF-2", False, True, FALLBACK)
     second = bodies(route)[1]
     assert second["model"] == FALLBACK and second["reasoning"] == {"effort": "low"}
@@ -192,8 +193,17 @@ async def test_pick_sku_still_unsure_after_fallback_needs_check():
         ok({"offer_id": "OF-0", "confidence": 0.5, "reason": "?"}),
         ok({"offer_id": "OF-1", "confidence": 0.6, "reason": "??"}, model=FALLBACK),
     ])
-    pick = await pick_sku({"name": "x", "qty": "1"}, _candidates(), chain=make_test_chain(MemoryCallLog()))
+    chain = make_test_chain(MemoryCallLog())
+    pick = await pick_sku({"name": "x", "qty": "1"}, _candidates(), chain=chain, escalate_to=chain.fallback)
     assert (pick.offer_id, pick.needs_check, pick.escalated) == ("OF-1", True, True)
+
+
+@respx.mock
+async def test_pick_sku_low_confidence_goes_to_the_manager_without_a_second_model_by_default():
+    route = respx.post(OPENROUTER_URL).mock(side_effect=[ok({"offer_id": "OF-0", "confidence": 0.5, "reason": "?"})])
+    pick = await pick_sku({"name": "x", "qty": "1"}, _candidates(), chain=make_test_chain(MemoryCallLog()))
+    assert (pick.offer_id, pick.needs_check, pick.escalated) == ("OF-0", True, False)
+    assert len(route.calls) == 1
 
 
 @respx.mock
@@ -388,7 +398,7 @@ async def test_pick_sku_escalation_is_logged_as_fallback_with_the_fallback_effor
     log = MemoryCallLog()
     chain = make_test_chain(log)
     chain.fallback = ModelSpec(FALLBACK, "medium")
-    pick = await pick_sku({"name": "x", "qty": "1"}, _candidates(), chain=chain)
+    pick = await pick_sku({"name": "x", "qty": "1"}, _candidates(), chain=chain, escalate_to=chain.fallback)
     assert pick.escalated and pick.offer_id == "OF-1"
     second = log.records[1]
     assert (second.task, second.is_fallback, second.effort) == ("pick_sku_escalated", True, "medium")

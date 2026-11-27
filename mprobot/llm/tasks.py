@@ -352,8 +352,10 @@ def _pick_from(answer: _PickAnswer, meta: CallMeta, *, escalated: bool) -> SkuPi
 async def pick_sku(item: Mapping[str, Any], candidates: Sequence[Mapping[str, Any]], *, chain: LlmChain,
                    lot_id: int | None = None, escalate_to: ModelSpec | None = None,
                    stage: str = "match") -> SkuPick:
-    """Pick one shortlist offer (or NO_MATCH) for a lot item. Big model; below CONFIDENCE_THRESHOLD or on invalid
-    output the fallback model answers; still below the threshold -> needs_check.
+    """Pick one shortlist offer (or NO_MATCH) for a lot item. Big model; the chain's fallback answers only when the
+    big model does not (outage, invalid output). Below CONFIDENCE_THRESHOLD -> needs_check for the manager; a
+    second model is asked only when the caller passes `escalate_to` (a replay showed the escalation agreed or
+    withdrew the pick in 98% of cases, at 85% of the LLM spend).
 
     Raises a retryable ChainDead (outage after retries) of the first run so the stage can retry later, and
     LlmBudgetExhausted when the caller's request budget ends before any answer. A permanent failure is a
@@ -385,7 +387,7 @@ async def pick_sku(item: Mapping[str, Any], candidates: Sequence[Mapping[str, An
     schema = pick_sku_schema(ids)
     run = dict(stage=stage, lot_id=lot_id, messages=msgs, schema=schema, schema_name=PICK_SKU_SCHEMA_NAME,
                parse=parse)
-    escalate = escalate_to or chain.fallback
+    escalate = escalate_to  # opt-in: a low-confidence pick goes to the manager; the chain fallback covers outages
     try:
         answer, meta = await chain.run(task="pick_sku", **run)
     except ChainDead as exc:
