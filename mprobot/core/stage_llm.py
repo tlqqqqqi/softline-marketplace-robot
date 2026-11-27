@@ -410,9 +410,15 @@ _GENERIC_STEMS = frozenset({
 })
 
 
+# short words that name no product; any other short token ('1С', 'R7', 'PT') is kept as product evidence
+_SHORT_STOP = frozenset({"по", "на", "в", "во", "за", "с", "со", "к", "и", "до", "от", "из", "о", "об", "у", "а",
+                         "шт", "ед", "г", "гг", "мс", "of", "to", "on", "in", "a"})
+
+
 def _content_stems(text: str) -> set[str]:
-    """Words of a line as 6-letter stems (numbers and 1-2 letter words dropped: quantities, 'ПО', 'на')."""
-    return {w[:6] for w in _WORD.findall((text or "").lower().replace("ё", "е")) if len(w) >= 3 and not w.isdigit()}
+    """Words of a line as 6-letter stems (numbers and short stop words such as 'ПО', 'на' dropped)."""
+    words = _WORD.findall((text or "").lower().replace("ё", "е"))
+    return {w[:6] for w in words if not w.isdigit() and w not in _SHORT_STOP}
 
 
 def generic_item_line(item_name: str, title: str) -> bool:
@@ -483,7 +489,7 @@ async def match_stage(session: AsyncSession, lot: Lot, settings: Settings, *,
                     pick = _no_call("модель недоступна: подберите вручную")
                 if pick.offer_id is not None:
                     offer = next((c for c in candidates if str(c.get("offer_id")) == pick.offer_id), {})
-                    verdict, reasons = check(f"{title} {item.name}" if by_title else item.name, item.qty, offer)
+                    verdict, reasons = check(f"{item.name} {title}" if by_title else item.name, item.qty, offer)
                     if verdict != "pass":
                         note = "; ".join(reasons) or "проверка не пройдена"
                         pick = pick.model_copy(update={"needs_check": True,

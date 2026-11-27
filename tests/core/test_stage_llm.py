@@ -380,6 +380,10 @@ def test_generic_line_rule():
     # the title names no product either: nothing to gain
     assert not generic_item_line(_GENERIC_LINE, "Поставка лицензий на право использования программного обеспечения")
     assert not generic_item_line(_GENERIC_LINE, "")
+    # a short product token keeps the line specific
+    assert not generic_item_line("Лицензия на ПО 1С", "Поставка лицензий Kaspersky")
+    assert not generic_item_line("Право использования Р7", "Поставка лицензий Kaspersky")
+    assert generic_item_line("Лицензия на ПО на 1 год", "Поставка лицензий Kaspersky")
 
 
 @respx.mock
