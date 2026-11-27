@@ -269,3 +269,57 @@ async def test_a_source_without_cards_is_never_asked(session_factory):
     source = NoCard()
     await collect_platform(session_factory, source, DESCRIPTOR, card_delay=0)
     assert source.calls == []
+
+
+async def _age_cards(sf, hours):
+    from datetime import UTC, datetime, timedelta
+
+    async with sf() as s, s.begin():
+        for lot in (await s.execute(select(Lot))).scalars():
+            lot.raw = {**lot.raw, "card_fetched_at": (datetime.now(UTC) - timedelta(hours=hours)).isoformat()}
+
+
+async def test_the_card_fetch_time_is_stored(session_factory):
+    await collect_platform(session_factory, _CardSource(), DESCRIPTOR, card_delay=0)
+    lot = (await _lots(session_factory))["FX-1001"]
+    assert lot.raw["card_fetched_at"] and lot.raw["listing_hash"]
+
+
+async def test_old_cards_are_refetched_bounded_per_page_and_an_unchanged_card_is_a_noop(session_factory, monkeypatch):
+    import mprobot.core.runner as runner
+
+    await collect_platform(session_factory, _CardSource(), DESCRIPTOR, card_delay=0)
+    await _age_cards(session_factory, 25)
+    monkeypatch.setattr(runner, "CARD_REFRESH_PER_PAGE", 2)
+    source = _CardSource()
+    stats = await collect_platform(session_factory, source, DESCRIPTOR, card_delay=0)
+    assert len(source.calls) == 2 and stats.changed == 0  # same card content: no pipeline reset
+    lots = await _lots(session_factory)
+    fresh = [x for x in lots.values() if x.external_id in source.calls]
+    from datetime import UTC, datetime, timedelta
+    assert all(datetime.now(UTC) - datetime.fromisoformat(x.raw["card_fetched_at"]) < timedelta(minutes=5)
+               for x in fresh)
+
+    young = _CardSource()
+    await _age_cards(session_factory, 1)
+    await collect_platform(session_factory, young, DESCRIPTOR, card_delay=0)
+    assert young.calls == []  # cards younger than 24 h are not re-read
+
+
+async def test_a_card_only_change_updates_the_hash_and_resets_the_pipeline(session_factory):
+    await collect_platform(session_factory, _CardSource(), DESCRIPTOR, card_delay=0)
+    before = (await _lots(session_factory))["FX-1001"]
+    async with session_factory() as s, s.begin():
+        row = await s.get(Lot, before.id)
+        row.stage = "scored"
+    await _age_cards(session_factory, 30)
+
+    class NewDeadlineOnCard(_CardSource):
+        async def fetch_card(self, lot):
+            card = await super().fetch_card(lot)
+            return replace(card, payment_text="Оплата изменена в карточке") if lot.external_id == "FX-1001" else card
+
+    stats = await collect_platform(session_factory, NewDeadlineOnCard(), DESCRIPTOR, card_delay=0)
+    after = (await _lots(session_factory))["FX-1001"]
+    assert stats.changed == 1 and after.content_hash != before.content_hash
+    assert after.stage == "collected" and after.payment_text == "Оплата изменена в карточке"

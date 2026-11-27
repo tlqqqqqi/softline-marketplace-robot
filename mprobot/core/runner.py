@@ -12,24 +12,23 @@
 - items are rewritten by position; a match on an item whose content changed (or moved) is deleted
   in the same transaction, so a match never points at a different item;
 - one `runs` row per run (found, new, changed, errors, duration);
-- card enrichment (`supports_card`): `fetch_card` is called only for lots whose LISTING is new or changed
-  (or whose last card attempt failed), outside the page transaction, one request at a time with
-  `card_delay` seconds between them. The stored `content_hash` stays the hash of the listing, so an
-  unchanged listing is a no-op even though the stored fields come from the card. A card error never fails
-  the page: the listing lot is stored with `raw.card_error`, the run's `error_rows` name the lot, and its
-  hash is the listing hash marked "no card", so the next run retries the card without resetting the
-  pipeline; a RateLimitError stops card requests for the rest of the page.
+- card enrichment (`supports_card`), outside the page transaction, one request at a time with `card_delay`
+  seconds between them: a lot whose LISTING is new or changed (fingerprint in `raw.listing_hash`) gets its
+  card read; an unchanged listing's card is re-read when older than 24 h (`raw.card_fetched_at`), at most
+  5 per page. `content_hash` is the hash of the enriched material fields, so a card-only change re-runs
+  the pipeline; a lot not re-read keeps its stored row (no-op). A card error never fails the page: it is
+  kept in `raw.card_error` and in the run's `error_rows`; a new/changed lot is stored from the listing,
+  an unchanged one keeps its stored version. A RateLimitError stops card requests for the rest of the page.
 """
 
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -44,6 +43,10 @@ logger = logging.getLogger(__name__)
 
 MAX_ERROR_ROWS = 100
 CARD_DELAY_SECONDS = 1.0
+CARD_MAX_AGE = timedelta(hours=24)  # an unchanged listing's card is re-read after this
+CARD_REFRESH_PER_PAGE = 5  # at most this many age-based card refreshes per page
+LISTING_HASH_KEY = "listing_hash"  # raw: fingerprint of the listing the card was read for
+CARD_FETCHED_KEY = "card_fetched_at"  # raw: ISO time of the last successful card read
 
 
 @dataclass
@@ -156,35 +159,54 @@ async def mark_kp_stale(session: AsyncSession, lot_id: int) -> None:
     )
 
 
-def no_card_hash(listing_hash: str) -> str:
-    """The stored hash of a lot whose card could not be read: differs from the listing hash (retry next run)
-    and is stable while the listing stays the same (no pipeline reset while the card keeps failing)."""
-    return hashlib.sha256(f"{listing_hash}:no-card".encode()).hexdigest()
+def _card_age_ok(raw: dict | None, now: datetime, max_age: timedelta) -> bool:
+    fetched = (raw or {}).get(CARD_FETCHED_KEY)
+    try:
+        return fetched is not None and now - datetime.fromisoformat(fetched) < max_age
+    except (TypeError, ValueError):
+        return False
 
 
 async def enrich_cards(
     session_factory: async_sessionmaker, source: BaseSource, platform: str, lots: list[LotCandidate], *,
     delay: float = CARD_DELAY_SECONDS, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-) -> tuple[list[LotCandidate], dict[str, str], list[dict]]:
-    """Card pages for the new/changed lots of one page. Returns (lots, {external_id: hash to store}, errors)."""
+    now: datetime | None = None, max_age: timedelta = CARD_MAX_AGE, refresh_budget: int | None = None,
+) -> tuple[list[LotCandidate], dict[str, str], list[dict], set[str]]:
+    """Card pages for one page of listing lots.
+
+    Fetched: a lot whose listing is new or changed (listing fingerprint in raw differs), always; a lot with
+    an unchanged listing whose card is missing or older than `max_age`, at most `refresh_budget` per page.
+    The stored hash is the hash of the ENRICHED material fields, so a card-only change (items, documents,
+    deadline, НМЦ) invalidates the pipeline like a listing change. A lot not fetched keeps its stored hash
+    (no-op). Returns (lots, {external_id: hash to store}, errors, ids whose raw must be written even when
+    the hash is unchanged)."""
+    now = now or _now()
+    if refresh_budget is None:
+        refresh_budget = CARD_REFRESH_PER_PAGE
     ids = [lot.external_id for lot in lots]
     async with session_factory() as session:
-        stored = dict((await session.execute(
-            select(Lot.external_id, Lot.content_hash).where(Lot.platform == platform, Lot.external_id.in_(ids))
-        )).all()) if ids else {}
+        stored = {r.external_id: r for r in (await session.execute(
+            select(Lot.external_id, Lot.content_hash, Lot.raw).where(
+                Lot.platform == platform, Lot.external_id.in_(ids))
+        )).all()} if ids else {}
     out: list[LotCandidate] = []
     digests: dict[str, str] = {}
     errors: list[dict] = []
+    refresh_raw: set[str] = set()
     fetched = 0
     limited: str | None = None
     for lot in lots:
         listing = content_hash(lot)
-        digests[lot.external_id] = listing
-        if stored.get(lot.external_id) == listing:
-            out.append(lot)
-            continue
-        error = limited
-        if error is None:
+        row = stored.get(lot.external_id)
+        row_raw = dict(row.raw or {}) if row is not None else {}
+        listing_changed = row is None or row_raw.get(LISTING_HASH_KEY) != listing
+        if not listing_changed:
+            if _card_age_ok(row_raw, now, max_age) or refresh_budget <= 0 or limited:
+                out.append(lot)
+                digests[lot.external_id] = row.content_hash  # unchanged: no-op
+                continue
+            refresh_budget -= 1
+        if limited is None:
             if fetched:
                 await sleep(delay)
             fetched += 1
@@ -192,25 +214,37 @@ async def enrich_cards(
                 card = await source.fetch_card(lot)
                 if (card.platform, card.external_id) != (lot.platform, lot.external_id):
                     raise ValueError("card returned another lot")
+                card = replace(card, raw={**(card.raw or {}), LISTING_HASH_KEY: listing,
+                                          CARD_FETCHED_KEY: now.isoformat()})
                 out.append(card)
+                digests[lot.external_id] = content_hash(card)
+                refresh_raw.add(lot.external_id)
                 continue
             except RateLimitError as exc:
                 error = limited = f"RateLimitError: {exc}"[:300]
             except Exception as exc:  # noqa: BLE001 - a card never fails the page
                 error = f"{type(exc).__name__}: {exc}"[:300]
+        else:
+            error = limited
         logger.warning("card %s/%s: %s", platform, lot.external_id, error)
         errors.append({"external_id": lot.external_id, "error": f"card: {error}"})
-        out.append(replace(lot, raw={**(lot.raw or {}), "card_error": error}))
-        digests[lot.external_id] = no_card_hash(listing)
-    return out, digests, errors
+        if listing_changed:  # store the listing as is; the card is retried on the refresh cadence
+            out.append(replace(lot, raw={**(lot.raw or {}), LISTING_HASH_KEY: listing, "card_error": error}))
+            digests[lot.external_id] = listing
+        else:  # keep the stored (enriched) version, note the failed refresh
+            out.append(replace(lot, raw={**row_raw, "card_error": error}))
+            digests[lot.external_id] = row.content_hash
+        refresh_raw.add(lot.external_id)
+    return out, digests, errors, refresh_raw
 
 
 async def upsert_page(
     session: AsyncSession, platform: str, lots: list[LotCandidate], extractor: str, now: datetime,
-    digests: Mapping[str, str] | None = None,
+    digests: Mapping[str, str] | None = None, refresh_raw: set[str] | frozenset[str] = frozenset(),
 ) -> tuple[int, int]:
     """Upsert one page's lots inside the caller's transaction. Returns (new, changed).
-    `digests` overrides the content hash per external_id (card-enriched lots keep their listing hash)."""
+    `digests` overrides the content hash per external_id (card enrichment); `refresh_raw` ids get their raw
+    rewritten even when the hash is unchanged (card fetch time, card errors)."""
     by_id: dict[str, LotCandidate] = {}
     for lot in lots:
         if lot.platform != platform:
@@ -243,6 +277,8 @@ async def upsert_page(
             continue
         row.last_seen_at = now
         if row.content_hash == digest:
+            if external_id in refresh_raw:
+                row.raw = lot.raw
             continue
         for key, value in _lot_fields(lot, digest, extractor, now).items():
             setattr(row, key, value)
@@ -297,16 +333,17 @@ async def collect_platform(
     try:
         async for page in source.iter_pages(cursor):
             lots = source.parse(page)
-            batch, digests = list(lots), None
+            batch, digests, refresh_raw = list(lots), None, set()
             if source.supports_card:
-                batch, digests, card_errors = await enrich_cards(
+                batch, digests, card_errors, refresh_raw = await enrich_cards(
                     session_factory, source, descriptor.id, batch, delay=card_delay, sleep=sleep)
                 for detail in card_errors:
                     if len(error_rows) < MAX_ERROR_ROWS:
                         error_rows.append({"page": page.page_number, **detail})
             now = _now()
             async with session_factory() as session, session.begin():
-                new, changed = await upsert_page(session, descriptor.id, batch, extractor, now, digests)
+                new, changed = await upsert_page(session, descriptor.id, batch, extractor, now, digests,
+                                                 refresh_raw)
                 if page.next_cursor is not None:
                     await session.execute(
                         update(Platform).where(Platform.name == descriptor.id).values(cursor=page.next_cursor)
