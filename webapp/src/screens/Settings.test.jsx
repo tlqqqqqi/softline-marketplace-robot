@@ -5,111 +5,171 @@ import { mockFetch } from "../test/fetchMock.js";
 import { renderAt } from "../test/render.jsx";
 import { Settings } from "./Settings.jsx";
 
-const body = { fit_threshold: 4, vendor_discounts: { Kaspersky: "15.00", "Dr.Web": "10.00" } };
+const body = { fit_threshold: 4, vendor_discounts: { Kaspersky: "15.00", "Dr.Web": "10.00" },
+  weights: { criteria: "0.5", margin: "0.35", urgency: "0.15" } };
+const at = (path) => renderAt(path, "/settings/:section?", <Settings />);
+const echo = (base) => (c) => ({ body: { ...base, ...c.body } });
+const puts = (calls) => calls.filter((c) => c.method === "PUT").map((c) => c.body);
 
 describe("Настройки", () => {
-  it("edits the threshold and a vendor discount and saves", async () => {
-    const { calls } = mockFetch({ "GET /api/settings": { body }, "PUT /api/settings": (c) => ({ body: c.body }) });
+  it("has a section menu and opens «Отбор и оценка» by default", async () => {
+    mockFetch({ "GET /api/settings": { body } });
+    at("/settings");
+    const menu = await screen.findByRole("navigation", { name: "Разделы настроек" });
+    for (const name of ["Отбор и оценка", "Скидки вендоров", "Почта", "Уведомления", "Аккаунт"]) {
+      expect(within(menu).getByRole("link", { name })).toBeInTheDocument();
+    }
+    expect(within(menu).getByRole("link", { name: "Почта" })).toHaveAttribute("href", "/settings/mail");
+    expect(screen.getByLabelText("Порог соответствия")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Получатели отчёта")).toBeNull();
+  });
+
+  it("switches the panel from the menu", async () => {
+    mockFetch({ "GET /api/settings": { body: { ...body, mail_recipients: [], mail_configured: true } } });
     const user = userEvent.setup();
-    renderAt("/settings", "/settings", <Settings />);
-    const thr = await screen.findByLabelText("Порог соответствия");
-    await user.selectOptions(thr, "5");
-    const k = screen.getByLabelText("Скидка Kaspersky, %");
-    await user.clear(k);
-    await user.type(k, "20");
+    at("/settings");
+    await user.click(await screen.findByRole("link", { name: "Почта" }));
+    expect(await screen.findByLabelText("Получатели отчёта")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Порог соответствия")).toBeNull();
+  });
+
+  it("saves only the threshold and the weights from «Отбор и оценка»", async () => {
+    const { calls } = mockFetch({ "GET /api/settings": { body }, "PUT /api/settings": echo(body) });
+    const user = userEvent.setup();
+    at("/settings/selection");
+    await user.selectOptions(await screen.findByLabelText("Порог соответствия"), "5");
     await user.click(screen.getByRole("button", { name: "Сохранить" }));
-    expect(calls.find((c) => c.method === "PUT").body).toEqual({ fit_threshold: 5, vendor_discounts: { Kaspersky: "20", "Dr.Web": "10.00" } });
+    expect(puts(calls)).toEqual([{ fit_threshold: 5 }]);
     expect(await screen.findByText("Сохранено")).toBeInTheDocument();
-  });
-
-  it("adds a vendor row and removes one", async () => {
-    const { calls } = mockFetch({ "GET /api/settings": { body }, "PUT /api/settings": (c) => ({ body: c.body }) });
-    const user = userEvent.setup();
-    renderAt("/settings", "/settings", <Settings />);
-    await user.click(await screen.findByRole("button", { name: "Удалить Dr.Web" }));
-    await user.type(screen.getByLabelText("Новый вендор"), "Astra");
-    await user.type(screen.getByLabelText("Скидка нового вендора, %"), "12,5");
-    await user.click(screen.getByRole("button", { name: "Добавить" }));
-    expect(screen.getByLabelText("Скидка Astra, %")).toHaveValue("12.5");
+    const m = screen.getByLabelText("Вес маржи");
+    await user.clear(m);
+    await user.type(m, "0,4");
     await user.click(screen.getByRole("button", { name: "Сохранить" }));
-    expect(calls.find((c) => c.method === "PUT").body).toEqual({ fit_threshold: 4, vendor_discounts: { Kaspersky: "15.00", Astra: "12.5" } });
+    expect(puts(calls)[1]).toEqual({ weights: { criteria: "0.5", margin: "0.4", urgency: "0.15" } });
   });
 
-  it("refuses a discount outside 0..100 before sending", async () => {
-    const { calls } = mockFetch({ "GET /api/settings": { body } });
-    const user = userEvent.setup();
-    renderAt("/settings", "/settings", <Settings />);
-    const k = await screen.findByLabelText("Скидка Kaspersky, %");
-    await user.clear(k);
-    await user.type(k, "150");
-    await user.click(screen.getByRole("button", { name: "Сохранить" }));
-    expect(await screen.findByText("Скидка должна быть от 0 до 100%")).toBeInTheDocument();
-    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+  describe("Скидки вендоров", () => {
+    it("adds a vendor and saves at once, with concrete placeholders", async () => {
+      const { calls } = mockFetch({ "GET /api/settings": { body }, "PUT /api/settings": echo(body) });
+      const user = userEvent.setup();
+      at("/settings/vendors");
+      const name = await screen.findByLabelText("Новый вендор");
+      expect(name).toHaveAttribute("placeholder", "Kaspersky");
+      expect(screen.getByLabelText("Скидка нового вендора, %")).toHaveAttribute("placeholder", "12,7");
+      await user.type(name, "Astra");
+      await user.type(screen.getByLabelText("Скидка нового вендора, %"), "12,5");
+      await user.click(screen.getByRole("button", { name: "Добавить" }));
+      expect(puts(calls)).toEqual([{ vendor_discounts: { Kaspersky: "15.00", "Dr.Web": "10.00", Astra: "12.5" } }]);
+      expect(await screen.findByLabelText("Скидка Astra, %")).toHaveValue("12.5");
+    });
+
+    it("removes a vendor and saves at once", async () => {
+      const { calls } = mockFetch({ "GET /api/settings": { body }, "PUT /api/settings": echo(body) });
+      const user = userEvent.setup();
+      at("/settings/vendors");
+      await user.click(await screen.findByRole("button", { name: "Удалить Dr.Web" }));
+      expect(puts(calls)).toEqual([{ vendor_discounts: { Kaspersky: "15.00" } }]);
+      expect(screen.queryByLabelText("Скидка Dr.Web, %")).toBeNull();
+    });
+
+    it("keeps the row when the server refuses the removal", async () => {
+      mockFetch({ "GET /api/settings": { body }, "PUT /api/settings": { status: 500, body: {} } });
+      const user = userEvent.setup();
+      at("/settings/vendors");
+      await user.click(await screen.findByRole("button", { name: "Удалить Dr.Web" }));
+      expect(await screen.findByText("Не удалось сохранить")).toBeInTheDocument();
+      expect(screen.getByLabelText("Скидка Dr.Web, %")).toBeInTheDocument();
+    });
+
+    it("saves an edited discount", async () => {
+      const { calls } = mockFetch({ "GET /api/settings": { body }, "PUT /api/settings": echo(body) });
+      const user = userEvent.setup();
+      at("/settings/vendors");
+      const k = await screen.findByLabelText("Скидка Kaspersky, %");
+      await user.clear(k);
+      await user.type(k, "20");
+      await user.click(screen.getByRole("button", { name: "Сохранить" }));
+      expect(puts(calls)).toEqual([{ vendor_discounts: { Kaspersky: "20", "Dr.Web": "10.00" } }]);
+    });
+
+    it("refuses a discount outside 0..100 before sending", async () => {
+      const { calls } = mockFetch({ "GET /api/settings": { body } });
+      const user = userEvent.setup();
+      at("/settings/vendors");
+      const k = await screen.findByLabelText("Скидка Kaspersky, %");
+      await user.clear(k);
+      await user.type(k, "150");
+      await user.click(screen.getByRole("button", { name: "Сохранить" }));
+      expect(await screen.findByText("Скидка должна быть от 0 до 100%")).toBeInTheDocument();
+      expect(puts(calls)).toEqual([]);
+    });
   });
 
-  it("edits the report recipients, one address per line, and saves them", async () => {
+  describe("Почта", () => {
     const mailBody = { ...body, mail_recipients: ["boss@example.ru"], mail_from: "robot@example.ru", mail_configured: true };
-    const { calls } = mockFetch({ "GET /api/settings": { body: mailBody }, "PUT /api/settings": (c) => ({ body: { ...mailBody, ...c.body } }) });
-    const user = userEvent.setup();
-    renderAt("/settings", "/settings", <Settings />);
-    const box = await screen.findByLabelText("Получатели отчёта");
-    expect(box).toHaveValue("boss@example.ru");
-    expect(screen.getByText("robot@example.ru")).toBeInTheDocument();
-    await user.clear(box);
-    await user.type(box, "a@example.ru{enter}b@example.ru{enter}a@example.ru");
-    await user.click(screen.getByRole("button", { name: "Сохранить" }));
-    expect(calls.find((c) => c.method === "PUT").body).toEqual({ fit_threshold: 4, vendor_discounts: body.vendor_discounts, mail_recipients: ["a@example.ru", "b@example.ru"] });
-  });
 
-  it("refuses a malformed address before sending", async () => {
-    const mailBody = { ...body, mail_recipients: [], mail_from: "robot@example.ru", mail_configured: true };
-    const { calls } = mockFetch({ "GET /api/settings": { body: mailBody } });
-    const user = userEvent.setup();
-    renderAt("/settings", "/settings", <Settings />);
-    await user.type(await screen.findByLabelText("Получатели отчёта"), "not-an-address");
-    await user.click(screen.getByRole("button", { name: "Сохранить" }));
-    expect(await screen.findByText("Некорректный адрес: not-an-address")).toBeInTheDocument();
-    expect(calls.some((c) => c.method === "PUT")).toBe(false);
-  });
+    it("edits the report recipients, one address per line, and saves them", async () => {
+      const { calls } = mockFetch({ "GET /api/settings": { body: mailBody }, "PUT /api/settings": echo(mailBody) });
+      const user = userEvent.setup();
+      at("/settings/mail");
+      const box = await screen.findByLabelText("Получатели отчёта");
+      expect(box).toHaveValue("boss@example.ru");
+      expect(screen.getByText("robot@example.ru")).toBeInTheDocument();
+      await user.clear(box);
+      await user.type(box, "a@example.ru{enter}b@example.ru{enter}a@example.ru");
+      await user.click(screen.getByRole("button", { name: "Сохранить" }));
+      expect(puts(calls)).toEqual([{ mail_recipients: ["a@example.ru", "b@example.ru"] }]);
+    });
 
-  it("sends a test e-mail and shows to whom, or the server's short error", async () => {
-    const mailBody = { ...body, mail_recipients: ["a@example.ru"], mail_from: "robot@example.ru", mail_configured: true };
-    let answer = { body: { sent_to: ["a@example.ru"] } };
-    const { calls } = mockFetch({ "GET /api/settings": { body: mailBody }, "POST /api/mail/test": () => answer });
-    const user = userEvent.setup();
-    renderAt("/settings", "/settings", <Settings />);
-    await user.click(await screen.findByRole("button", { name: "Отправить тестовое письмо" }));
-    expect(await screen.findByText("Тестовое письмо отправлено: a@example.ru")).toBeInTheDocument();
-    expect(calls.filter((c) => c.method === "POST" && c.path === "/api/mail/test")).toHaveLength(1);
-    answer = { status: 429, body: { detail: "Тестовое письмо можно отправлять не чаще раза в 30 секунд" } };
-    await user.click(screen.getByRole("button", { name: "Отправить тестовое письмо" }));
-    expect(await screen.findByText("Тестовое письмо можно отправлять не чаще раза в 30 секунд")).toBeInTheDocument();
-  });
+    it("refuses a malformed address before sending", async () => {
+      const { calls } = mockFetch({ "GET /api/settings": { body: { ...mailBody, mail_recipients: [] } } });
+      const user = userEvent.setup();
+      at("/settings/mail");
+      await user.type(await screen.findByLabelText("Получатели отчёта"), "not-an-address");
+      await user.click(screen.getByRole("button", { name: "Сохранить" }));
+      expect(await screen.findByText("Некорректный адрес: not-an-address")).toBeInTheDocument();
+      expect(puts(calls)).toEqual([]);
+    });
 
-  it("warns when mail is not configured and blocks the test button", async () => {
-    mockFetch({ "GET /api/settings": { body: { ...body, mail_recipients: ["a@example.ru"], mail_from: "", mail_configured: false } } });
-    renderAt("/settings", "/settings", <Settings />);
-    expect(await screen.findByText(/Почта не настроена/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Отправить тестовое письмо" })).toBeDisabled();
-  });
+    it("sends a test e-mail and shows to whom, or the server's short error", async () => {
+      let answer = { body: { sent_to: ["boss@example.ru"] } };
+      const { calls } = mockFetch({ "GET /api/settings": { body: mailBody }, "POST /api/mail/test": () => answer });
+      const user = userEvent.setup();
+      at("/settings/mail");
+      await user.click(await screen.findByRole("button", { name: "Отправить тестовое письмо" }));
+      expect(await screen.findByText("Тестовое письмо отправлено: boss@example.ru")).toBeInTheDocument();
+      expect(calls.filter((c) => c.path === "/api/mail/test")).toHaveLength(1);
+      answer = { status: 429, body: { detail: "Тестовое письмо можно отправлять не чаще раза в 30 секунд" } };
+      await user.click(screen.getByRole("button", { name: "Отправить тестовое письмо" }));
+      expect(await screen.findByText("Тестовое письмо можно отправлять не чаще раза в 30 секунд")).toBeInTheDocument();
+    });
 
-  it("asks to save edited recipients before a test e-mail", async () => {
-    mockFetch({ "GET /api/settings": { body: { ...body, mail_recipients: ["a@example.ru"], mail_from: "r@example.ru", mail_configured: true } } });
-    const user = userEvent.setup();
-    renderAt("/settings", "/settings", <Settings />);
-    await user.type(await screen.findByLabelText("Получатели отчёта"), "{enter}b@example.ru");
-    expect(screen.getByRole("button", { name: "Отправить тестовое письмо" })).toBeDisabled();
-    expect(screen.getByText("Сохраните получателей, чтобы отправить тест")).toBeInTheDocument();
+    it("warns when mail is not configured and blocks the test button", async () => {
+      mockFetch({ "GET /api/settings": { body: { ...mailBody, mail_from: "", mail_configured: false } } });
+      at("/settings/mail");
+      expect(await screen.findByText(/Почта не настроена/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Отправить тестовое письмо" })).toBeDisabled();
+    });
+
+    it("asks to save edited recipients before a test e-mail", async () => {
+      mockFetch({ "GET /api/settings": { body: mailBody } });
+      const user = userEvent.setup();
+      at("/settings/mail");
+      await user.type(await screen.findByLabelText("Получатели отчёта"), "{enter}b@example.ru");
+      expect(screen.getByRole("button", { name: "Отправить тестовое письмо" })).toBeDisabled();
+      expect(screen.getByText("Сохраните получателей, чтобы отправить тест")).toBeInTheDocument();
+    });
   });
 
   describe("Уведомления", () => {
-    const notify = { min_fit: 4, telegram: true, email: true, quiet_start: null, quiet_end: null, days_off: [], urgent_always: true };
+    const notify = { min_fit: 4, telegram: true, email: true, quiet_start: null, quiet_end: null, days_off: [], urgent_always: true,
+      cohort: { mode: "daily", every_hours: 4, times: ["09:00"] } };
     const nBody = { ...body, notify, telegram_configured: true };
 
-    it("shows the stored values and saves the edited notification settings", async () => {
-      const { calls } = mockFetch({ "GET /api/settings": { body: nBody }, "PUT /api/settings": (c) => ({ body: { ...nBody, ...c.body } }) });
+    it("saves only the edited notification fields", async () => {
+      const { calls } = mockFetch({ "GET /api/settings": { body: nBody }, "PUT /api/settings": echo(nBody) });
       const user = userEvent.setup();
-      renderAt("/settings", "/settings", <Settings />);
+      at("/settings/notify");
       const group = await screen.findByRole("radiogroup", { name: "Порог уведомлений" });
       expect(within(group).getByLabelText("4/5 и выше")).toBeChecked();
       await user.click(within(group).getByLabelText("5/5"));
@@ -120,26 +180,66 @@ describe("Настройки", () => {
       await user.click(within(days).getByRole("button", { name: "Вс" }));
       await user.click(within(days).getByRole("button", { name: "Сб" }));
       expect(within(days).getByRole("button", { name: "Сб" })).toHaveAttribute("aria-pressed", "true");
-      expect(within(days).getByRole("button", { name: "Пн" })).toHaveAttribute("aria-pressed", "false");
       await user.click(screen.getByLabelText("Срочные (КП < 24 ч) присылать всегда"));
       await user.click(screen.getByRole("button", { name: "Сохранить" }));
-      expect(calls.find((c) => c.method === "PUT").body).toEqual({
-        fit_threshold: 4, vendor_discounts: body.vendor_discounts,
-        notify: { min_fit: 5, telegram: true, email: false, quiet_start: "22:00", quiet_end: "08:00", days_off: [5, 6], urgent_always: false },
-      });
+      expect(puts(calls)).toEqual([{ notify: { min_fit: 5, email: false, quiet_start: "22:00", quiet_end: "08:00", days_off: [5, 6], urgent_always: false } }]);
     });
 
-    it("does not send notification settings that were not edited", async () => {
-      const { calls } = mockFetch({ "GET /api/settings": { body: nBody }, "PUT /api/settings": (c) => ({ body: { ...nBody, ...c.body } }) });
+    it("sends nothing when nothing was edited", async () => {
+      const { calls } = mockFetch({ "GET /api/settings": { body: nBody } });
       const user = userEvent.setup();
-      renderAt("/settings", "/settings", <Settings />);
+      at("/settings/notify");
       await user.click(await screen.findByRole("button", { name: "Сохранить" }));
-      expect(calls.find((c) => c.method === "PUT").body).toEqual({ fit_threshold: 4, vendor_discounts: body.vendor_discounts });
+      expect(await screen.findByText("Нет изменений")).toBeInTheDocument();
+      expect(puts(calls)).toEqual([]);
+    });
+
+    it("sets the digest to every N hours", async () => {
+      const { calls } = mockFetch({ "GET /api/settings": { body: nBody }, "PUT /api/settings": echo(nBody) });
+      const user = userEvent.setup();
+      at("/settings/notify");
+      const group = await screen.findByRole("radiogroup", { name: "Рассылка" });
+      expect(within(group).getByLabelText("Раз в день в 09:00")).toBeChecked();
+      await user.click(within(group).getByLabelText("Каждые N часов"));
+      const n = screen.getByLabelText("Интервал, часов");
+      await user.clear(n);
+      await user.type(n, "6");
+      await user.click(screen.getByRole("button", { name: "Сохранить" }));
+      expect(puts(calls)).toEqual([{ notify: { cohort: { mode: "every", every_hours: 6, times: ["09:00"] } } }]);
+    });
+
+    it("refuses an interval outside 1..24", async () => {
+      const { calls } = mockFetch({ "GET /api/settings": { body: nBody } });
+      const user = userEvent.setup();
+      at("/settings/notify");
+      await user.click(within(await screen.findByRole("radiogroup", { name: "Рассылка" })).getByLabelText("Каждые N часов"));
+      const n = screen.getByLabelText("Интервал, часов");
+      await user.clear(n);
+      await user.type(n, "30");
+      await user.click(screen.getByRole("button", { name: "Сохранить" }));
+      expect(await screen.findByText("Интервал рассылки: от 1 до 24 часов")).toBeInTheDocument();
+      expect(puts(calls)).toEqual([]);
+    });
+
+    it("sets the digest to given times, up to six", async () => {
+      const { calls } = mockFetch({ "GET /api/settings": { body: nBody }, "PUT /api/settings": echo(nBody) });
+      const user = userEvent.setup();
+      at("/settings/notify");
+      await user.click(within(await screen.findByRole("radiogroup", { name: "Рассылка" })).getByLabelText("В заданное время"));
+      const add = screen.getByRole("button", { name: "Добавить время" });
+      await user.click(add);
+      await user.type(screen.getByLabelText("Время рассылки 2"), "14:30");
+      for (let i = 0; i < 4; i++) await user.click(add);
+      expect(screen.getAllByLabelText(/Время рассылки \d/)).toHaveLength(6);
+      expect(add).toBeDisabled();
+      for (let i = 6; i > 2; i--) await user.click(screen.getByRole("button", { name: "Убрать время " + i }));
+      await user.click(screen.getByRole("button", { name: "Сохранить" }));
+      expect(puts(calls)).toEqual([{ notify: { cohort: { mode: "times", every_hours: 4, times: ["09:00", "14:30"] } } }]);
     });
 
     it("marks Telegram as not configured and disables its toggle", async () => {
       mockFetch({ "GET /api/settings": { body: { ...nBody, telegram_configured: false } } });
-      renderAt("/settings", "/settings", <Settings />);
+      at("/settings/notify");
       expect(await screen.findByText("не настроен")).toBeInTheDocument();
       expect(screen.getByLabelText("Telegram")).toBeDisabled();
     });
@@ -147,11 +247,21 @@ describe("Настройки", () => {
     it("asks for both ends of the quiet hours before sending", async () => {
       const { calls } = mockFetch({ "GET /api/settings": { body: nBody } });
       const user = userEvent.setup();
-      renderAt("/settings", "/settings", <Settings />);
+      at("/settings/notify");
       await user.type(await screen.findByLabelText("Тихие часы с"), "22:00");
       await user.click(screen.getByRole("button", { name: "Сохранить" }));
       expect(await screen.findByText("Укажите начало и конец тихих часов")).toBeInTheDocument();
-      expect(calls.some((c) => c.method === "PUT")).toBe(false);
+      expect(puts(calls)).toEqual([]);
     });
+  });
+
+  it("shows the account and logs out", async () => {
+    const { calls } = mockFetch({ "GET /api/settings": { body }, "GET /api/me": { body: { login: "manager" } }, "POST /api/logout": { body: { ok: true } } });
+    const user = userEvent.setup();
+    at("/settings/account");
+    expect(await screen.findByText("manager")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Выйти" }));
+    expect(calls.some((c) => c.method === "POST" && c.path === "/api/logout")).toBe(true);
+    expect(await screen.findByText("login page")).toBeInTheDocument();
   });
 });

@@ -24,6 +24,13 @@ describe("Исключённые", () => {
     expect(screen.getByText("2 500 000 ₽")).toBeInTheDocument();
   });
 
+  it("drops a reason that only restates the category", async () => {
+    mockFetch({ "GET /api/excluded": { body: { ...body, items: [{ ...mspLot, reason: "Только МСП." }] } } });
+    renderAt("/excluded", "/excluded", <Excluded />);
+    const cell = (await screen.findByText("Только МСП", { selector: ".chip" })).closest("td");
+    expect(within(cell).getAllByText(/Только МСП/i)).toHaveLength(1);
+  });
+
   it("filters by a category chip with counts", async () => {
     const { calls } = mockFetch({ "GET /api/excluded": (call) => ({ body: call.search.includes("category=msp")
       ? { total: 1, items: [mspLot], categories: body.categories } : body }) });

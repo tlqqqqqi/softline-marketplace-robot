@@ -1,7 +1,7 @@
 import React from "react";
 import { Link, useParams } from "react-router";
 import { api, ApiError } from "../app/api.js";
-import { UNKNOWN, countdown, money, mskTime, pct, qty, urgency } from "../app/format.js";
+import { UNKNOWN, countdown, money, mskTime, pct, prettyQuote, qty, sameText, urgency } from "../app/format.js";
 import { Chip, ExtLink, FitBadge, Loadable, Section, StateChip, useLoad } from "../app/ui.jsx";
 import { DealConditions } from "./DealConditions.jsx";
 import { DealDocs } from "./DealDocs.jsx";
@@ -12,11 +12,13 @@ const shownSku = (sku) => (sku && !sku.startsWith("ON-REQUEST-") ? sku : null);
 
 const SOURCE = { listing: "карточка в списке", card: "карточка лота", attachment: "документ", llm: "извлечено ИИ", manual: "вручную" };
 
-function Evidence({ ev }) {
+// The quote is shown only when it adds something to the value next to it; otherwise just its source line.
+export function Evidence({ ev, value }) {
   if (!ev) return null;
-  return <blockquote className="evidence">
-    <span>{ev.quote}</span>
-    <span className="muted"> - {SOURCE[ev.source] || ev.source}{ev.captured_at ? ", " + mskTime(ev.captured_at) : ""}</span>
+  const same = !ev.quote || sameText(ev.quote, value);
+  return <blockquote className={"evidence" + (same ? " evidence-src" : "")}>
+    {!same && <span>{prettyQuote(ev.quote)}</span>}
+    <span className="muted">{same ? "" : " - "}{SOURCE[ev.source] || ev.source}{ev.captured_at ? ", " + mskTime(ev.captured_at) : ""}</span>
     {ev.url && <> <ExtLink href={ev.url}>Источник</ExtLink></>}
   </blockquote>;
 }
@@ -34,7 +36,7 @@ function Facts({ d }) {
       if (k === "nmc") v = d.nmc === null ? null : money(d.nmc, d.currency) + (d.nmc_with_vat === true ? " с НДС" : d.nmc_with_vat === false ? " без НДС" : "");
       return <React.Fragment key={k}>
         <dt>{label}</dt>
-        <dd>{v ?? <span className="muted">{UNKNOWN}</span>}<Evidence ev={d.evidence[k]} /></dd>
+        <dd>{v ?? <span className="muted">{UNKNOWN}</span>}<Evidence ev={d.evidence[k]} value={v} /></dd>
       </React.Fragment>;
     })}
       <dt>Только МСП</dt><dd>{d.msp_only === null ? <span className="muted">{UNKNOWN}</span> : d.msp_only ? "да" : "нет"}</dd>
@@ -49,7 +51,7 @@ function Checks({ title, list }) {
       <span className="check-title">{c.title}</span>
       <StateChip state={c.state} />
       <span className="why">{c.why}</span>
-      <Evidence ev={c.evidence} />
+      <Evidence ev={c.evidence} value={c.why} />
     </li>)}</ul>
   </Section>;
 }

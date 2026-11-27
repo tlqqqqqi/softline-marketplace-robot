@@ -1,6 +1,6 @@
 import React from "react";
 import { api } from "../app/api.js";
-import { money, mskTime } from "../app/format.js";
+import { money, mskTime, sameText } from "../app/format.js";
 import { Chip, ExtLink, Loadable, useLoad } from "../app/ui.jsx";
 
 // «Вернуть в сделки» with the confirm step inline in the row (no window.confirm).
@@ -58,7 +58,8 @@ export function Excluded() {
         <thead><tr><th>Лот</th><th>Причина</th><th className="num">НМЦ</th><th>Дедлайн</th><th>Площадка</th><th></th></tr></thead>
         <tbody>{data.items.map((x) => <tr key={x.lot_id}>
           <td data-label="Лот"><ExtLink href={x.url}>{x.title}</ExtLink></td>
-          <td data-label="Причина"><Chip kind="bad">{x.category_label}</Chip><div className="reason">{x.reason}</div></td>
+          <td data-label="Причина"><div className="reason-cat"><Chip kind="bad">{x.category_label}</Chip></div>
+            {x.reason && !sameText(x.reason, x.category_label) && <div className="reason">{x.reason}</div>}</td>
           <td data-label="НМЦ" className="num">{money(x.nmc)}</td>
           <td data-label="Дедлайн">{mskTime(x.kp_deadline)}</td>
           <td data-label="Площадка">{x.platform}</td>
