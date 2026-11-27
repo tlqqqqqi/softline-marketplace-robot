@@ -1,6 +1,6 @@
 import React from "react";
 import { Link, useParams } from "react-router";
-import { api } from "../app/api.js";
+import { api, ApiError } from "../app/api.js";
 import { UNKNOWN, countdown, kb, money, mskTime, pct, qty, urgency } from "../app/format.js";
 import { Chip, ExtLink, FitBadge, Loadable, Section, StateChip, useLoad } from "../app/ui.jsx";
 
@@ -151,6 +151,12 @@ export function Deal({ pollMs = 3000, pollLimit = 40 }) {
   const { id } = useParams();
   const state = useLoad(() => api.deal(id), [id]);
   const [prices, setPrices] = React.useState({});
+  // the revision the draft was started on: a rebuild that loads a newer one meanwhile must not rebase it
+  const [base, setBase] = React.useState(null);
+  const editPrices = (next) => {
+    if (base == null) setBase(state.data?.quote?.revision ?? null);
+    setPrices(next);
+  };
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState(null);
   usePollWhilePending(id, state, pollMs, pollLimit, setErr);
@@ -158,14 +164,19 @@ export function Deal({ pollMs = 3000, pollLimit = 40 }) {
   async function act(fn) {
     setBusy(true); setErr(null);
     try { await fn(); }
-    catch { setErr("Не удалось выполнить. Попробуйте ещё раз"); }
+    catch (e) {
+      setErr(e instanceof ApiError && e.status === 409
+        ? (e.body?.detail ? e.message + ". " : "КП уже изменено. ") + "Обновите страницу и проверьте цены заново"
+        : "Не удалось выполнить. Попробуйте ещё раз");
+    }
     finally { setBusy(false); }
   }
   const edits = priceEdits(state.data?.quote, prices);
   const save = () => edits.length && act(async () => {
-    const quote = await api.editPrices(id, edits);
+    const quote = await api.editPrices(id, edits, base ?? state.data?.quote?.revision);
     state.setData({ ...state.data, quote, kp_status: "pending" });
     setPrices({});
+    setBase(null);
   });
   const build = () => act(async () => {
     const res = await api.buildKp(id);
@@ -197,6 +208,6 @@ export function Deal({ pollMs = 3000, pollLimit = 40 }) {
         <Margin m={d.margin_detail} />
       </div>
     </div>
-    <Items d={d} prices={prices} setPrices={setPrices} onSave={save} canSave={!busy && edits.length > 0} />
+    <Items d={d} prices={prices} setPrices={editPrices} onSave={save} canSave={!busy && edits.length > 0} />
   </>}</Loadable>;
 }

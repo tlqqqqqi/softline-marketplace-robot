@@ -76,6 +76,40 @@ async def test_a_savepoint_rollback_removes_the_directory_and_the_outer_transact
         assert (await s.execute(select(Quote.status))).scalar_one() == "draft"
 
 
+async def test_a_released_savepoint_keeps_cleanup_armed_until_the_outer_rollback(session_factory, settings):
+    _lot, deal_id = await _seed_committed(session_factory)
+    with pytest.raises(RuntimeError):
+        async with session_factory() as s, s.begin():
+            q = await create_quote(s, deal_id, settings, source="auto")
+            async with s.begin_nested():  # released (committed) - the outer transaction is still open
+                await render.issue_quote(s, q, settings)
+            assert len(_rev_dirs(settings)) == 1
+            raise RuntimeError("caller fails before the outer commit")
+    assert _rev_dirs(settings) == []
+
+
+async def test_a_released_savepoint_then_outer_commit_keeps_the_directory(session_factory, settings):
+    _lot, deal_id = await _seed_committed(session_factory)
+    async with session_factory() as s, s.begin():
+        q = await create_quote(s, deal_id, settings, source="auto")
+        async with s.begin_nested():
+            await render.issue_quote(s, q, settings)
+    assert len(_rev_dirs(settings)) == 1
+    async with session_factory() as s, s.begin():  # a later rollback on the same session factory changes nothing
+        await s.rollback()
+    assert len(_rev_dirs(settings)) == 1
+
+
+async def test_closing_the_session_without_commit_removes_the_directory(session_factory, settings):
+    _lot, deal_id = await _seed_committed(session_factory)
+    s = session_factory()
+    q = await create_quote(s, deal_id, settings, source="auto")
+    await render.issue_quote(s, q, settings)
+    assert len(_rev_dirs(settings)) == 1
+    await s.close()
+    assert _rev_dirs(settings) == []
+
+
 async def test_a_failure_while_recording_the_files_removes_the_directory(db_session, settings, monkeypatch):
     _lot, deal_id = await seed(db_session)
     q = await create_quote(db_session, deal_id, settings, source="auto")
