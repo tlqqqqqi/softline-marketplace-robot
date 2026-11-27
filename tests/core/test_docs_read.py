@@ -96,14 +96,43 @@ async def test_manager_request_reads_an_unpromising_lot_and_is_finished(db_sessi
     assert created_third and third.id != request.id
 
 
-async def test_stale_request_does_not_block_a_new_one(db_session):
+async def test_a_stale_running_read_does_not_block_a_new_one(db_session):
     lot = await _lot(db_session, stage=stages.SCORED, docs=DOCS)
-    old, _ = await docs_read.request_read(db_session, lot, by="jury",
-                                          now=datetime.now(UTC) - docs_read.STALE_AFTER - timedelta(minutes=1))
+    long_ago = datetime.now(UTC) - docs_read.STALE_AFTER - timedelta(minutes=1)
+    old, _ = await docs_read.request_read(db_session, lot, by="jury", now=long_ago)
+    await docs_read.mark_running(db_session, old, now=long_ago)  # a run that crashed: its lease ran out
     new, created = await docs_read.request_read(db_session, lot, by="jury")
     assert created and new.id != old.id
     await db_session.refresh(old)
     assert old.result["status"] == "expired"
+
+
+async def test_a_queued_request_waits_for_pickup_however_long_it_takes(db_session):
+    lot = await _lot(db_session, stage=stages.SCORED, docs=DOCS)
+    await _classified(db_session, lot, payment_days=30, contract_format="customer_template")  # not promising
+    hours_ago = datetime.now(UTC) - timedelta(hours=2)
+    request, _ = await docs_read.request_read(db_session, lot, by="jury", now=hours_ago)
+    again, created = await docs_read.request_read(db_session, lot, by="jury")
+    assert again.id == request.id and not created  # still queued: the same request, not a new one
+    fetch, calls = _fetch_counter()
+    with respx.mock(assert_all_called=False) as mock:
+        mock.post(OPENROUTER_URL).mock(return_value=ok(DOC_ANSWER))
+        await read_docs_stage(db_session, lot, SETTINGS, chain_factory=_factory(_Log()), fetch_texts=fetch,
+                              doc_cache=DocTextCache())
+    assert calls == [lot.id]  # the late pickup still reads, the gate does not decide
+    await db_session.flush()
+    await db_session.refresh(request)
+    assert request.result["status"] == "done"
+
+
+async def test_a_retro_lot_is_gated_at_its_replay_clock(db_session):
+    lot = await _lot(db_session, stage=stages.CLASSIFIED, docs=DOCS)
+    lot.kp_deadline = datetime.now(UTC) - timedelta(days=30)  # long past now, two days ahead of the replay clock
+    lot.raw = {"retro": True, "retro_clock": (lot.kp_deadline - timedelta(days=2)).isoformat()}
+    await _classified(db_session, lot)
+    assert await docs_read.lot_is_promising(db_session, lot, SETTINGS) is True
+    lot.raw = {}
+    assert await docs_read.lot_is_promising(db_session, lot, SETTINGS) is False  # a live lot: H5 fails now
 
 
 async def test_collected_lot_keeps_its_stage_when_requested(db_session):

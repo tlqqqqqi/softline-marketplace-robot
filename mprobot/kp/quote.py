@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.catalog.tier import TIER_CONFIRM, tier_unconfirmed
 from mprobot.config import Settings
+from mprobot.core.clock import lot_clock
 from mprobot.core.locks import lock_lot_chain
 from mprobot.core.stages import analysis_facts
 from mprobot.db.models import Analysis, CatalogSku, Deal, KpFile, Lot, LotItem, Match, Quote, QuoteLine
@@ -246,7 +247,9 @@ async def _write_revision(
     source: str, created_by: str | None, today: date | None,
 ) -> Quote:
     cls = await lot_classification(session, lot.id, lot.content_hash)
-    days, until = validity(today or today_msk(), cls.get("kp_validity_min_days"), settings.kp_default_validity_days)
+    if today is None:  # a retro lot is dated by its replay clock, any other by today (MSK)
+        today = today_msk(lot_clock(lot, datetime.now(UTC)))
+    days, until = validity(today, cls.get("kp_validity_min_days"), settings.kp_default_validity_days)
     revision = (await session.execute(
         select(func.coalesce(func.max(Quote.revision), 0)).where(Quote.deal_id == deal.id)
     )).scalar_one() + 1

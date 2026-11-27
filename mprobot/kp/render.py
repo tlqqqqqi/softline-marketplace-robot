@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.catalog.load import ON_REQUEST_SKU_PREFIX
 from mprobot.config import Settings
+from mprobot.core.clock import lot_clock
 from mprobot.db.models import Deal, KpFile, Lot, Quote
 from mprobot.kp.pdf import PdfUnavailable, convert_to_pdf
 from mprobot.kp.quote import (
@@ -207,7 +208,7 @@ async def build_document(session: AsyncSession, quote: Quote, *, issued_on: date
                             vat=ln.line_vat, exempt=ln.vat_mode == "exempt"))
     created = quote.created_at or datetime.now(UTC)
     return KpDocument(
-        customer=lot.customer_name, issued_on=issued_on or created.astimezone(MSK).date(),
+        customer=lot.customer_name, issued_on=issued_on or lot_clock(lot, created).astimezone(MSK).date(),
         valid_until=quote.valid_until, payment=payment_terms_text(cls), delivery=delivery_terms_text(cls),
         lines=lines, total=quote.total_with_vat, vat_total=quote.vat_total,
     )
@@ -259,15 +260,8 @@ async def _check_issuable(session: AsyncSession, quote: Quote, deal: Deal, lot: 
 
 
 def kp_clock(lot: Lot, now: datetime) -> datetime:
-    """The moment the КП deadline is judged at: a retro lot (a past purchase replayed by `mprobot.retro`) keeps the
-    rule clock of its replay in raw.retro_clock, so its КП is built as it would have been then; any other lot: now."""
-    raw = lot.raw if isinstance(lot.raw, dict) else {}
-    if raw.get("retro") and isinstance(raw.get("retro_clock"), str):
-        try:
-            return datetime.fromisoformat(raw["retro_clock"])
-        except ValueError:
-            return now
-    return now
+    """The moment the КП is judged and dated at (`core.clock.lot_clock`): the replay clock for a retro lot."""
+    return lot_clock(lot, now)
 
 
 def _check_deadline(lot: Lot, now: datetime) -> None:

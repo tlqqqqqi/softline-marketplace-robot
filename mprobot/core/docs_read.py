@@ -10,7 +10,7 @@
    back to `classified` (attempts reset). The worker's read_docs step then reads it whatever the gate says,
    and match + score + kp run again as after any read (re-score). `run_requested` does the same read at
    once for queued requests, for the worker to call between platforms (as with requested КП).
-   Idempotent: while a request is queued or running (and younger than `STALE_AFTER`) a new click returns it.
+   Idempotent: while a request is queued, or running within its `STALE_AFTER` lease, a new click returns it.
 
 Documents are read in memory / a temp dir by `docs_text` and never kept; only facts and verified quotes are
 stored (the `read_docs` analysis).
@@ -27,6 +27,7 @@ from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from mprobot.core import stages
+from mprobot.core.clock import lot_clock
 from mprobot.core.score import (
     CRITERIA_CODES,
     FAIL,
@@ -70,7 +71,7 @@ async def lot_is_promising(session: AsyncSession, lot: Lot, settings: Any, now: 
     from mprobot.core.rule_config import load_rule_config
     from mprobot.core.stage_rules import _facts, _items
 
-    now = now or datetime.now(UTC)
+    now = now or lot_clock(lot, datetime.now(UTC))  # a retro lot: H5 at its replay clock
     cfg = await load_rule_config(session, settings)
     items = await _items(session, lot)
     view = LotView.from_row(lot, items)
@@ -95,8 +96,12 @@ def _when(value: Any) -> datetime | None:
 
 
 def is_open(row: Analysis | None, now: datetime | None = None) -> bool:
-    """A queued or running request that is not stale (a crashed run never blocks a new click)."""
-    if row is None or (row.result or {}).get("status") not in OPEN:
+    """A queued request (open until the worker claims it, however long the queue is) or a running one whose
+    lease (`STALE_AFTER` from its start) has not run out: a crashed run never blocks a new click."""
+    status = (row.result or {}).get("status") if row is not None else None
+    if status == "queued":
+        return True
+    if status != "running":
         return False
     since = _when(row.result.get("started_at")) or _when(row.result.get("requested_at")) or row.created_at
     return since is None or (now or datetime.now(UTC)) - since < STALE_AFTER

@@ -1,5 +1,6 @@
 """Retro ingest: a past СберB2B need (the jury's lot 43005583) through the whole pipeline, LLM and catalog stubbed."""
 
+import tempfile
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -22,7 +23,8 @@ from mprobot.web import views
 FIX = Path(__file__).resolve().parents[1] / "fixtures" / "sberb2b"
 NEED = "e942be4d-169d-436a-acb6-ad100d096d39"
 GOODS = "https://sberb2b.ru/request/api/a47d53e2-f459-4118-af4a-493166b70de7/get-from-description-goods-items/customer"
-SETTINGS = Settings(_env_file=None, openrouter_api_key="sk-test")
+# КП files go to a temp dir, never into the checkout
+SETTINGS = Settings(_env_file=None, openrouter_api_key="sk-test", data_dir=tempfile.mkdtemp(prefix="retro-kp-"))
 
 # the classifier sees the card texts; payment and contract here are deliberately vague: the card facts decide
 CLS = {

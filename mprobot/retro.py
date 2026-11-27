@@ -16,9 +16,12 @@ the deal: met x/5, every check with its state, the КП status or why there is n
 Honesty: the rule clock is moved and stored in raw.retro_clock; the КП deadline of a retro lot is judged at that
 clock too (`kp.render.kp_clock`), so the whole chain up to the КП files runs as it would have then. Only a 5/5 deal
 gets an automatic КП. Retro lots are marked «ретро» everywhere and never mailed (their real deadline has passed).
-Isolation: the ingest commits the lot parked in `review` (the worker runs no step on it), then the pipeline runs
-in ONE transaction that holds the lot row lock (the worker's SKIP LOCKED passes it by); a failure rolls the run
-back and is printed. Retro deals carry `retro: true` in the API (badge «ретро» in the web app) and, with their
+Isolation: a need that is already a LIVE lot (same platform + external id, not retro) is refused unless `--force`.
+A new need is first committed as a lot parked in `review` (the worker runs no step on it); an existing one is not
+touched before the replay. The card upsert, a fresh match of every item (older matches are deleted: a replay
+re-decides them) and every step then run in ONE transaction that holds the lot row lock (the worker's SKIP LOCKED
+passes it by); a failure rolls the whole run back, the existing lot, deal and quotes stay as they were, and the
+error is printed. Retro deals carry `retro: true` in the API (badge «ретро» in the web app) and, with their
 deadline passed, never reach the daily mail or Telegram.
 """
 
@@ -32,16 +35,17 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from mprobot.config import Settings
 from mprobot.core import stages
+from mprobot.core.models import LotCandidate
 from mprobot.core.runner import ensure_platform, upsert_page
 from mprobot.core.score import CRITERIA_CODES, HARD_CODES
 from mprobot.core.stage_llm import classify_stage, match_stage, read_docs_stage
 from mprobot.core.stage_rules import hardfilter_stage, prefilter_stage, score_stage
-from mprobot.db.models import Deal, Lot, Quote
+from mprobot.db.models import Deal, Lot, LotItem, Match, Quote
 from mprobot.kp import stage as kp_stage
 from mprobot.sources.platforms._shared import MSK
 from mprobot.sources.platforms.utp_sbast import DESCRIPTOR, UtpSbastSource
@@ -75,8 +79,20 @@ class RetroResult:
     reference: bool = False  # in the public showcase «Идеальные заявки»
 
 
-async def _ingest(sf: async_sessionmaker, source: UtpSbastSource, ident: str, reference: bool = False) -> int:
-    lot = await source.fetch_need(ident, retro=True)
+class RetroCollision(RuntimeError):
+    """The need is already a live (not retro) lot: a replay would overwrite it."""
+
+
+async def _existing(sf: async_sessionmaker, platform: str, external_id: str) -> Lot | None:
+    async with sf() as session:
+        return (await session.execute(select(Lot).where(
+            Lot.platform == platform, Lot.external_id == external_id))).scalar_one_or_none()
+
+
+async def _ingest(sf: async_sessionmaker, source: UtpSbastSource, lot: LotCandidate) -> int:
+    """Insert a NEW lot parked in `review` and commit it (llm_calls and analyses written on their own
+    connections need the row). An existing row is not touched here: `_pipeline` upserts it in its own
+    transaction, so a failed replay leaves it as it was."""
     now = datetime.now(UTC)
     async with sf() as session, session.begin():
         await ensure_platform(session, DESCRIPTOR)
@@ -84,20 +100,39 @@ async def _ingest(sf: async_sessionmaker, source: UtpSbastSource, ident: str, re
         row = (await session.execute(select(Lot).where(
             Lot.platform == source.name, Lot.external_id == lot.external_id).with_for_update(key_share=True)
         )).scalar_one()
-        row.raw = {**(row.raw or {}), **lot.raw, "retro": True, **({"reference": True} if reference else {})}
+        row.raw = {**(row.raw or {}), **lot.raw, "retro": True}
         row.stage = PARKED
-        row.stage_error = None
-        row.stage_attempts = 0
         return row.id
 
 
+async def _prepare(sf: async_sessionmaker, source: UtpSbastSource, ident: str, force: bool) -> tuple[int, LotCandidate]:
+    lot = await source.fetch_need(ident, retro=True)
+    row = await _existing(sf, source.name, lot.external_id)
+    if row is None:
+        return await _ingest(sf, source, lot), lot
+    if (row.raw or {}).get("retro") is not True and not force:
+        raise RetroCollision(
+            f"закупка {source.name}/{lot.external_id} уже есть как живой лот (id {row.id}, не ретро): "
+            "ретро-прогон перезаписал бы её; повторите с --force, если это и нужно")
+    return row.id, lot
+
+
 async def _pipeline(sf: async_sessionmaker, settings: Settings, lot_id: int, hours_after: float,
+                    card: LotCandidate | None = None, source: UtpSbastSource | None = None, reference: bool = False,
                     **seams) -> datetime:
-    """All steps in one transaction under the lot lock; returns the rule clock used."""
+    """The card upsert and all steps in ONE transaction under the lot lock; returns the rule clock used.
+    Any failure rolls everything back: the lot, its items, matches, deal and quotes stay as they were."""
     llm = {"chain_factory": seams.get("chain_factory")}
     async with sf() as session, session.begin():
         lot = (await session.execute(
             select(Lot).where(Lot.id == lot_id).with_for_update(key_share=True))).scalar_one()
+        if card is not None and source is not None:
+            marked = {"reference": True} if (lot.raw or {}).get("reference") is True else {}  # a rerun keeps it
+            await upsert_page(session, source.name, [card], f"{DESCRIPTOR.id}@v{source.parser_version}",
+                              datetime.now(UTC), refresh_raw={card.external_id})
+            lot.raw = {**(lot.raw or {}), **card.raw, **marked}
+        if reference:
+            lot.raw = {**(lot.raw or {}), "reference": True}
         if lot.published_at is None:
             raise ValueError("у закупки нет даты публикации: ретро-часы не выставить")
         clock = retro_clock(lot.published_at, hours_after)
@@ -105,6 +140,9 @@ async def _pipeline(sf: async_sessionmaker, settings: Settings, lot_id: int, hou
         lot.stage = stages.COLLECTED
         lot.hard_checks = {}
         lot.excluded_reason = None
+        # a replay re-decides every match: one kept from an older matcher would hide a newer rule's answer
+        item_ids = select(LotItem.id).where(LotItem.lot_id == lot.id).scalar_subquery()
+        await session.execute(delete(Match).where(Match.lot_item_id.in_(item_ids)))
 
         async def match(s, row, st):
             before = row.stage
@@ -170,14 +208,17 @@ async def _describe(sf: async_sessionmaker, result: RetroResult) -> None:
 
 
 async def run_retro(sf: async_sessionmaker, settings: Settings, source: UtpSbastSource, idents: Sequence[str], *,
-                    hours_after: float = 1.0, reference: bool = False, **seams) -> list[RetroResult]:
-    """Ingest and run every need; one need's failure is reported and the others go on."""
+                    hours_after: float = 1.0, reference: bool = False, force: bool = False,
+                    **seams) -> list[RetroResult]:
+    """Ingest and run every need; one need's failure is reported and the others go on. A need that is already a
+    live (not retro) lot is refused unless `force`."""
     out = []
     for ident in idents:
         result = RetroResult(ident=str(ident))
         try:
-            result.lot_id = await _ingest(sf, source, ident, reference)
-            result.clock = await _pipeline(sf, settings, result.lot_id, hours_after, **seams)
+            result.lot_id, card = await _prepare(sf, source, ident, force)
+            result.clock = await _pipeline(sf, settings, result.lot_id, hours_after, card=card, source=source,
+                                           reference=reference, **seams)
             await _describe(sf, result)
         except Exception as exc:  # noqa: BLE001 - reported per need
             log.warning("retro %s: %s: %s", ident, type(exc).__name__, exc)
@@ -259,6 +300,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--hours-after", type=float, default=1.0, help="rule clock = publication + N hours")
     parser.add_argument("--reference", action="store_true",
                         help="show the lots in the public showcase «Идеальные заявки»")
+    parser.add_argument("--force", action="store_true",
+                        help="replay a need that is already a live (not retro) lot, overwriting it")
     args = parser.parse_intermixed_args(argv)
     args.command = "run"
     return args
@@ -292,7 +335,7 @@ async def _main(args: argparse.Namespace) -> int:
     try:
         source = DESCRIPTOR.factory(settings, client)
         results = await run_retro(make_session_factory(engine), settings, source, args.ids,
-                                  hours_after=args.hours_after, reference=args.reference)
+                                  hours_after=args.hours_after, reference=args.reference, force=args.force)
     finally:
         await client.aclose()
         await engine.dispose()
