@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.config import Settings
 from mprobot.core.locks import lock_lot_chain
+from mprobot.core.stages import analysis_facts
 from mprobot.db.models import Analysis, CatalogSku, Deal, KpFile, Lot, LotItem, Match, Quote, QuoteLine
 from mprobot.web.schemas import KpFileOut, QuoteLineOut, QuoteOut
 
@@ -194,7 +195,7 @@ async def lot_classification(session: AsyncSession, lot_id: int, lot_hash: str |
             select(Analysis.result).where(Analysis.lot_id == lot_id, Analysis.task == task)
             .order_by(*order).limit(1)
         )).scalar_one_or_none()
-        for key, value in (row or {}).items():
+        for key, value in analysis_facts(row).items():
             if merged.get(key) is None:
                 merged[key] = value
     return merged

@@ -787,3 +787,19 @@ def test_build_handlers_puts_the_hardfilter_in_front_of_match(tmp_path, monkeypa
     finally:
         sys.modules.pop("lane_match_x", None)
     assert handlers["match"].__wrapped_hook__ == "mprobot.core.stage_rules:hardfilter_stage"
+
+
+async def test_score_stage_reads_read_docs_facts_in_the_stage_shape(db_session):
+    """read_docs_stage stores {"facts": {...}, "docs": [...], "status": ...}: scoring must read the nested facts."""
+    from mprobot.core.stage_rules import score_stage
+    from mprobot.db.models import Analysis, Deal
+
+    lot = await _seed(db_session, classify={**CLASSIFY_OK, "contract_format": None})
+    docs = {"status": "ok", "docs": [], "filled_from_docs": ["contract_format"],
+            "facts": {"tz_complexity": "simple", "contract_format": "supplier_template", "payment_type": "prepay"}}
+    db_session.add(Analysis(lot_id=lot.id, task="read_docs", result=docs, prompt_version="v1", lot_hash="h1"))
+    await db_session.flush()
+    await score_stage(db_session, lot, Settings(_env_file=None), now=NOW)
+    deal = (await db_session.execute(select(Deal))).scalar_one()
+    assert deal.criteria["C3"]["state"] == "pass"
+    assert deal.criteria["C2"]["state"] == "pass" and deal.met == 5

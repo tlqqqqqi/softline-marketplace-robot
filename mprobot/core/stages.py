@@ -63,3 +63,12 @@ STEPS: tuple[Step, ...] = (
 )
 
 STEP_BY_NAME = {step.name: step for step in STEPS}
+
+
+def analysis_facts(result: object) -> dict:
+    """The fact fields of an `analyses.result`: `read_docs` nests them under "facts" (next to docs, status,
+    doc_risks); `classify` keeps them at the top level. Every reader of lot facts goes through this."""
+    if not isinstance(result, dict):
+        return {}
+    nested = result.get("facts")
+    return nested if isinstance(nested, dict) else result

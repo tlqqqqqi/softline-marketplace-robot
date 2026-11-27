@@ -98,7 +98,7 @@ async def _facts(session: AsyncSession, lot: Lot) -> Facts:
     )).scalars().all()
     latest: dict[str, dict] = {}
     for row in rows:
-        latest.setdefault(row.task, row.result if isinstance(row.result, dict) else {})
+        latest.setdefault(row.task, stages.analysis_facts(row.result))
     return Facts.from_analyses(latest.get("classify"), latest.get("read_docs"))
 
 
