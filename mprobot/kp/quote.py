@@ -102,20 +102,40 @@ def _discounted(line: LineInput) -> Decimal:
     return price * (HUNDRED - line.discount_pct) / HUNDRED if line.discount_pct else price
 
 
-def price_problem(line: LineInput) -> str | None:
-    """Why a line cannot be priced, for `quote.note`; None when it can."""
-    label = line.sku or line.name
+@dataclass(frozen=True)
+class LineGap:
+    """One value a line lacks to be priced: `field` is what the manager fills in (qty | vat_mode |
+    unit_price | offer), `reason` the note text after the line label."""
+    field: str
+    reason: str
+    ask: str  # what the deal page tells the manager to do, after «Позиция N: »
+
+
+def line_gaps(line: LineInput) -> list[LineGap]:
+    """Every value the line lacks to be priced (empty = it can be priced). The one rule set behind the
+    quote note, the КП refusal and the deal page checklist (`mprobot.kp.readiness`)."""
+    gaps = []
     if line.qty is None or line.qty <= 0:
-        return f"{label}: количество не указано"
+        gaps.append(LineGap("qty", "количество не указано", "укажите количество"))
     if line.vat is None:
-        return f"{label}: НДС не определён"
-    if line.override_price is not None:
-        return None
-    if line.catalog_price is None:
-        return f"{label}: нет цены"
-    if vat_mode(line.vat, line.price_includes_vat) == "unknown":
-        return f"{label}: не известно, включён ли НДС в цену"
-    return None
+        gaps.append(LineGap("vat_mode", "НДС не определён", "укажите НДС (22% / без НДС)"))
+    if line.override_price is None:
+        if line.catalog_price is None:
+            if line.offer_id is None:
+                gaps.append(LineGap("offer", "нет цены", "товар каталога не подобран - укажите цену"))
+            else:
+                gaps.append(LineGap("unit_price", "нет цены", "нет цены каталога - укажите цену"))
+        elif line.vat is not None and vat_mode(line.vat, line.price_includes_vat) == "unknown":
+            gaps.append(LineGap("unit_price", "не известно, включён ли НДС в цену",
+                                "не известно, включён ли НДС в цену каталога - укажите цену без НДС "
+                                "или выберите «Без НДС»"))
+    return gaps
+
+
+def price_problem(line: LineInput) -> str | None:
+    """Why a line cannot be priced (its first gap), for `quote.note`; None when it can."""
+    gaps = line_gaps(line)
+    return f"{line.sku or line.name}: {gaps[0].reason}" if gaps else None
 
 
 def gross_unit_price(line: LineInput) -> Decimal | None:
@@ -263,23 +283,15 @@ async def _write_revision(
     return quote
 
 
-async def create_quote(
-    session: AsyncSession, deal_id: int, settings: Settings, *, source: str = "auto",
-    created_by: str | None = None, discount_pct: Decimal | None = None, today: date | None = None,
-) -> Quote:
-    """New revision from the deal's lot items, their matches and a catalog price snapshot.
-
-    `source="auto"` (the robot) requires 5/5, a verified match and a full price for every line;
-    `source="manager"` builds a draft whatever is missing, for review.
-    """
-    deal, lot = await lock_deal(session, deal_id)
-    if source == "auto":
-        auto_gate(deal)
+async def item_lines(
+    session: AsyncSession, lot_id: int, discount_pct: Decimal | None = None,
+) -> tuple[list, list[LineInput]]:
+    """The lot's items with their matches and a catalog price snapshot: (rows, pricing input per item)."""
     rows = (await session.execute(
         select(LotItem, Match, CatalogSku)
         .outerjoin(Match, Match.lot_item_id == LotItem.id)
         .outerjoin(CatalogSku, CatalogSku.offer_id == Match.offer_id)
-        .where(LotItem.lot_id == lot.id).order_by(LotItem.position)
+        .where(LotItem.lot_id == lot_id).order_by(LotItem.position)
     )).all()
     lines = [
         LineInput(
@@ -292,6 +304,22 @@ async def create_quote(
         )
         for item, match, sku in rows
     ]
+    return rows, lines
+
+
+async def create_quote(
+    session: AsyncSession, deal_id: int, settings: Settings, *, source: str = "auto",
+    created_by: str | None = None, discount_pct: Decimal | None = None, today: date | None = None,
+) -> Quote:
+    """New revision from the deal's lot items, their matches and a catalog price snapshot.
+
+    `source="auto"` (the robot) requires 5/5, a verified match and a full price for every line;
+    `source="manager"` builds a draft whatever is missing, for review.
+    """
+    deal, lot = await lock_deal(session, deal_id)
+    if source == "auto":
+        auto_gate(deal)
+    rows, lines = await item_lines(session, lot.id, discount_pct)
     if source == "auto":
         unverified = [
             f"{(sku.sku if sku else None) or item.name}: соответствие требует проверки"
@@ -389,7 +417,7 @@ async def edit_prices(
             raise QuoteError(f"позиция {pos}: недопустимая ставка НДС")
     lines = []
     for ln in old:
-        inp = replace(line_input(ln), qty=ln.qty if ln.qty > 0 else None)
+        inp = draft_input(ln)
         if ln.position in prices:
             inp = replace(inp, override_price=money(Decimal(prices[ln.position])))
         if ln.position in qtys:
@@ -412,6 +440,11 @@ def _with_vat(inp: LineInput, vat: Decimal) -> LineInput:
     if vat > 0 and (inp.vat is None or inp.vat == 0):
         basis = None
     return replace(inp, vat=vat, price_includes_vat=basis)
+
+
+def draft_input(ln: QuoteLine) -> LineInput:
+    """A persisted line as input for its next revision (a stored qty 0 is «not given»)."""
+    return replace(line_input(ln), qty=ln.qty if ln.qty > 0 else None)
 
 
 def line_input(ln: QuoteLine) -> LineInput:

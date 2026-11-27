@@ -19,7 +19,7 @@ import logging
 import os
 import re
 import shutil
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -265,7 +265,7 @@ def _check_deadline(lot: Lot, now: datetime) -> None:
 
 async def issue_quote(
     session: AsyncSession, quote: Quote, settings: Settings, *, pdf: bool = True,
-    clock: Callable[[], datetime] = _utcnow,
+    clock: Callable[[], datetime] = _utcnow, progress: Callable[[str], Awaitable[None]] | None = None,
 ) -> list[KpFile]:
     """Render DOCX (+ PDF when LibreOffice is present), store `kp_files`, mark the quote issued.
 
@@ -274,10 +274,11 @@ async def issue_quote(
     price/qty/VAT snapshot, and a lot whose КП deadline has passed. Everything is checked before rendering
     and again under the Lot -> Deal -> Quote locks; the deadline uses a `clock()` read after the last
     query, right before publishing. A refused revision keeps its status and gets the reason in `note`
-    (flushed; kept when the caller commits). Does not commit.
+    (flushed; kept when the caller commits). Does not commit. `progress("docx")` / `progress("pdf")` is
+    awaited once each file is rendered (the deal page progress).
     """
     try:
-        return await _issue(session, quote, settings, pdf=pdf, clock=clock)
+        return await _issue(session, quote, settings, pdf=pdf, clock=clock, progress=progress)
     except QuoteError as exc:
         quote.note = _with_refusal(quote.note, str(exc))
         await session.flush()
@@ -286,6 +287,7 @@ async def issue_quote(
 
 async def _issue(
     session: AsyncSession, quote: Quote, settings: Settings, *, pdf: bool, clock: Callable[[], datetime],
+    progress: Callable[[str], Awaitable[None]] | None = None,
 ) -> list[KpFile]:
     deal = await session.get(Deal, quote.deal_id, populate_existing=True)
     lot = await session.get(Lot, deal.lot_id, populate_existing=True)
@@ -299,9 +301,13 @@ async def _issue(
         docx_path = await asyncio.to_thread(
             render_docx, doc, staging / kp_filename(lot.platform, lot.external_id, lot.customer_name, quote.revision))
         rendered = [("docx", docx_path)]
+        if progress is not None:
+            await progress("docx")
         if pdf:
             try:
                 rendered.append(("pdf", await asyncio.to_thread(convert_to_pdf, docx_path, staging)))
+                if progress is not None:
+                    await progress("pdf")
             except PdfUnavailable as exc:
                 log.warning("КП %s r%s: PDF skipped: %s", deal.id, quote.revision, exc)
 

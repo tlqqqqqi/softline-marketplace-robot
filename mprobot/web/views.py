@@ -21,6 +21,8 @@ from mprobot.db.models import (
     QuoteLine,
     Run,
 )
+from mprobot.kp.progress import kp_progress
+from mprobot.kp.readiness import kp_readiness
 from mprobot.web import schemas as S
 
 HARD_TITLES = {
@@ -198,6 +200,7 @@ async def deal_detail(session: AsyncSession, deal_id: int) -> S.DealDetail | Non
         return None
     deal, lot, title = row
     quote = await current_quote(session, deal.id)
+    missing = await kp_readiness(session, deal.id)
     evidence = {k: e for k, v in (lot.evidence or {}).items() if (e := _evidence(v)) is not None}
     docs = [S.DocOut(name=str(d.get("name") or d.get("url")), url=str(d["url"]))
             for d in (lot.docs or []) if isinstance(d, dict) and d.get("url")]
@@ -210,6 +213,9 @@ async def deal_detail(session: AsyncSession, deal_id: int) -> S.DealDetail | Non
         items=await _items(session, lot.id), margin_detail=_margin(deal, lot),
         quote=await quote_out(session, quote) if quote else None,
         stage=lot.stage, collected_at=lot.first_seen_at, changed_at=lot.changed_at,
+        kp_missing=[S.KpMissingOut(position=m.position, field=m.field, label=m.label, editable=m.editable)
+                    for m in missing],
+        kp_ready=not missing, kp_progress=await kp_progress(session, deal),
     )
 
 

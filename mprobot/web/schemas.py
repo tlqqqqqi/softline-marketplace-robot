@@ -175,6 +175,24 @@ class DealList(_Model):
     min_fit: int
 
 
+class KpMissingOut(_Model):
+    """One value the КП still needs (`mprobot.kp.readiness`): `position` is the line (0-based), None for the
+    deal as a whole; `editable` - it can be filled in on the current draft's line."""
+
+    position: int | None
+    field: str  # qty | vat_mode | unit_price | offer | items | deadline | excluded | quote | deal
+    label: str
+    editable: bool = False
+
+
+class KpProgressOut(_Model):
+    """A requested КП build: queued 5, lines priced 40, DOCX 75, PDF 95, ready 100."""
+
+    state: Literal["queued", "building", "ready", "failed"]
+    pct: int = Field(ge=0, le=100)
+    step: str
+
+
 class DealDetail(DealListItem):
     customer_inn: str | None
     procedure_type: str | None
@@ -194,6 +212,9 @@ class DealDetail(DealListItem):
     stage: str
     collected_at: datetime
     changed_at: datetime | None
+    kp_missing: list[KpMissingOut] = []  # what the КП still needs; empty = it can be built
+    kp_ready: bool = False
+    kp_progress: KpProgressOut | None = None  # while (or after) a requested build runs
 
 
 class ExcludedItem(_Model):

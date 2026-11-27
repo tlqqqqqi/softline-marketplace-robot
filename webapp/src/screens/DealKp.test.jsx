@@ -1,0 +1,80 @@
+import { describe, it, expect } from "vitest";
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { mockFetch } from "../test/fetchMock.js";
+import { renderAt } from "../test/render.jsx";
+import detail from "../fixtures/deal_detail.json";
+import { Deal } from "./Deal.jsx";
+
+const mountFast = () => renderAt("/deals/1", "/deals/:id", <Deal pollMs={5} />);
+
+const VAT_MISSING = { position: 0, field: "vat_mode", label: "Позиция 1: укажите НДС (22% / без НДС)", editable: true };
+const draft = { ...detail.quote, status: "draft", files: [], total_ex_vat: null, vat_total: null, total_with_vat: null,
+  refusal: "Позиция 1: укажите НДС (22% / без НДС)" };
+const notReady = { ...detail, quote: draft, kp_status: "failed", kp_ready: false, kp_missing: [VAT_MISSING] };
+
+describe("КП: чего не хватает и ход сборки", () => {
+  it("lists what is missing, links each item to its line field and disables the button", async () => {
+    mockFetch({ "GET /api/deals/1": { body: notReady } });
+    const user = userEvent.setup();
+    mountFast();
+    const kp = await screen.findByRole("region", { name: "КП" });
+    const list = within(kp).getByRole("group", { name: "Чего не хватает для КП" });
+    const link = within(list).getByRole("link", { name: "Позиция 1: укажите НДС (22% / без НДС)" });
+    expect(within(kp).getByRole("button", { name: "Пересобрать КП" })).toBeDisabled();
+    expect(within(kp).getByText(/Заполните значения из списка/)).toBeInTheDocument();
+    expect(within(kp).getByRole("alert")).toHaveTextContent("КП не выпущено. Причина: Позиция 1: укажите НДС");
+    await user.click(link);
+    expect(screen.getByLabelText("НДС, позиция 1")).toHaveFocus();
+  });
+
+  it("offers to create a draft when no line can be edited yet", async () => {
+    const d = { ...detail, quote: null, kp_status: "none", kp_ready: false, kp_missing: [{ ...VAT_MISSING, editable: false }] };
+    mockFetch({ "GET /api/deals/1": { body: d } });
+    mountFast();
+    const kp = await screen.findByRole("region", { name: "КП" });
+    expect(within(kp).getByRole("button", { name: "Создать черновик КП" })).toBeEnabled();
+    expect(within(kp).queryByRole("link", { name: /Позиция 1/ })).toBeNull();
+    expect(within(kp).getByText("Позиция 1: укажите НДС (22% / без НДС)")).toBeInTheDocument();
+  });
+
+  it("keeps the button disabled when the deadline has passed", async () => {
+    const d = { ...detail, kp_ready: false, kp_missing: [{ position: null, field: "deadline", label: "Срок подачи КП истёк", editable: false }] };
+    mockFetch({ "GET /api/deals/1": { body: d } });
+    mountFast();
+    const kp = await screen.findByRole("region", { name: "КП" });
+    expect(within(kp).getByRole("button", { name: "Пересобрать КП" })).toBeDisabled();
+    expect(within(kp).getByText("Срок подачи КП истёк")).toBeInTheDocument();
+  });
+
+  it("shows the build progress pie while polling, then the download links", async () => {
+    const steps = [
+      { kp_status: "pending", kp_progress: { state: "queued", pct: 5, step: "в очереди" } },
+      { kp_status: "pending", kp_progress: { state: "building", pct: 40, step: "расчёт цены" } },
+      { kp_status: "pending", kp_progress: { state: "building", pct: 75, step: "формирование DOCX" } },
+      { kp_status: "ready", kp_progress: { state: "ready", pct: 100, step: "готово" } },
+    ];
+    let gets = 0, posted = false, hold = true;
+    const seenPct = new Set();
+    mockFetch({
+      "GET /api/deals/1": () => {
+        gets += 1;
+        if (!posted) return { body: { ...detail, quote: null, kp_status: "none", kp_ready: true, kp_missing: [] } };
+        const s = steps[Math.min(gets - 2, hold ? 2 : 3)];
+        return { body: { ...detail, kp_ready: true, kp_missing: [], ...s, quote: s.kp_status === "ready" ? detail.quote : null } };
+      },
+      "POST /api/deals/1/kp": () => { posted = true; return { status: 202, body: { deal_id: 1, kp_status: "pending" } }; },
+    });
+    const user = userEvent.setup();
+    mountFast();
+    await user.click(await screen.findByRole("button", { name: "Сформировать КП" }));
+    expect(screen.getByRole("button", { name: "Сформировать КП" })).toBeDisabled();
+    const bar = await screen.findByRole("progressbar", { name: "Формирование КП" });
+    expect(await screen.findByText("75% - формирование DOCX")).toBeInTheDocument();
+    seenPct.add(bar.getAttribute("aria-valuenow"));
+    hold = false;
+    expect(await screen.findByRole("link", { name: /DOCX/ })).toHaveAttribute("href", "/api/files/kp/1/1.docx");
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(seenPct.has("75")).toBe(true);
+  });
+});
