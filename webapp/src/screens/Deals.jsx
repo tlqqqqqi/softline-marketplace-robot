@@ -4,7 +4,7 @@ import { api } from "../app/api.js";
 import { countdown, money, urgency } from "../app/format.js";
 import { Chip, FitBadge, Loadable, useLoad } from "../app/ui.jsx";
 
-const FILTERS = [[5, "5/5"], [4, "от 4/5"], [3, "от 3/5"], [0, "все"]];
+const FILTERS = [[5, "5/5"], [4, "4/5"], [3, "3/5"], [0, "все"]];
 
 export function Deals() {
   const [minFit, setMinFit] = React.useState(null); // null = server default threshold
