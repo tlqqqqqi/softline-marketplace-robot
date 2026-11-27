@@ -38,7 +38,7 @@ from pydantic import ValidationError
 from mprobot.config import Settings
 from mprobot.llm.calllog import CallLog, LlmCallRecord
 from mprobot.llm.errors import LlmBadOutputError, LlmError, LlmPermanentError, LlmTemporaryError
-from mprobot.llm.providers import OPENROUTER_HOSTS, OpenRouterProvider
+from mprobot.llm.providers import ANYMODEL_HOSTS, OPENROUTER_HOSTS, AnyModelProvider, OpenRouterProvider
 from mprobot.sources.http import make_llm_client, normalize_egress_proxy_url
 
 T = TypeVar("T")
@@ -82,6 +82,7 @@ class LlmChain:
         primary: ModelSpec,
         fallback: ModelSpec | None,
         call_log: CallLog,
+        fallback_provider: OpenRouterProvider | None = None,
         attempts_per_model: int = 2,
         timeout: float = 90.0,
         max_tokens: int | None = 4000,
@@ -90,6 +91,7 @@ class LlmChain:
         if attempts_per_model < 1:
             raise ValueError("attempts_per_model must be >= 1")
         self.provider = provider
+        self.fallback_provider = fallback_provider or provider
         self.primary = primary
         self.fallback = fallback
         self.call_log = call_log
@@ -124,7 +126,8 @@ class LlmChain:
                 rec = LlmCallRecord(stage=stage, task=task, lot_id=lot_id, model=spec.model, effort=spec.effort,
                                     attempt=attempt, is_fallback=is_fallback, ok=False)
                 try:
-                    result = await self.provider.complete(
+                    provider = self.provider if spec == self.primary else self.fallback_provider
+                    result = await provider.complete(
                         model=spec.model, messages=messages, schema=schema, schema_name=schema_name,
                         timeout=self.timeout, effort=spec.effort, max_tokens=self.max_tokens,
                     )
@@ -181,6 +184,14 @@ def make_openrouter_client(settings: Settings) -> httpx.AsyncClient:
     )
 
 
+def make_anymodel_client(settings: Settings) -> httpx.AsyncClient:
+    return make_llm_client(
+        ANYMODEL_HOSTS,
+        timeout=settings.llm_timeout_seconds,
+        proxy=normalize_egress_proxy_url(settings.egress_proxy_url),
+    )
+
+
 def make_chain(
     settings: Settings,
     call_log: CallLog,
@@ -193,11 +204,17 @@ def make_chain(
         primary = ModelSpec(settings.llm_model_small, settings.llm_small_effort)
     else:
         primary = ModelSpec(settings.llm_model_big, settings.llm_big_effort)
-    provider = OpenRouterProvider(
+    openrouter = OpenRouterProvider(
         client or make_openrouter_client(settings), api_key=settings.openrouter_api_key.get_secret_value()
     )
+    provider = openrouter
+    anymodel_key = settings.anymodel_api_key.get_secret_value()
+    if role == "big" and anymodel_key:
+        primary = ModelSpec(settings.llm_model_big_anymodel, None)
+        provider = AnyModelProvider(client or make_anymodel_client(settings), api_key=anymodel_key)
     return LlmChain(
         provider,
+        fallback_provider=openrouter,
         primary=primary,
         fallback=ModelSpec(settings.llm_model_fallback, settings.llm_fallback_effort),
         call_log=call_log,

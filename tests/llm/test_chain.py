@@ -12,7 +12,7 @@ from mprobot.config import Settings
 from mprobot.llm.calllog import DbCallLog, MemoryCallLog
 from mprobot.llm.chain import ChainDead, LlmChain, ModelSpec, make_chain
 from mprobot.llm.errors import LlmTemporaryError
-from mprobot.llm.providers import OPENROUTER_URL, OpenRouterProvider
+from mprobot.llm.providers import ANYMODEL_URL, OPENROUTER_URL, AnyModelProvider, OpenRouterProvider
 from mprobot.llm.sanitize import sanitize_text
 
 SCHEMA = {
@@ -130,6 +130,36 @@ def test_make_chain_uses_settings_roles():
     assert small.primary == ModelSpec("google/gemma-4-31b-it", None)
     assert big.primary == ModelSpec("z-ai/glm-5.3-flash", "low")
     assert small.fallback == big.fallback == ModelSpec("google/gemini-4-carbon", "low")
+
+
+def test_big_role_goes_to_anymodel_when_its_key_is_set():
+    s = Settings(_env_file=None, openrouter_api_key="k", anymodel_api_key="am")
+    big = make_chain(s, MemoryCallLog(), role="big")
+    small = make_chain(s, MemoryCallLog(), role="small")
+    assert isinstance(big.provider, AnyModelProvider) and big.primary == ModelSpec("glm/glm-5.3-flash", None)
+    assert type(big.fallback_provider) is OpenRouterProvider
+    assert type(small.provider) is OpenRouterProvider
+
+
+@respx.mock
+async def test_anymodel_primary_openrouter_fallback():
+    am = respx.post(ANYMODEL_URL).respond(402, json={"error": {"code": "insufficient_balance"}})
+    orr = respx.post(OPENROUTER_URL).mock(return_value=_ok({"is_software": True}, model="google/gemini-4-carbon"))
+
+    async def no_sleep(_):
+        return None
+
+    log = MemoryCallLog()
+    chain = LlmChain(AnyModelProvider(httpx.AsyncClient(), api_key="am"),
+                     fallback_provider=OpenRouterProvider(httpx.AsyncClient(), api_key="k"),
+                     primary=ModelSpec("glm/glm-5.3-flash", None), fallback=ModelSpec("google/gemini-4-carbon", "low"),
+                     call_log=log, attempts_per_model=1, timeout=5, max_tokens=500, sleep=no_sleep)
+    value, meta = await _run(chain)
+    assert value is True and meta.is_fallback
+    body = json.loads(am.calls[0].request.content)
+    assert body["model"] == "glm/glm-5.3-flash" and "usage" not in body and "provider" not in body
+    assert "reasoning" not in body and body["response_format"]["type"] == "json_schema"
+    assert json.loads(orr.calls[0].request.content)["model"] == "google/gemini-4-carbon"
 
 
 def test_sanitize_strips_controls_and_caps():

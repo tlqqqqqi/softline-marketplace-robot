@@ -41,8 +41,12 @@ class Settings(BaseSettings):
     # Foreign egress for OpenRouter/Telegram when the host cannot reach them directly; empty = direct.
     egress_proxy_url: str = ""
 
-    # --- LLM (OpenRouter only)
+    # --- LLM (OpenRouter; the big role may go through AnyModel instead)
     openrouter_api_key: SecretStr = SecretStr("")
+    # ANYMODEL_API_KEY set -> the big role (read_docs, pick_sku) runs LLM_MODEL_BIG_ANYMODEL on AnyModel;
+    # the small role and the fallback stay on OpenRouter. Empty = everything on OpenRouter.
+    anymodel_api_key: SecretStr = SecretStr("")
+    llm_model_big_anymodel: str = "glm/glm-5.3-flash"
     llm_model_small: str = "google/gemma-4-31b-it"  # classify, justify
     llm_model_big: str = "z-ai/glm-5.3-flash"  # read_docs, pick_sku
     llm_model_fallback: str = "google/gemini-4-carbon"  # only when the primary does not answer

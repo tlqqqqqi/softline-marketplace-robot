@@ -14,6 +14,8 @@ from mprobot.llm.errors import LlmBadOutputError, LlmPermanentError, LlmRefusalE
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 OPENROUTER_HOSTS = frozenset({"openrouter.ai"})
+ANYMODEL_URL = "https://anymodel.org/v1/chat/completions"
+ANYMODEL_HOSTS = frozenset({"anymodel.org"})
 _MAX_ERROR_CODE_CHARS = 72
 
 
@@ -173,3 +175,27 @@ class OpenRouterProvider:
             tokens_out=_int_or_none(usage.get("completion_tokens")),
             cost_usd=_cost(usage.get("cost")),
         )
+
+
+class AnyModelProvider(OpenRouterProvider):
+    """AnyModel's OpenAI-compatible gateway: the same transport and error handling, a plain OpenAI request body
+    (no OpenRouter `usage` / `provider` routing fields, no reasoning parameter - GLM routes reject it there).
+    AnyModel bills in its own balance tokens, so `cost_usd` stays None."""
+
+    name = "anymodel"
+
+    def __init__(self, client: httpx.AsyncClient, *, api_key: str, url: str = ANYMODEL_URL) -> None:
+        super().__init__(client, api_key=api_key, url=url)
+
+    def __repr__(self) -> str:  # never the key
+        return f"AnyModelProvider(url={self._url!r})"
+
+    def request_body(
+        self, *, model: str, messages: list[dict], schema: dict, schema_name: str,
+        effort: str | None, max_tokens: int | None,
+    ) -> dict:
+        body = super().request_body(model=model, messages=messages, schema=schema, schema_name=schema_name,
+                                    effort=None, max_tokens=max_tokens)
+        body.pop("usage", None)
+        body.pop("provider", None)
+        return body
