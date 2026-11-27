@@ -254,3 +254,42 @@ async def test_on_request_families_do_not_push_bench_skus_out_of_the_top_three(f
             continue
         cands = await shortlist(full_catalog, item, qty, include_on_request=True)
         assert ok & {c.sku for c in cands[:3]}, (case_id, [(c.sku, round(c.score, 3)) for c in cands[:5]])
+
+
+KES_5000_LINE = ("ПО Kaspersky Endpoint Security для бизнеса – Стандартный Russian Edition. 5000+ Node 1 year Renewal "
+                 "License, KL4863RAYFR")
+
+
+async def test_family_of_an_absent_article_outside_the_band_outranks_weak_band_fitting_rows(catalog):
+    # KL4863RAYFR (5000+ nodes) is not in the store: its family is sold only in bands up to 250-499
+    cands = await shortlist(catalog, KES_5000_LINE, 11103, include_on_request=True)
+    top = cands[:3]
+    assert top and all(c.sku.startswith("KL4863RA") for c in top), [(c.sku, c.band_ok, round(c.score, 3))
+                                                                    for c in cands[:6]]
+    assert all(c.band_ok is False for c in top)  # flagged: the manager prices the big band by hand
+
+
+async def test_an_out_of_band_family_row_never_validates_as_a_pass(catalog):
+    from types import SimpleNamespace
+
+    from mprobot.catalog.validate import OfferFacts, validate_pick
+    cands = await shortlist(catalog, KES_5000_LINE, 11103)
+    row = next(c for c in cands if c.sku.startswith("KL4863RA"))
+    facts = OfferFacts.from_row(SimpleNamespace(license_type=row.license_type, term_months=row.term_months,
+                                                min_qty=row.min_qty, max_qty=row.max_qty, name=row.name,
+                                                seats=row.seats, perpetual=row.perpetual, raw={}))
+    assert validate_pick(KES_5000_LINE, 11103, facts).verdict != "pass"
+
+
+async def test_supplemental_named_vendor_rows_do_not_hide_flagged_closest_rows(catalog):
+    # every trigram row misses the band; an unbounded named-vendor row must not erase them
+    await _clone(catalog, "LBW-BC-12M-67-B3", offer_id="named-1", licence_id=None, sku="NAMED-1", vendor="Зюзюка",
+                 vendor_slug="zyuzyuka", name="Зюзюка", min_qty=None, max_qty=None, family="zyuzyuka")
+    cands = await shortlist(catalog, "Продление Dr.Web Desktop Security Suite Комплексная защита + ЦУ 1 год, 67 ПК "
+                                     "Зюзюка", 1)
+    assert any(c.sku == "LBW-BC-12M-67-B3" for c in cands[:3]), [(c.sku, c.band_ok) for c in cands[:5]]
+
+
+async def test_a_vendor_hint_of_the_named_vendor_keeps_its_family_on_top(full_catalog):
+    cands = await shortlist(full_catalog, PASSWORK_LINE, None, vendor_hint="Пассворк", include_on_request=True)
+    assert cands and cands[0].family == "passvork"
