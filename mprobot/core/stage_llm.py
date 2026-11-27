@@ -7,7 +7,9 @@ Outputs read by the next lanes:
 - analyses(task="classify").result = Classification fields + "status" (ok | failed | skipped);
 - analyses(task="read_docs").result = {"status", "facts": merged term fields + complexity flags +
   tz_complexity, "filled_from_docs": [...], "docs": [DocText.ref()], "doc_risks": [...]}; status is ok |
-  no_docs | not_needed | docs_unavailable | failed | skipped. Score reads `facts` as the lot's terms.
+  no_docs | not_needed | docs_unavailable | failed | skipped | skipped_not_promising (the gate in docs_read:
+  only promising lots or a manager request are read). Score reads `facts` as the lot's terms; "quotes" lists the
+  verified quotes [{field, quote, doc_index, name, url}].
 - matches: one row per lot_item (offer_id None = no match; needs_check = manager check).
 - lots.evidence[field] gets {quote, source: llm|attachment, url, captured_at, extractor} for fields that
   had no evidence yet.
@@ -51,7 +53,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from mprobot.config import Settings
-from mprobot.core import stages
+from mprobot.core import docs_read, stages
 from mprobot.core.docs_text import DocText, fetch_doc_texts
 from mprobot.db.models import Analysis, Lot, LotItem, Match
 from mprobot.llm.calllog import DbCallLog
@@ -82,7 +84,7 @@ _MAX_ATTEMPTS = 3
 SHORTLIST_LIMIT = 20
 MAX_MATCH_ITEMS = 30
 MATCH_CALL_BUDGET = 12
-DOC_FETCH_BUDGET_SECONDS = 60.0
+DOC_FETCH_BUDGET_SECONDS = 180.0  # documents come one at a time at the platform rate; 60 s cut slow lots short
 _DOC_CACHE_SIZE = 64
 
 
@@ -282,16 +284,21 @@ async def read_docs_stage(session: AsyncSession, lot: Lot, settings: Settings, *
                           doc_cache: DocTextCache | None = None) -> None:
     cache = DOC_TEXT_CACHE if doc_cache is None else doc_cache
     known = _known_terms(await _latest(session, lot, "classify"))
+    request = await docs_read.open_request(session, lot.id)  # the manager asked: read whatever the gate says
     facts: DocFacts | None = None
     texts: list[DocText] = []
+    quotes: list[dict] = []
     call_id = None
     needs_check = False
     if not lot.docs:
         status = "no_docs"
     elif chain_factory is None and not settings.llm_enabled:
         status = "skipped"
+    elif request is None and not await docs_read.lot_is_promising(session, lot, settings):
+        status = docs_read.SKIPPED_NOT_PROMISING
     else:
-        # tz_complexity comes only from documents, so a lot with docs is always read
+        if request is not None:
+            await docs_read.mark_running(session, request)
         cached = cache.get(lot)
         if cached is None:
             cached = await (fetch_texts or _default_fetch_texts)(lot, settings)
@@ -312,10 +319,15 @@ async def read_docs_stage(session: AsyncSession, lot: Lot, settings: Settings, *
             if facts is not None:
                 _add_evidence(lot, [(e.field, e.quote, readable[e.doc - 1].url) for e in facts.evidence],
                               "attachment", READ_DOCS_SCHEMA_NAME)
+                quotes = [{"field": e.field, "quote": e.quote, "doc_index": readable[e.doc - 1].index,
+                           "name": readable[e.doc - 1].name, "url": readable[e.doc - 1].url}
+                          for e in facts.evidence]
     merged, filled = _merged(known, facts)
     result = {"status": status, "facts": merged, "filled_from_docs": filled, "docs": [t.ref() for t in texts],
-              "doc_risks": facts.risks if facts else [], "needs_check": needs_check}
+              "doc_risks": facts.risks if facts else [], "needs_check": needs_check, "quotes": quotes}
     await _write_analysis(session, lot, "read_docs", result, READ_DOCS_SCHEMA_NAME, call_id)
+    if request is not None:
+        docs_read.finish_request(request, status)
     cache.drop(lot)
     lot.stage = stages.DOCS_READ
 

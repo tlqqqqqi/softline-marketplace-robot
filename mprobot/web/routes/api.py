@@ -15,13 +15,15 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from mprobot.core import docs_read
 from mprobot.core.locks import lock_lot_chain
-from mprobot.db.models import Deal, KpFile, Quote, QuoteLine, User
+from mprobot.db.models import Deal, KpFile, Lot, Quote, QuoteLine, User
 from mprobot.kp.quote import QuoteConflict, QuoteError
 from mprobot.notify import daily, mail, recipients
-from mprobot.web import auth, export, runtime_settings, views
+from mprobot.web import auth, docs_views, export, runtime_settings, views
 from mprobot.web import schemas as S
 
 logger = logging.getLogger("mprobot.web.api")
@@ -199,6 +201,39 @@ async def request_kp(deal_id: int, session: AsyncSession = Depends(get_session))
     deal_row.updated_at = datetime.now(UTC)  # a new request identity (the job rechecks it)
     await session.commit()
     return S.KpRequestOut(deal_id=deal_id, kp_status="pending")
+
+
+async def _deal_lot(session: AsyncSession, deal_id: int) -> Lot:
+    lot = await session.scalar(select(Lot).join(Deal, Deal.lot_id == Lot.id).where(Deal.id == deal_id))
+    if lot is None:
+        raise HTTPException(status_code=404, detail="сделка не найдена")
+    return lot
+
+
+@private.get("/deals/{deal_id}/read-docs", response_model=S.DocsReadOut)
+async def docs_read_status(deal_id: int, session: AsyncSession = Depends(get_session)) -> S.DocsReadOut:
+    return await docs_views.docs_read_out(session, await _deal_lot(session, deal_id))
+
+
+@private.post("/deals/{deal_id}/read-docs", response_model=S.DocsReadOut, status_code=202)
+async def request_docs_read(deal_id: int, user: str = Depends(auth.require_user),
+                            session: AsyncSession = Depends(get_session)) -> S.DocsReadOut:
+    """Queue a read of the lot's documents regardless of the promising-lot gate; the worker reads it and the
+    lot is scored again. Idempotent while a read is queued or running."""
+    await _deal_lot(session, deal_id)
+    await docs_read.set_lock_timeout(session)
+    try:
+        chain = await lock_lot_chain(session, deal_id=deal_id)  # the worker may hold the lot during a read
+    except DBAPIError:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail="лот сейчас обрабатывается, повторите через минуту") from None
+    if chain is None:
+        raise HTTPException(status_code=404, detail="сделка не найдена")
+    if not chain.lot.docs:
+        raise HTTPException(status_code=422, detail="у лота нет документов")
+    await docs_read.request_read(session, chain.lot, by=user)
+    await session.commit()
+    return await docs_views.docs_read_out(session, chain.lot)
 
 
 def _safe_path(data_dir, rel: str) -> Path | None:

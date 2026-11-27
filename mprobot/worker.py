@@ -34,7 +34,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from mprobot.config import Settings, get_settings
-from mprobot.core import stages
+from mprobot.core import docs_read, stages
 from mprobot.core.runner import collect_platform, ensure_platform, record_failed_run
 from mprobot.db.models import Lot, Platform
 from mprobot.db.session import make_engine, make_session_factory
@@ -281,7 +281,13 @@ class Worker:
         await self.run_scheduled()
 
     async def build_requested_kp(self) -> None:
-        """КП a manager asked for are built between platforms and stages, not only at the end of a long tick."""
+        """Document reads and КП a manager asked for run between platforms and stages, not only at the end of a tick."""
+        try:
+            read = await docs_read.run_requested(self.sf, self.settings)
+            if read:
+                logger.info("requested document reads: %s", read)
+        except Exception:  # noqa: BLE001 - a document read problem never stops the tick
+            logger.exception("requested document reads failed")
         try:
             built = await kp_stage.build_pending(self.sf, self.settings)
             if built:

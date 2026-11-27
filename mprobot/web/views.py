@@ -24,6 +24,7 @@ from mprobot.db.models import (
 from mprobot.kp.progress import kp_progress
 from mprobot.kp.readiness import kp_readiness
 from mprobot.web import schemas as S
+from mprobot.web.docs_views import docs_read_out
 
 HARD_TITLES = {
     "H1": "Программное обеспечение",
@@ -217,6 +218,7 @@ async def deal_detail(session: AsyncSession, deal_id: int) -> S.DealDetail | Non
         kp_missing=[S.KpMissingOut(position=m.position, field=m.field, label=m.label, editable=m.editable)
                     for m in missing],
         kp_ready=not missing, kp_progress=await kp_progress(session, deal),
+        docs_read=await docs_read_out(session, lot),
     )
 
 

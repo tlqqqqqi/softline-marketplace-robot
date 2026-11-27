@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 import { api, ApiError } from "../app/api.js";
 import { UNKNOWN, countdown, money, mskTime, pct, qty, urgency } from "../app/format.js";
 import { Chip, ExtLink, FitBadge, Loadable, Section, StateChip, useLoad } from "../app/ui.jsx";
+import { DealDocs } from "./DealDocs.jsx";
 import { Kp } from "./DealKp.jsx";
 
 // a price-on-request family has a placeholder article, not one to show
@@ -36,7 +37,6 @@ function Facts({ d }) {
       </React.Fragment>;
     })}
       <dt>Только МСП</dt><dd>{d.msp_only === null ? <span className="muted">{UNKNOWN}</span> : d.msp_only ? "да" : "нет"}</dd>
-      <dt>Документы</dt><dd>{d.docs.length ? d.docs.map((x) => <div key={x.url}><ExtLink href={x.url}>{x.name}</ExtLink></div>) : <span className="muted">нет</span>}</dd>
     </dl>
   </Section>;
 }
@@ -257,6 +257,7 @@ export function Deal({ pollMs = 3000, pollLimit = 40 }) {
     <div className="grid">
       <div className="col">
         <Facts d={d} />
+        <DealDocs dealId={d.id} initial={d.docs_read} links={d.docs} onDone={state.reload} />
         <Checks title={d.met != null ? `Критерии ${d.met}/5` : "Критерии"} list={d.criteria} />
         <Checks title="Жёсткие фильтры" list={d.hard_checks} />
       </div>

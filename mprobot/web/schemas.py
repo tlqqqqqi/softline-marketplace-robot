@@ -11,8 +11,8 @@ Conventions:
 Endpoints: GET /api/deals?min_fit= -> DealList; GET /api/deals/{id} -> DealDetail;
 GET /api/excluded -> ExcludedList; GET /api/stats -> Stats; GET /api/platforms -> list[PlatformOut];
 PATCH /api/deals/{id}/prices (PriceEdit) and PATCH /api/deals/{id}/lines/{line_id} (LinePriceEdit) -> QuoteOut;
-POST /api/deals/{id}/kp -> KpRequestOut; GET/PUT /api/settings -> SettingsOut; GET /api/files/{id} -> file;
-POST /api/mail/test -> MailTestOut;
+POST /api/deals/{id}/kp -> KpRequestOut; GET/POST /api/deals/{id}/read-docs -> DocsReadOut;
+GET/PUT /api/settings -> SettingsOut; GET /api/files/{id} -> file; POST /api/mail/test -> MailTestOut;
 GET /api/export.xlsx; POST /api/login (LoginIn) -> LoginOut + session cookie; POST /api/logout.
 """
 
@@ -216,6 +216,7 @@ class DealDetail(DealListItem):
     kp_missing: list[KpMissingOut] = []  # what the КП still needs; empty = it can be built
     kp_ready: bool = False
     kp_progress: KpProgressOut | None = None  # while (or after) a requested build runs
+    docs_read: DocsReadOut | None = None  # documents read status, per-document results, facts found
 
 
 class ExcludedItem(_Model):
@@ -414,3 +415,48 @@ class Health(_Model):
 
 
 PriceEdit.model_rebuild()
+
+
+# ---------------------------------------------------------------- documents read (deal page «Документы»)
+
+DocsReadState = Literal["never", "queued", "running", "ok", "failed", "no_docs", "unavailable"]
+
+
+class DocReadOut(_Model):
+    """One attachment of the last read: `error` is a short Russian label (None = read)."""
+
+    name: str
+    url: str
+    kind: str | None = None  # docx | xlsx | pdf | zip | doc | rar | 7z | image | ...
+    ok: bool
+    error: str | None = None  # «формат не поддерживается» | «не скачался» | «пусто» | ...
+    pages: int | None = None
+    truncated: bool = False
+
+
+class DocFactOut(_Model):
+    """A term the read found (payment, contract, ТЗ complexity), with the verified quote when there is one."""
+
+    key: str  # payment | contract | tz_complexity | kp_validity | delivery
+    label: str  # «Оплата»
+    value: str  # Russian phrase, «не раскрыто» when unknown
+    from_docs: bool  # filled from the documents (not from the lot card)
+    quote: str | None = None
+    source_name: str | None = None
+    source_url: str | None = None
+
+
+class DocsReadOut(_Model):
+    """GET/POST /api/deals/{id}/read-docs, and DealDetail.docs_read."""
+
+    state: DocsReadState
+    note: str | None = None  # why there was no read yet («лот не прошёл отбор», ...)
+    requested_at: datetime | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None  # time of the last read
+    docs: list[DocReadOut] = Field(default_factory=list)
+    facts: list[DocFactOut] = Field(default_factory=list)
+    risks: list[str] = Field(default_factory=list)
+
+
+DealDetail.model_rebuild()
