@@ -22,7 +22,8 @@
       "reason": "Постоплата 7 р.д., договор заказчика без особых условий, ТЗ простое, все позиции есть в магазине.",
       "review_required": false,
       "kp_status": "ready",
-      "status": "new"
+      "status": "new",
+      "retro": false
     },
     {
       "id": 2,
@@ -46,7 +47,8 @@
       "reason": "Постоплата 30 дней снижает оценку; формат договора не раскрыт.",
       "review_required": true,
       "kp_status": "none",
-      "status": "new"
+      "status": "new",
+      "retro": true
     }
   ],
   "total": 2,

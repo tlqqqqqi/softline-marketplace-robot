@@ -17,12 +17,15 @@ the lot's CURRENT content hash (older ones are ignored), rule settings. It write
 hardfilter (docs_read, before match; run by the worker in front of the match handler): H1-H5 again with the
 facts classify and read_docs found (kp_only, msp_only, is_software, ...); a conclusive fail excludes the lot
 before any SKU matching is paid for; otherwise it writes lots.hard_checks and leaves the stage as is.
+Card facts: `lots.raw["card_facts"]` (terms a plugin parsed by script from a structured card, e.g. СберB2B payment
+and interaction) win over the LLM facts where they are known; unknown card facts leave the LLM's value.
 Stage: review when a hard check is still unknown or C5 carries a flag (manual price, SKU check):
 the deal is shown, but no automatic КП. Otherwise scored.
 """
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -99,7 +102,11 @@ async def _facts(session: AsyncSession, lot: Lot) -> Facts:
     latest: dict[str, dict] = {}
     for row in rows:
         latest.setdefault(row.task, stages.analysis_facts(row.result))
-    return Facts.from_analyses(latest.get("classify"), latest.get("read_docs"))
+    facts = Facts.from_analyses(latest.get("classify"), latest.get("read_docs"))
+    card = (lot.raw or {}).get("card_facts")
+    if isinstance(card, dict):  # terms read by script from a structured card win over the model's reading
+        facts = Facts.from_analyses(card, dataclasses.asdict(facts))
+    return facts
 
 
 async def _matches(session: AsyncSession, items: list[LotItemRow]) -> list[ItemMatch]:

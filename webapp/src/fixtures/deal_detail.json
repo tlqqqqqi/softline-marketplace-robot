@@ -234,5 +234,6 @@
   },
   "stage": "kp_ready",
   "collected_at": "2030-03-02T08:00:00Z",
-  "changed_at": null
+  "changed_at": null,
+  "retro": false
 }

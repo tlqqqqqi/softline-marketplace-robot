@@ -7,6 +7,7 @@ A plugin owns exactly one platform. The runner drives it through a narrow surfac
 - `parse(page)` - page -> list of `LotCandidate` (pure, no I/O). Use `parse_rows` to get error
   accounting and the parse-drift guard for free;
 - `fetch_card(lot)` - optional enrichment from the lot's card page (default: unchanged lot);
+  `card_needed(lot)` says whether that makes a request (False: no delay before it);
 - `probe()` - health check that reports, never raises.
 
 The plugin never chooses its transport: the registry builds the HTTP client from the module's
@@ -105,6 +106,10 @@ class BaseSource(ABC):
     async def fetch_card(self, lot: LotCandidate) -> LotCandidate:
         """Optional: enrich from the card page. Set `supports_card = True` when overridden."""
         return lot
+
+    def card_needed(self, lot: LotCandidate) -> bool:
+        """False when `fetch_card` makes no request for this lot (the runner then skips the card delay)."""
+        return True
 
     def parse_rows(self, rows: Iterable[Any], parse_one: Callable[[Any], LotCandidate | None]) -> ParsedLots:
         """Apply `parse_one` per row; None = row deliberately skipped (not an error).
