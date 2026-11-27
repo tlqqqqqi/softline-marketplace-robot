@@ -323,3 +323,19 @@ async def test_a_card_only_change_updates_the_hash_and_resets_the_pipeline(sessi
     after = (await _lots(session_factory))["FX-1001"]
     assert stats.changed == 1 and after.content_hash != before.content_hash
     assert after.stage == "collected" and after.payment_text == "Оплата изменена в карточке"
+
+
+async def test_failing_overdue_cards_rotate_to_the_back_of_the_refresh_budget(session_factory, monkeypatch):
+    import mprobot.core.runner as runner
+
+    await collect_platform(session_factory, _CardSource(), DESCRIPTOR, card_delay=0)
+    await _age_cards(session_factory, 25)
+    monkeypatch.setattr(runner, "CARD_REFRESH_PER_PAGE", 1)
+    tried = []
+    for _ in range(3):
+        source = _CardSource(fail={"FX-1001", "FX-1002", "FX-1003"})
+        await collect_platform(session_factory, source, DESCRIPTOR, card_delay=0)
+        tried += source.calls
+    assert sorted(tried) == ["FX-1001", "FX-1002", "FX-1003"]  # each overdue card gets its turn
+    lots = await _lots(session_factory)
+    assert all(lot.raw.get("card_attempt_at") for lot in lots.values())
