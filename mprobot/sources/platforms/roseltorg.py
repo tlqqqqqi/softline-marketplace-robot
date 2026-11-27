@@ -50,6 +50,10 @@ _MSP_RE = re.compile(
     re.I,
 )
 _NEGATION_RE = re.compile(r"\bне\s+(?:является|являются|проводится|распространя\w*|только)\b", re.I)
+# a bare «только среди МСП» counts only next to a participation noun (the procurement, its participants/bids)
+_BARE_MSP_RE = re.compile(r"(?<!не\s)(?:только|исключительно)\s+(?:среди|из\s+числа)\s+" + _MSP, re.I)
+_PARTICIPATION_RE = re.compile(r"участ\w*|закуп\w*|заявк\w*|заявок", re.I)
+_PAYMENT_FIELD_RE = re.compile(r"оплат|аванс|расч[её]т|платеж|платёж", re.I)
 
 
 def msp_restriction(text: str | None) -> bool | None:
@@ -57,8 +61,12 @@ def msp_restriction(text: str | None) -> bool | None:
     if not text:
         return None
     for clause in re.split(r"[.;\n]", text):
-        if _MSP_RE.search(clause) and not _NEGATION_RE.search(clause):
-            return True
+        m = _MSP_RE.search(clause)
+        if not m or _NEGATION_RE.search(clause):
+            continue
+        if _BARE_MSP_RE.fullmatch(m.group(0)) and not _PARTICIPATION_RE.search(clause):
+            continue
+        return True
     return None
 
 
@@ -66,9 +74,13 @@ def doc_url(href: str | None, page_url: str) -> str | None:
     """Resolve a document href against the card; keep https links on the platform's own hosts only."""
     if not href or not href.strip():
         return None
-    url = urljoin(page_url, href.strip())
-    parts = urlsplit(url)
-    return url if parts.scheme == "https" and parts.hostname in ALLOWED_HOSTS else None
+    try:
+        url = urljoin(page_url, href.strip())
+        parts = urlsplit(url)
+        host = parts.hostname
+    except ValueError:  # malformed authority ('https://['): drop the link, never the card
+        return None
+    return url if parts.scheme == "https" and host in ALLOWED_HOSTS else None
 
 
 def _text(node: LexborNode | None) -> str | None:
@@ -220,7 +232,8 @@ class RoseltorgSource(BaseSource):
         if payment:
             evidence["payment_text"] = Evidence(f"Условия оплаты: {payment}", source="card", url=url)
         delivery = _text(tree.css_first(".lot-delivery__text"))
-        msp_only = next((True for v in info.values() if msp_restriction(v)), lot.msp_only)
+        msp_only = next((True for k, v in info.items()
+                         if not _PAYMENT_FIELD_RE.search(k) and msp_restriction(v)), lot.msp_only)
 
         docs = []
         seen: set[str] = set()

@@ -114,3 +114,11 @@ def test_seat_need_keeps_the_interval_and_where_it_came_from():
     assert seat_need("KES на 24 месяца, 150-249 узлов", 1) == SeatNeed(150, 249, True)
     assert seat_need("KES на 24 месяца", 180) == SeatNeed(180, 180, False)
     assert seat_need("KES", None) is None
+
+
+def test_seat_need_keeps_an_explicit_single_seat():
+    assert seat_need("Лицензия Dr.Web на 1 узел", None) == SeatNeed(1, 1, True)
+    assert seat_need("КриптоПро CSP, 1 пользователь", 1) == SeatNeed(1, 1, True)
+    # per-seat units: 20 single-seat licences are 20 seats
+    assert seat_need("КриптоПро CSP на 1 рабочее место", 20) == SeatNeed(20, 20, True)
+    assert seat_band("тариф Продвинутый на 1 учетную запись") is None  # offer names: still a per-unit price

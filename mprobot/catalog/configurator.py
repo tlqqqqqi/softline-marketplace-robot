@@ -295,7 +295,8 @@ async def fetch_all(families: list[ConfiguratorFamily], *, max_requests: int = M
     """Fetch every family within `max_requests` in total, through ONE rate limiter.
 
     Stats per family slug: (offers, requests). Markers: '_blocked' (the store refused; run stopped),
-    '_incomplete' (a refusal, a transport error, or families skipped for lack of budget). Each marker maps
+    '_incomplete' (a refusal, a transport error, families skipped for lack of budget, or a family that spent
+    its share below its known offer count). Each marker maps
     to (count, 0).
     """
     own = client is None
@@ -326,6 +327,11 @@ async def fetch_all(families: list[ConfiguratorFamily], *, max_requests: int = M
                 log.warning("configurator %s stopped: %s", slug, exc)
                 got, used = exc.rows, exc.used
                 problems += 1
+            else:
+                if fam.offer_count and len(got) < fam.offer_count and used >= share:
+                    log.warning("configurator %s: budget of %d requests spent at %d of %d offers",
+                                slug, share, len(got), fam.offer_count)
+                    problems += 1
             left -= used
             rows.extend(got)
             stats[slug] = (len(got), used)

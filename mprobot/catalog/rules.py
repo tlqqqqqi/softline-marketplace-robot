@@ -7,7 +7,7 @@ article normalisation, licence term, licence type, seat band and vendor detectio
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 # Cyrillic look-alikes that appear inside store articles (e.g. 'СBSS1...', 'TLPT00Х86...').
 _LOOKALIKE = str.maketrans("АВСЕНКМОРТХУ", "ABCEHKMOPTXY")
@@ -34,6 +34,7 @@ _PERPETUAL_RE = re.compile(r"бессрочн|perpetual|срок действи�
 class TermInfo:
     months: int | None  # first explicit duration found; None = not stated
     perpetual: bool  # the right itself is perpetual (a stated term then means updates/support)
+    at: int | None = field(default=None, compare=False)  # where that duration starts in the text
 
 
 def _num(token: str) -> int:
@@ -50,8 +51,9 @@ def term_info(text: str) -> TermInfo:
             found.append((m.start(), 12 * n))
     for m in _BARE_YEAR_RE.finditer(text):
         found.append((m.start(), 12))
-    months = min(found)[1] if found else None
-    return TermInfo(months=months, perpetual=bool(_PERPETUAL_RE.search(text)))
+    first = min(found) if found else None
+    return TermInfo(months=first[1] if first else None, perpetual=bool(_PERPETUAL_RE.search(text)),
+                    at=first[0] if first else None)
 
 
 # --- licence type ---------------------------------------------------------------------------------
@@ -87,17 +89,18 @@ def license_type(text: str, *, default: str | None = "new") -> str | None:
 
 # --- seats ----------------------------------------------------------------------------------------
 
-_SEAT_UNITS = (r"пк\b|рабоч\w*\s+мест\w*|рабоч\w*\s+станц\w*|пользовател\w*|узл\w*|устройств\w*|"
+_SEAT_UNITS = (r"пк\b|рабоч\w*\s+мест\w*|рабоч\w*\s+станц\w*|пользовател\w*|узел\b|узл\w*|устройств\w*|"
                r"учетн\w*\s+запис\w*|учётн\w*\s+запис\w*|сотрудник\w*|хост\w*|компьютер\w*|"
                r"ящик\w*|почтов\w*\s+ящик\w*|users?\b|devices?\b|nodes?\b|seats?\b")
 _SEAT_RE = re.compile(r"(?<![\d.,])(\d{1,6})(?:\s*[-–]\s*(\d{1,6}))?\s*(?:шт\.?\s*)?(?:" + _SEAT_UNITS + ")", re.I)
 _BEFORE_SEAT_EXCLUDE = re.compile(r"(?:до|свыше|более|от)\s*$", re.I)
 
 
-def seat_band(text: str) -> tuple[int, int] | None:
+def seat_band(text: str, *, keep_single: bool = False) -> tuple[int, int] | None:
     """Seat count stated in a name or request: 'на 67 ПК' -> (67, 67), 'на 5-9 ПК' -> (5, 9).
 
-    A count of 1 is a per-unit price ('на 1 учетную запись'), not a band, and gives None.
+    In an offer name a count of 1 is a per-unit price ('на 1 учетную запись'), not a band, and gives None;
+    `keep_single=True` (request lines) returns it as (1, 1).
     """
     for m in _SEAT_RE.finditer(text):
         if _BEFORE_SEAT_EXCLUDE.search(text[max(0, m.start() - 8):m.start()]):
@@ -106,7 +109,7 @@ def seat_band(text: str) -> tuple[int, int] | None:
         hi = int(m.group(2)) if m.group(2) else lo
         if hi < lo:
             continue
-        if lo == hi == 1:
+        if lo == hi == 1 and not keep_single:
             continue
         return lo, hi
     return None
@@ -205,8 +208,15 @@ class SeatNeed:
 
 
 def seat_need(item_text: str, qty: float | int | None) -> SeatNeed | None:
-    """A seat count stated in the line ('на 67 рабочих мест') beats the line quantity."""
-    band = seat_band(item_text)
+    """A seat count stated in the line ('на 67 рабочих мест') beats the line quantity.
+
+    An explicit single seat ('на 1 узел') says the line is counted in seats: the need is the line quantity
+    (1 when absent), stated, so a package offer is compared with it instead of left undecided.
+    """
+    band = seat_band(item_text, keep_single=True)
+    if band == (1, 1):
+        n = int(qty) if qty is not None and float(qty) == int(qty) and qty > 0 else 1
+        return SeatNeed(n, n, stated=True)
     if band:
         return SeatNeed(band[0], band[1], stated=True)
     if qty is None:

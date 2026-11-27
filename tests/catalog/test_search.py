@@ -163,3 +163,48 @@ async def test_requested_interval_filters_the_shortlist(catalog):
     banded = [c for c in cands if c.seats is None and c.max_qty is not None]
     assert banded and all(c.min_qty <= 150 and 249 <= c.max_qty for c in banded if c.band_ok)
     assert all(c.band_ok is not False for c in cands)
+
+
+async def test_shortlist_works_on_a_fresh_backend(engine, database_url):
+    # pg_trgm registers its settings only once a trigram function ran in that backend
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from mprobot.db.session import make_engine
+    fresh = make_engine(database_url)
+    try:
+        async with fresh.connect() as conn:
+            session = AsyncSession(bind=conn)
+            assert isinstance(await shortlist(session, "Kaspersky Endpoint Security", 1), list)
+            await session.close()
+    finally:
+        await fresh.dispose()
+
+
+async def _deactivate(session, offer_id: str) -> None:
+    from sqlalchemy import text
+    await session.execute(text("UPDATE catalog_skus SET active = false WHERE offer_id = :o"), {"o": offer_id})
+
+
+async def test_exact_match_of_another_vendor_is_dropped_not_restored(catalog):
+    await _deactivate(catalog, "503598")
+    await _clone(catalog, "KL4210RASDQ", offer_id="clash-5", licence_id=None, vendor_slug="drweb", vendor="X",
+                 active=True)
+    cands = await shortlist(catalog, "Kaspersky KL4210RASDQ, 180 узлов", 180)
+    assert "clash-5" not in {c.offer_id for c in cands}
+    assert cands and all(c.match == "trgm" for c in cands)  # fell through to the fuzzy search
+
+
+async def test_exact_match_outside_the_band_is_not_an_article_hit(catalog):
+    await _deactivate(catalog, "503598")
+    await _clone(catalog, "KL4210RASDQ", offer_id="clash-6", licence_id=None, min_qty=10, max_qty=14, active=True)
+    cands = await shortlist(catalog, "Kaspersky KL4210RASDQ, 180 узлов", 180)
+    assert all(c.match == "trgm" for c in cands)
+
+
+async def test_lone_survivor_of_an_ambiguous_key_is_not_a_certain_hit(catalog):
+    await _clone(catalog, "KL4210RASDQ", offer_id="clash-7", licence_id=None, vendor_slug="drweb", vendor="X")
+    # written with spaces: not the store's literal article, the key is shared by two offers
+    cands = await shortlist(catalog, "Kaspersky KL 4210 RASDQ, 180 узлов", 180)
+    exact = [c for c in cands if c.match != "trgm"]
+    assert [c.offer_id for c in exact] == ["503598"]
+    assert exact[0].match == "exact_ambiguous" and exact[0].score < 1.0

@@ -27,7 +27,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
-from sqlalchemy import func, literal_column, update
+from sqlalchemy import case, func, literal_column, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -137,12 +137,16 @@ def family_values(fam: dict, snapshot: str, now: datetime) -> dict:
 
 
 def collect_values(offer_paths: Iterable[Path], families_path: Path | None, snapshot: str,
-                   now: datetime) -> tuple[list[dict], int]:
+                   now: datetime, sources: set[str] | None = None) -> tuple[list[dict], int]:
+    """Deduplicated column values and the number of family placeholders. `sources` (when given) receives
+    every source the input rows name, taken before deduplication drops a row."""
     by_offer: dict[str, dict] = {}
     offered_families: set[str] = set()
+    sources = sources if sources is not None else set()
     for path in offer_paths:
         for row in read_jsonl(Path(path)):
             values = offer_values(row, snapshot, now)
+            sources.add(values["raw"]["source"])
             by_offer[values["offer_id"]] = values  # a later file (configurator) wins
             offered_families.add(row.get("family_slug"))
     n_offers = len(by_offer)
@@ -150,6 +154,7 @@ def collect_values(offer_paths: Iterable[Path], families_path: Path | None, snap
         for fam in read_jsonl(Path(families_path)):
             if fam.get("on_request") and fam["family_slug"] not in offered_families and fam.get("url"):
                 by_offer.setdefault(fam["url"], family_values(fam, snapshot, now))
+                sources.add(FAMILY_SOURCE)
     return list(by_offer.values()), len(by_offer) - n_offers
 
 
@@ -162,7 +167,8 @@ async def load_catalog(session: AsyncSession, offer_paths: Iterable[Path], famil
     """
     now = now or datetime.now(UTC)
     snapshot = now.isoformat()
-    values, n_fam = collect_values(offer_paths, families_path, snapshot, now)
+    covered: set[str] = set()
+    values, n_fam = collect_values(offer_paths, families_path, snapshot, now, covered)
     stats = LoadStats(offers=len(values) - n_fam, on_request_families=n_fam)
     table = CatalogSku.__table__
     for i in range(0, len(values), BATCH):
@@ -175,12 +181,14 @@ async def load_catalog(session: AsyncSession, offer_paths: Iterable[Path], famil
         flags = (await session.execute(stmt)).scalars().all()
         stats.inserted += sum(1 for f in flags if f)
         stats.updated += sum(1 for f in flags if not f)
-    sources = sorted({v["raw"]["source"] for v in values})
+    sources = sorted(covered)
     if complete and sources:
+        # rows written before `raw.source` existed: family placeholders by their kind, the rest are store rows
+        legacy = case((table.c.raw["kind"].astext == "family_on_request", FAMILY_SOURCE), else_=STORE_SOURCE)
         deactivate = (
             update(table)
             .where(table.c.active.is_(True))
-            .where(func.coalesce(table.c.raw["source"].astext, STORE_SOURCE).in_(sources))
+            .where(func.coalesce(table.c.raw["source"].astext, legacy).in_(sources))
             .where(func.coalesce(table.c.raw["snapshot"].astext, "") != snapshot)
             .values(active=False, raw=table.c.raw.op("||")(func.jsonb_build_object("inactive_since", snapshot)))
             .returning(table.c.id)
