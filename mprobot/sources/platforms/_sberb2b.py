@@ -33,7 +33,7 @@ HOST = "sberb2b.ru"
 NEED_URL = BASE + "/needs/{ident}"
 GOODS_URL = BASE + "/request/api/{nc}/get-from-description-goods-items/customer"
 GOODS_LIMIT = 20
-GOODS_MAX_PAGES = 5
+GOODS_MAX_PAGES = 20  # 400 rows; a longer list is marked raw['goods_incomplete']
 _IDENT_RE = re.compile(r"^(\d{1,12}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$")
 _ATTR_RE = re.compile(r'\s:?need="([^"]+)"')
 _LAWS = {"fl223": "223-ФЗ", "fl44": "44-ФЗ"}
