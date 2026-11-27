@@ -14,6 +14,12 @@ quote totals = sums of the rounded lines):
   rendered, and the automatic path (`source="auto"`) refuses it outright, as it refuses a deal below 5/5
   or a match that needs checking; a manager draft (`source="manager"`) is allowed for review.
 
+Priced down to the НМЦ (owner decision): when scoring passed C5 on our cost although the catalog list price is
+above the НМЦ (the deal's C5 carries `FLAG_NMC_CAPPED`), a new revision built from the catalog gets one line
+discount on every line, the smallest one in 0.01% steps that brings the КП total (with VAT for an НМЦ with VAT, ex
+VAT for one without) to the НМЦ or below; `note` says «цена снижена до НМЦ». An unknown НМЦ VAT basis, a non-RUB
+НМЦ or an unpriced line: no change.
+
 Concurrency: every revision writer locks the lot, the deal and its quotes in the shared order
 Lot -> Deal -> Quote (`mprobot.core.locks`) before choosing the base revision or allocating a new one;
 price edits name the base revision they were made on and get `QuoteConflict` when it is no longer
@@ -25,7 +31,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select, update
@@ -35,6 +41,7 @@ from mprobot.catalog.tier import TIER_CONFIRM, tier_unconfirmed
 from mprobot.config import Settings
 from mprobot.core.clock import lot_clock
 from mprobot.core.locks import lock_lot_chain
+from mprobot.core.score import FLAG_NMC_CAPPED
 from mprobot.core.stages import analysis_facts
 from mprobot.db.models import Analysis, CatalogSku, Deal, KpFile, Lot, LotItem, Match, Quote, QuoteLine
 from mprobot.web.schemas import KpFileOut, QuoteLineOut, QuoteOut
@@ -311,6 +318,35 @@ async def item_lines(
     return rows, lines
 
 
+def _nmc_total(lines: list[LineInput], with_vat: bool) -> Decimal:
+    amounts = [price_line(ln) for ln in lines]
+    return sum((a.line_total if with_vat else a.line_ex_vat for a in amounts), ZERO)
+
+
+def cap_to_nmc(lines: list[LineInput], nmc: Decimal | None, nmc_with_vat: bool | None) -> list[LineInput] | None:
+    """The lines with one discount that brings the КП total to the НМЦ (see the module doc), or None when the
+    lines cannot or need not be capped."""
+    if (nmc is None or nmc <= 0 or nmc_with_vat is None or not lines or _problems(lines)
+            or any(ln.override_price is not None for ln in lines)):
+        return None
+    if _nmc_total(lines, nmc_with_vat) <= nmc:
+        return None
+    base = max((ln.discount_pct or ZERO) for ln in lines)
+    full = _nmc_total([replace(ln, discount_pct=None) for ln in lines], nmc_with_vat)
+    pct = max(base, (HUNDRED * (1 - nmc / full)).quantize(CENT, rounding=ROUND_CEILING))
+    while pct < HUNDRED:
+        capped = [replace(ln, discount_pct=pct) for ln in lines]
+        if _nmc_total(capped, nmc_with_vat) <= nmc:
+            return capped
+        pct += CENT
+    return None
+
+
+def _nmc_capped_by_scoring(deal: Deal) -> bool:
+    c5 = (deal.criteria or {}).get("C5")
+    return isinstance(c5, dict) and FLAG_NMC_CAPPED in (c5.get("flags") or [])
+
+
 async def create_quote(
     session: AsyncSession, deal_id: int, settings: Settings, *, source: str = "auto",
     created_by: str | None = None, discount_pct: Decimal | None = None, today: date | None = None,
@@ -324,6 +360,10 @@ async def create_quote(
     if source == "auto":
         auto_gate(deal)
     rows, lines = await item_lines(session, lot.id, discount_pct)
+    capped = None
+    if _nmc_capped_by_scoring(deal) and (lot.currency or "RUB").upper() in ("RUB", "RUR"):
+        capped = cap_to_nmc(lines, lot.nmc, lot.nmc_with_vat)
+    lines = capped or lines
     if source == "auto":
         unverified = [
             f"{(sku.sku if sku else None) or item.name}: соответствие требует проверки"
@@ -334,8 +374,12 @@ async def create_quote(
         problems = unverified + tiered + _problems(lines) + ([] if lines else ["нет позиций"])
         if problems:
             raise QuoteError("автоматическое КП не построено: " + "; ".join(problems))
-    return await _write_revision(session, deal, lot, lines, settings, source=source, created_by=created_by,
-                                 today=today)
+    quote = await _write_revision(session, deal, lot, lines, settings, source=source, created_by=created_by,
+                                  today=today)
+    if capped:
+        quote.note = "; ".join(p for p in (quote.note, FLAG_NMC_CAPPED) if p)
+        await session.flush()
+    return quote
 
 
 async def auto_line_problems(session: AsyncSession, quote: Quote) -> list[str]:

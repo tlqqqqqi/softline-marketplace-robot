@@ -18,13 +18,17 @@ Headroom = НМЦ ex VAT - offer ex VAT, only when both bases are established: �
 and every taxed line's store basis stated. НМЦ without VAT is used as is; НМЦ with VAT is brought
 to ex VAT by the offer's own VAT mix (nmc * offer_ex / offer_with_vat). Unknown basis, unknown or
 non-RUB НМЦ (the caller passes None) or an incomplete offer -> headroom None.
+
+Priced at the НМЦ (`cap_to_nmc`, owner decision): when the offer at the catalog list price exceeds the НМЦ but our
+cost fits it (cost ex VAT <= НМЦ ex VAT; both bases established), the КП goes at the НМЦ: revenue = НМЦ (ex VAT as
+above), margin = НМЦ ex VAT - cost, headroom 0, `capped_to_nmc` set. Lines keep the list prices.
 """
 
 from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
@@ -160,6 +164,7 @@ class MarginResult:
     # plausible (offer ex VAT, offer with VAT) totals: one when the basis is stated, else the
     # VAT-included reading first and the VAT-on-top reading second
     scenarios: tuple[tuple[Decimal, Decimal], ...] = ()
+    capped_to_nmc: bool = False  # the list price exceeds the НМЦ, the cost fits: priced at the НМЦ
 
     def to_json(self) -> dict:
         def s(v: Decimal | None) -> str | None:
@@ -171,7 +176,7 @@ class MarginResult:
             "offer_with_vat": s(self.offer_with_vat), "discount_pct": s(self.discount_pct),
             "cost_ex_vat": s(self.cost_ex_vat), "margin": s(self.margin), "margin_pct": s(self.margin_pct),
             "nmc_ex_vat": s(self.nmc_ex_vat), "headroom": s(self.headroom), "vat_inferred": self.vat_inferred,
-            "basis_inferred": self.basis_inferred,
+            "basis_inferred": self.basis_inferred, "capped_to_nmc": self.capped_to_nmc,
         }
 
 
@@ -213,4 +218,20 @@ def compute_margin(lines: Sequence[PricedLine], *, complete: bool, nmc: Decimal 
         discount_pct=round2((1 - cost / ex) * 100) if ex else None,
         nmc_ex_vat=nmc_ex, headroom=None if nmc_ex is None else nmc_ex - ex,
         vat_inferred=inferred, lines=tuple(lines), basis_inferred=basis_open, scenarios=tuple(scenarios),
+    )
+
+
+def cap_to_nmc(result: MarginResult, nmc: Decimal | None, nmc_with_vat: bool | None) -> MarginResult:
+    """`result` priced at the НМЦ when its list-price offer exceeds the НМЦ and its cost fits; else unchanged."""
+    if (not result.complete or result.nmc_ex_vat is None or nmc is None or nmc_with_vat is None
+            or result.headroom is None or result.headroom >= 0 or result.cost_ex_vat > result.nmc_ex_vat):
+        return result
+    ex = result.nmc_ex_vat
+    with_vat = round2(nmc) if nmc_with_vat else round2(ex * result.offer_with_vat / result.offer_ex_vat)
+    margin = ex - result.cost_ex_vat
+    return replace(
+        result, offer_ex_vat=ex, vat_total=with_vat - ex, offer_with_vat=with_vat, margin=margin,
+        margin_pct=round2(margin * 100 / ex) if ex else None,
+        discount_pct=round2((1 - result.cost_ex_vat / ex) * 100) if ex else None,
+        headroom=ZERO, capped_to_nmc=True,
     )

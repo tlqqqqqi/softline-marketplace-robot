@@ -11,8 +11,8 @@ A line matched to the nearest quantity band of the right offer (`catalog.tier`) 
 not carry: the checklist asks to confirm that line's price (`unit_price`, editable on a draft) until the manager sets
 one, and the automatic builder and issuer refuse with the same words (`quote.auto_line_problems`).
 
-`kp_notes(session, deal_id)` lists information for the manager that never blocks the КП (none at present: the tier
-note became the price confirmation above); the API keeps the field.
+`kp_notes(session, deal_id)` lists information for the manager that never blocks the КП: a draft priced down to the
+НМЦ (`quote.cap_to_nmc`) gets a deal-wide note «цена снижена до НМЦ».
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.catalog.tier import TIER_CONFIRM, tier_unconfirmed
 from mprobot.core import stages
+from mprobot.core.score import FLAG_NMC_CAPPED
 from mprobot.db.models import Deal, Lot, Match, Quote
 from mprobot.kp.quote import LineInput, current_quote, draft_input, item_lines, line_gaps, quote_lines
 from mprobot.kp.render import kp_clock
@@ -81,5 +82,12 @@ async def _matches(session: AsyncSession, lines: list[LineInput]) -> dict[int, M
 
 
 async def kp_notes(session: AsyncSession, deal_id: int) -> list[Missing]:
-    """Information that does not block the КП. Empty: an out-of-band tier is a price confirmation in the checklist."""
+    """Information that does not block the КП (the out-of-band tier is a price confirmation in the checklist)."""
+    deal = await session.get(Deal, deal_id)
+    if deal is None:
+        return []
+    lot = await session.get(Lot, deal.lot_id)
+    draft, _lines = await _pending_lines(session, lot, deal_id)
+    if draft is not None and FLAG_NMC_CAPPED in (draft.note or "").split("; "):
+        return [Missing(None, "nmc_cap", "КП: цена снижена до НМЦ (цена каталога выше НМЦ)")]
     return []

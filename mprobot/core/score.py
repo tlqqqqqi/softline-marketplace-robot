@@ -10,7 +10,9 @@ Hard filters (any fail -> excluded; any unknown -> manager review, no automatic 
 - H2 НМЦ <= cap (settings, inclusive), RUB or currency not stated; other currency -> unknown.
 - H3 КП only: only extracted evidence (`kp_only` from classify or read_docs) decides; a procedure
   name such as «Запрос котировок» alone stays unknown (it may still ask for more than a КП).
-- H4 not МСП-only: the lot field, else the LLM `msp_only`; else unknown.
+- H4 not МСП-only: the lot field, else the LLM `msp_only`; else unknown. СберB2B lots (raw feed `sberb2b`):
+  also the card's raw `is_smp`/`msp_only`; nothing says МСП-only -> pass (small-volume purchases are open to any
+  supplier; МСП-only restrictions belong to 223-ФЗ competitive procedures, ст. 3.4, not run there).
 - H5 deadline strictly later than now + buffer (settings, 24 h).
 
 Criteria (met = count of pass):
@@ -26,6 +28,8 @@ Criteria (met = count of pass):
   «проверка НДС» (review, no automatic КП). НМЦ VAT basis unknown: offer with VAT <= НМЦ -> pass,
   offer ex VAT > НМЦ -> fail, else unknown. Store price basis unknown: the comparison runs under
   both readings (VAT included / on top) and decides only when they agree. НМЦ not in RUB -> unknown.
+  List price above НМЦ but our cost after the vendor discount within it (both bases known) -> pass,
+  «цена каталога выше НМЦ - КП по НМЦ», informational flag: the КП is priced down to the НМЦ.
 
 Priority (0..1, 4 dp) = w_c * met/5 + w_m * margin_score + w_u * urgency, weights 0.5/0.35/0.15:
 - margin_score = clamp(margin ex VAT / target_margin, 0, 1), target 30 000 ₽; unknown margin = 0;
@@ -43,7 +47,15 @@ from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from mprobot.core.margin import MarginResult, Offer, PricedLine, compute_margin, price_line, vendor_key
+from mprobot.core.margin import (
+    MarginResult,
+    Offer,
+    PricedLine,
+    cap_to_nmc,
+    compute_margin,
+    price_line,
+    vendor_key,
+)
 from mprobot.core.queries import okpd2_is_software, text_mentions_software
 from mprobot.core.rule_config import RuleConfig
 
@@ -56,7 +68,9 @@ FLAG_SKU_CHECK = "проверка SKU"
 FLAG_VAT_CHECK = "проверка НДС"
 # informational: shown with C5, never sends the deal to review nor blocks an automatic КП
 FLAG_PRICE_TIER = "тир по количеству вне прайса - проверьте цену"
-INFO_FLAGS = frozenset({FLAG_PRICE_TIER})
+FLAG_NMC_CAPPED = "цена снижена до НМЦ"
+INFO_FLAGS = frozenset({FLAG_PRICE_TIER, FLAG_NMC_CAPPED})
+SBERB2B_FEED = "sberb2b"
 
 _RUB = {None, "RUB", "RUR"}
 _OKPD2 = re.compile(r"^\d{2}(\.\d{1,2}(\.\d{1,2}(\.\d{3})?)?)?$")
@@ -128,6 +142,8 @@ class LotView:
     items: tuple[ItemView, ...] = ()
     evidence: Mapping[str, Any] = field(default_factory=dict)  # field -> evidence json
     items_incomplete: bool = False  # the source listed more items than were read (`raw["goods_incomplete"]`)
+    feed: str | None = None  # raw["feed"] (e.g. sberb2b)
+    raw_msp_only: bool | None = None  # raw is_smp / msp_only (read for СберB2B only)
 
     @classmethod
     def build(cls, *, items: Iterable[tuple] = (), **kw: Any) -> LotView:
@@ -141,6 +157,7 @@ class LotView:
             items=tuple(ItemView(i.name, i.qty, i.okpd2) for i in lot.items),
             evidence={k: (v.to_json() if hasattr(v, "to_json") else v) for k, v in lot.evidence.items()},
             items_incomplete=_incomplete(lot),
+            **_raw_fields(getattr(lot, "raw", None)),
         )
 
     @classmethod
@@ -151,12 +168,20 @@ class LotView:
             kp_deadline=lot.kp_deadline, procedure_type=lot.procedure_type, msp_only=lot.msp_only,
             items=tuple(ItemView(i.name, i.qty, i.okpd2) for i in ordered), evidence=dict(lot.evidence or {}),
             items_incomplete=_incomplete(lot),
+            **_raw_fields(getattr(lot, "raw", None)),
         )
 
 
 def _incomplete(lot: Any) -> bool:
     raw = getattr(lot, "raw", None)
     return isinstance(raw, Mapping) and raw.get("goods_incomplete") is True
+
+
+def _raw_fields(raw: Any) -> dict[str, Any]:
+    raw = raw if isinstance(raw, Mapping) else {}
+    feed = raw.get("feed")
+    msp = next((v for v in (raw.get("is_smp"), raw.get("msp_only")) if isinstance(v, bool)), None)
+    return {"feed": feed if isinstance(feed, str) else None, "raw_msp_only": msp}
 
 
 def _str(v: Any) -> str | None:
@@ -312,7 +337,13 @@ def hard_filters(lot: LotView, facts: Facts | None, now: datetime, cfg: RuleConf
     # H4
     title = "Не только для МСП"
     msp = lot.msp_only if lot.msp_only is not None else f.msp_only
-    if msp is None:
+    sber = lot.feed == SBERB2B_FEED
+    if sber and msp is None:
+        msp = lot.raw_msp_only
+    if sber and msp is None:
+        out["H4"] = Check("H4", title, PASS, "СберB2B: закупка малого объёма, открыта любым поставщикам",
+                          {"source": "card"})
+    elif msp is None:
         out["H4"] = Check("H4", title, UNKNOWN, "не раскрыто, только ли для МСП")
     else:
         out["H4"] = Check("H4", title, FAIL if msp else PASS,
@@ -356,7 +387,8 @@ def build_margin(lot: LotView, items: Sequence[ItemMatch], cfg: RuleConfig,
         lines.append(price_line(qty, offer, disc, vv))
         alt.append(price_line(qty, offer, disc, vv, includes=False))
     nmc = lot.nmc if _rub(lot.currency) else None
-    return compute_margin(lines, complete=complete, nmc=nmc, nmc_with_vat=lot.nmc_with_vat, alt_lines=alt)
+    result = compute_margin(lines, complete=complete, nmc=nmc, nmc_with_vat=lot.nmc_with_vat, alt_lines=alt)
+    return cap_to_nmc(result, nmc, lot.nmc_with_vat)
 
 
 # ---------------------------------------------------------------- criteria
@@ -446,7 +478,8 @@ def _c5(lot: LotView, items: Sequence[ItemMatch], margin: MarginResult, cfg: Rul
         elif it.qty is None or it.qty <= 0:
             no_qty += 1
     flags = tuple(f for f, n in ((FLAG_MANUAL_PRICE, manual), (FLAG_SKU_CHECK, check + unpriced + no_qty),
-                                 (FLAG_VAT_CHECK, int(margin.vat_inferred)), (FLAG_PRICE_TIER, tiered)) if n)
+                                 (FLAG_VAT_CHECK, int(margin.vat_inferred)), (FLAG_PRICE_TIER, tiered),
+                                 (FLAG_NMC_CAPPED, int(margin.capped_to_nmc))) if n)
     if missing:
         return Check("C5", title, FAIL, f"нет в каталоге: {missing} поз.", flags=flags)
     parts = []
@@ -469,7 +502,10 @@ def _c5(lot: LotView, items: Sequence[ItemMatch], margin: MarginResult, cfg: Rul
         return Check("C5", title, UNKNOWN, "НМЦ не раскрыта, сравнить с предложением нельзя", flags=flags)
     if not _rub(lot.currency):
         return Check("C5", title, UNKNOWN, f"НМЦ в валюте {lot.currency}, сравнить нельзя", ev, flags)
-    verdicts = [_nmc_verdict(ex, with_vat, nmc, lot.nmc_with_vat) for ex, with_vat in margin.scenarios]
+    if margin.capped_to_nmc:
+        verdicts = [(PASS, "цена каталога выше НМЦ - КП по НМЦ")]
+    else:
+        verdicts = [_nmc_verdict(ex, with_vat, nmc, lot.nmc_with_vat) for ex, with_vat in margin.scenarios]
     states = {state for state, _ in verdicts}
     if len(states) > 1:
         return Check("C5", title, UNKNOWN, "НДС в цене каталога не указан, сравнить с НМЦ нельзя", ev, flags)
