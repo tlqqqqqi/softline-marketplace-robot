@@ -99,3 +99,36 @@ def test_lot_view_reads_the_incomplete_mark_from_the_row():
 def test_card_fixture_still_complete():
     data = json.loads((FIX / "goods-a47d53e2.json").read_bytes())
     assert data["data"]["total"] == 1
+
+
+def _c5_from_card(lot) -> str:
+    """C5 of the card lot with every item fully matched and priced well inside the НМЦ."""
+    offer = Offer(offer_id="OF-1", vendor="V", price=Decimal("1"), vat=Decimal("0.22"), price_includes_vat=True)
+    matches = [ItemMatch(name=i.name, qty=i.qty or Decimal("1"), matched=True, offer=offer,
+                         confidence=Decimal("0.95"), needs_check=False) for i in lot.items]
+    now = datetime(2026, 10, 12, 9, tzinfo=UTC)
+    return evaluate(LotView.from_candidate(lot), None, matches, now, RuleConfig()).criteria["C5"].state
+
+
+@pytest.mark.asyncio
+async def test_an_empty_page_short_of_the_advertised_total_marks_the_lot_incomplete():
+    rows = [_good(i) for i in range(20)]
+
+    def answer(request):
+        page = int(request.url.params["page"])
+        chunk = rows if page == 1 else []  # the API stops answering rows before `total`
+        return httpx.Response(200, json={"success": True, "data": {"page": page, "limit": 20, "goods": chunk,
+                                                                   "total": 35}})
+    lot, route = await _card(answer)
+    assert route.call_count == 2 and len(lot.items) == 20
+    assert lot.raw["goods_incomplete"] is True
+    assert "35" in lot.evidence["goods_incomplete"].quote
+    assert _c5_from_card(lot) != PASS
+
+
+@pytest.mark.asyncio
+async def test_a_goods_fetch_error_marks_the_summary_line_incomplete():
+    lot, _ = await _card(lambda request: httpx.Response(404))
+    assert len(lot.items) == 1  # the need's own summary line stands in for the goods
+    assert lot.raw["goods_error"] and lot.raw["goods_incomplete"] is True
+    assert _c5_from_card(lot) != PASS

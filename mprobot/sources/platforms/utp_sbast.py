@@ -15,7 +15,10 @@ MSK «dd.mm.yyyy HH:MM», procedure type, IsSMP, region. No positions in the lis
 Card phase: only СберB2B rows (`card_needed`); a УТП row is returned unchanged without a request. The card is the
 need JSON embedded in sberb2b.ru/needs/<uuid> plus its goods API (see `_sberb2b`): ИНН, positions with qty and
 price with VAT, НМЦ, payment and interaction terms, deliveries, attachments; the listing's customer name,
-publication time and IsSMP are kept. sberb2b.ru requests go at most one per `SBERB2B_INTERVAL` seconds.
+publication time and IsSMP are kept (a МСП-only flag on either side wins). Goods cut short (page cap, an empty
+page before the stated total) or not read at all (API error: the need's summary line stands in) set
+`raw["goods_incomplete"]`, so C5 cannot pass and no automatic КП is built.
+sberb2b.ru requests go at most one per `SBERB2B_INTERVAL` seconds.
 `fetch_need(number|uuid)` reads a need without a listing row (the retro ingest).
 """
 
@@ -239,8 +242,13 @@ class UtpSbastSource(BaseSource):
                 chunk = sb.goods_from_json(data)
                 rows.extend(chunk)
                 total = sb.goods_total(data) if sb.goods_total(data) is not None else total
-                if not chunk or (total is not None and len(rows) >= total) or (
-                        total is None and len(chunk) < sb.GOODS_LIMIT):
+                if total is not None and len(rows) >= total:
+                    complete = True
+                    break
+                if not chunk:  # an empty page short of the advertised total leaves the list incomplete
+                    complete = total is None
+                    break
+                if total is None and len(chunk) < sb.GOODS_LIMIT:
                     complete = True
                     break
             short = None if complete else (total if total is not None else -1)
@@ -259,9 +267,12 @@ class UtpSbastSource(BaseSource):
         lot = sb.lot_from_need(need, goods, platform=self.name)
         raw = dict(lot.raw)
         evidence = dict(lot.evidence)
-        if goods_error:
+        if goods_error:  # the need's summary line stands in for goods never read: not the whole purchase
             raw["goods_error"] = goods_error
-        if short is not None:  # the list is longer than the pages read: scoring sends the lot to the manager
+            raw["goods_incomplete"] = True
+            evidence["goods_incomplete"] = Evidence(
+                quote="Позиции не прочитаны (ошибка API товаров), взята строка заявки", source="card", url=url)
+        elif short is not None:  # the list is longer than the pages read: scoring sends the lot to the manager
             raw["goods_incomplete"] = True
             of = f" из {short}" if short >= 0 else " (всего не указано, последняя страница полная)"
             evidence["goods_incomplete"] = Evidence(
@@ -290,7 +301,8 @@ class UtpSbastSource(BaseSource):
             nmc_with_vat=card.nmc_with_vat if card.nmc is not None else lot.nmc_with_vat,
             currency=card.currency if card.nmc is not None else lot.currency,
             procedure_type=f"{ptype}, {law}" if law and law not in ptype else ptype,
-            msp_only=lot.msp_only,
+            msp_only=True if True in (lot.msp_only, card.msp_only) else (
+                lot.msp_only if lot.msp_only is not None else card.msp_only),
             raw={**(lot.raw or {}), **card.raw},
             evidence={**lot.evidence, **card.evidence},
         )

@@ -8,7 +8,7 @@ import pytest
 from mprobot.config import Settings
 from mprobot.core.score import FLAG_NMC_CAPPED
 from mprobot.db.models import CatalogSku, Deal, Lot, LotItem, Match, Platform
-from mprobot.kp.quote import create_quote, quote_out
+from mprobot.kp.quote import QuoteError, create_quote, quote_out
 from mprobot.kp.readiness import kp_notes
 from mprobot.kp.render import issue_quote
 
@@ -17,7 +17,7 @@ TODAY = date(2026, 11, 27)
 NMC = D("491167.50")  # СберB2B lot 43005583
 
 
-async def _seed(session, *, flags, nmc=NMC, nmc_with_vat=True) -> int:
+async def _seed(session, *, flags, nmc=NMC, nmc_with_vat=True, cost=D("345658.88")) -> int:
     session.add(Platform(name="utp_sbast", title="Сбербанк-АСТ", transport="direct"))
     await session.flush()
     lot = Lot(platform="utp_sbast", external_id="43005583", url="https://x/43005583", title="Kaspersky",
@@ -32,7 +32,7 @@ async def _seed(session, *, flags, nmc=NMC, nmc_with_vat=True) -> int:
     await session.flush()
     session.add(Match(lot_item_id=item.id, offer_id="kl", confidence=D("0.95"), method="article", needs_check=False))
     deal = Deal(lot_id=lot.id, met=5, criteria={"C5": {"state": "pass", "title": "Есть в каталоге", "why": "x",
-                                                       "flags": flags}})
+                                                       "flags": flags}}, cost_ex_vat=cost)
     session.add(deal)
     await session.flush()
     return deal.id
@@ -74,5 +74,33 @@ async def test_without_the_scoring_flag_the_quote_keeps_list_prices(db_session, 
 
 async def test_unknown_nmc_basis_is_not_capped(db_session, settings):
     deal_id = await _seed(db_session, flags=[FLAG_NMC_CAPPED], nmc_with_vat=None)
-    quote = await create_quote(db_session, deal_id, settings, today=TODAY)
+    with pytest.raises(QuoteError):  # the fit to the НМЦ cannot be verified: no automatic КП
+        await create_quote(db_session, deal_id, settings, today=TODAY)
+    quote = await create_quote(db_session, deal_id, settings, source="manager", today=TODAY)
     assert quote.total_with_vat == D("496122.15")
+
+
+async def test_no_representable_price_fits_the_nmc_goes_to_review(db_session, settings):
+    """The discount that would fit rounds to 100%: never fall back to the over-budget list prices."""
+    deal_id = await _seed(db_session, flags=[FLAG_NMC_CAPPED], nmc=D("1.00"))
+    with pytest.raises(QuoteError, match="НМЦ"):
+        await create_quote(db_session, deal_id, settings, today=TODAY)
+    draft = await create_quote(db_session, deal_id, settings, source="manager", today=TODAY)
+    assert "НМЦ" in (draft.note or "")  # the manager sees why it is held
+
+
+async def test_rounding_below_our_cost_goes_to_review(db_session, settings):
+    """Scoring accepted cost == НМЦ ex VAT; the rounded capped revenue lands a kopeck under the cost."""
+    deal_id = await _seed(db_session, flags=[FLAG_NMC_CAPPED], cost=D("402596.31"))  # 491167.50 / 1.22
+    with pytest.raises(QuoteError, match="себестоимост"):
+        await create_quote(db_session, deal_id, settings, today=TODAY)
+
+
+async def test_an_auto_capped_quote_is_rechecked_against_both_limits_at_issue(db_session, settings):
+    deal_id = await _seed(db_session, flags=[FLAG_NMC_CAPPED])
+    quote = await create_quote(db_session, deal_id, settings, today=TODAY)
+    deal = await db_session.get(Deal, deal_id)
+    deal.cost_ex_vat = quote.total_ex_vat + D("0.01")  # rescored since: the cost no longer fits
+    await db_session.flush()
+    with pytest.raises(QuoteError, match="себестоимост"):
+        await issue_quote(db_session, quote, settings, pdf=False)

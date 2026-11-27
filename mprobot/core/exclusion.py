@@ -1,6 +1,8 @@
 """Why a lot was excluded (the archive's categories) and the manager's «вернуть в сделки» override.
 
-Category: from the failed hard checks in `lots.hard_checks` (H1..H5, first fail in code order wins), else from
+Category: from the failed hard checks in `lots.hard_checks` (H1..H5, first fail in code order wins; a fail the
+manager waived, listed in `_manual`, is skipped: a restored lot excluded later by another check files under that
+check), else from
 the words of `lots.excluded_reason` (older rows, seeded rows), else «Другое».
 
 Override: `lots.raw["manual_restore"] = {by, at, reason, codes}`. `codes` are the hard checks the manager waived;
@@ -56,10 +58,17 @@ def failed_codes(hard_checks: dict | None) -> list[str]:
     return [k for k in HARD_CODES if _state(hc.get(k)) == FAIL]
 
 
+def _manual(hard_checks: dict | None) -> set[str]:
+    codes = (hard_checks or {}).get("_manual")
+    return set(codes) if isinstance(codes, list) else set()
+
+
 def category(reason: str | None, hard_checks: dict | None) -> str:
-    """The archive category key of an excluded lot."""
+    """The archive category key of an excluded lot: the first fail the manager did not waive (`_manual`)."""
+    waived = _manual(hard_checks)
     for code in failed_codes(hard_checks):
-        return _BY_CODE[code]
+        if code not in waived:
+            return _BY_CODE[code]
     text = reason or ""
     for key in _TEXT_ORDER:
         if CATEGORY_BY_KEY[key].pattern.search(text):

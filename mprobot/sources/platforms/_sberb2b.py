@@ -227,6 +227,17 @@ def _items(goods: list[dict] | None, need: dict) -> tuple[list[LotItem], list[di
     return items, notes
 
 
+MSP_KEYS = ("is_smp", "isSmp", "is_msp", "msp_only", "only_smp", "smp_only")
+
+
+def card_msp_only(need: dict) -> bool | None:
+    """A structured МСП-only flag on the need or its condition (True wins); None when the card says nothing.
+    The captured cards (2026-11) carry none; the keys are the ones other feeds of the same platform use."""
+    nc = need.get("need_condition") if isinstance(need.get("need_condition"), dict) else {}
+    values = [v for src in (need, nc) for k in MSP_KEYS if isinstance(v := src.get(k), bool)]
+    return True if True in values else (False if values else None)
+
+
 def lot_from_need(need: dict, goods: list[dict] | None, *, platform: str) -> LotCandidate:
     """A LotCandidate from the need JSON (+ goods rows, None = the goods API was not read)."""
     ext = _s(need.get("id"))
@@ -289,6 +300,9 @@ def lot_from_need(need: dict, goods: list[dict] | None, *, platform: str) -> Lot
         "need_condition_id": nc.get("id"), "categories": categories, "goods": goods_notes,
         "card_facts": facts,
     }
+    msp_only = card_msp_only(need)
+    if msp_only is not None:
+        raw["is_smp"] = msp_only
     return LotCandidate(
         platform=platform, external_id=ext, url=url, title=_s(need.get("name")) or _s(nc.get("comment")) or ext,
         customer_name=_s(customer.get("short_name")), customer_inn=inn, region=None,
@@ -297,5 +311,5 @@ def lot_from_need(need: dict, goods: list[dict] | None, *, platform: str) -> Lot
         procedure_type="СберB2B: " + ", ".join(x for x in ("запрос КП", law) if x),
         items=tuple(items), payment_text=payment_text, contract_text=contract_text,
         requirements_text=requirements_text, delivery_text=delivery_text, kp_validity_text=kp_validity_text,
-        docs=tuple(docs), raw=raw, evidence=evidence,
+        docs=tuple(docs), raw=raw, evidence=evidence, msp_only=msp_only,
     )
