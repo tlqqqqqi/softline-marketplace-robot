@@ -353,7 +353,8 @@ async def edit_prices(
     base_revision: int, created_by: str | None = None, today: date | None = None,
 ) -> Quote:
     """PATCH prices: `{position: unit price ex VAT}` on revision `base_revision` -> a new manager revision;
-    snapshots are kept. Raises QuoteConflict when `base_revision` is no longer the latest."""
+    snapshots are kept. Raises QuoteConflict when `base_revision` is no longer the latest, or when it is
+    stale or was built from another lot version (its lines may be obsolete: build a fresh КП first)."""
     deal, lot = await lock_deal(session, deal_id)
     base = await current_quote(session, deal_id)
     if base is None:
@@ -361,6 +362,9 @@ async def edit_prices(
     if base.revision != base_revision:
         raise QuoteConflict(
             f"КП уже изменено: последняя ревизия {base.revision}, правка сделана по ревизии {base_revision}")
+    if base.status == "stale" or base.lot_hash != lot.content_hash:
+        raise QuoteConflict(
+            f"ревизия {base.revision} устарела: закупка изменилась, сначала сформируйте КП заново")
     old = await quote_lines(session, base.id)
     unknown = set(prices) - {ln.position for ln in old}
     if unknown:

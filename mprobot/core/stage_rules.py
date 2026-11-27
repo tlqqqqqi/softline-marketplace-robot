@@ -14,6 +14,9 @@ the lot's CURRENT content hash (older ones are ignored), rule settings. It write
   already has a deal. Readers list deals only where lots.stage != 'excluded'.
 - vendor-level VAT for offers without VAT: from the catalog rows of the matched vendors
   (`margin.vendor_vat_from_rows`), still flagged as inferred.
+hardfilter (docs_read, before match; run by the worker in front of the match handler): H1-H5 again with the
+facts classify and read_docs found (kp_only, msp_only, is_software, ...); a conclusive fail excludes the lot
+before any SKU matching is paid for; otherwise it writes lots.hard_checks and leaves the stage as is.
 Stage: review when a hard check is still unknown or C5 carries a flag (manual price, SKU check):
 the deal is shown, but no automatic КП. Otherwise scored.
 """
@@ -30,7 +33,7 @@ from mprobot.core import stages
 from mprobot.core.margin import Offer, vendor_vat_from_rows
 from mprobot.core.prefilter import prefilter
 from mprobot.core.rule_config import load_rule_config
-from mprobot.core.score import Facts, ItemMatch, LotView, evaluate, hard_checks_json
+from mprobot.core.score import FAIL, HARD_CODES, Facts, ItemMatch, LotView, evaluate, hard_checks_json, hard_filters
 from mprobot.db.models import Analysis, CatalogSku, Deal, Lot, Match
 from mprobot.db.models import LotItem as LotItemRow
 
@@ -64,6 +67,17 @@ async def _exclude(session: AsyncSession, lot: Lot, reason: str | None, now: dat
         deal.updated_at = now
     lot.excluded_reason = reason
     lot.stage = stages.EXCLUDED
+
+
+async def hardfilter_stage(session: AsyncSession, lot: Lot, settings, now: datetime | None = None) -> None:
+    """H1-H5 with the facts read so far (docs_read): conclusive fail -> excluded, else the stage is unchanged."""
+    now = now or datetime.now(UTC)
+    cfg = await load_rule_config(session, settings)
+    hard = hard_filters(LotView.from_row(lot, await _items(session, lot)), await _facts(session, lot), now, cfg)
+    lot.hard_checks = hard_checks_json(hard)
+    fails = [hard[k].why for k in HARD_CODES if hard[k].state == FAIL]
+    if fails:
+        await _exclude(session, lot, "; ".join(fails), now)
 
 
 async def _vendor_vat(session: AsyncSession, items: list[ItemMatch]) -> dict:

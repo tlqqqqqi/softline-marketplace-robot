@@ -690,3 +690,100 @@ def test_okpd2_norm_structure():
         assert okpd2_norm(good) == good
     for bad in ("17.123", "58.29.31.00", "5829", "58..29", "00.00", "-", ""):
         assert okpd2_norm(bad) is None
+
+
+# ---------------------------------------------------------------- hard filters again before matching (docs_read)
+
+async def _docs_read_lot(session, **kw):
+    lot = await _seed(session, **kw)
+    lot.stage = stages.DOCS_READ
+    await session.flush()
+    return lot
+
+
+async def test_hardfilter_excludes_on_a_fact_read_from_docs(db_session):
+    from mprobot.core.stage_rules import hardfilter_stage
+    from mprobot.db.models import Analysis
+
+    lot = await _docs_read_lot(db_session, msp_only=None, classify=CLASSIFY_OK | {"msp_only": None, "kp_only": None})
+    db_session.add(Analysis(lot_id=lot.id, task="read_docs", prompt_version="v1", lot_hash="h1",
+                            result={"msp_only": True}))
+    await db_session.flush()
+    await hardfilter_stage(db_session, lot, Settings(_env_file=None), now=NOW)
+    assert lot.stage == stages.EXCLUDED and "только для МСП" in lot.excluded_reason
+    assert lot.hard_checks["H4"] == "fail"
+    await db_session.flush()
+
+
+async def test_hardfilter_excludes_when_the_procedure_needs_more_than_a_kp(db_session):
+    from mprobot.core.stage_rules import hardfilter_stage
+
+    lot = await _docs_read_lot(db_session, classify=CLASSIFY_OK | {"kp_only": False})
+    await hardfilter_stage(db_session, lot, Settings(_env_file=None), now=NOW)
+    assert lot.stage == stages.EXCLUDED and lot.hard_checks["H3"] == "fail"
+
+
+async def test_hardfilter_lets_passes_and_unknowns_go_on_to_matching(db_session):
+    from mprobot.core.stage_rules import hardfilter_stage
+
+    lot = await _docs_read_lot(db_session, msp_only=None, classify=CLASSIFY_OK | {"msp_only": None})
+    await hardfilter_stage(db_session, lot, Settings(_env_file=None), now=NOW)
+    assert lot.stage == stages.DOCS_READ and lot.excluded_reason is None
+    assert lot.hard_checks["H4"] == "unknown" and lot.hard_checks["H3"] == "pass"
+
+
+async def test_hardfilter_ignores_analyses_of_an_older_lot_version(db_session):
+    from mprobot.core.stage_rules import hardfilter_stage
+
+    lot = await _docs_read_lot(db_session, classify=CLASSIFY_OK | {"kp_only": False})
+    lot.content_hash = "h2"
+    await hardfilter_stage(db_session, lot, Settings(_env_file=None), now=NOW)
+    assert lot.stage == stages.DOCS_READ
+
+
+async def test_the_worker_runs_hardfilter_before_match_and_skips_match_on_exclusion(session_factory):
+    from mprobot.core.stage_rules import hardfilter_stage
+    from mprobot.db.models import Lot
+    from mprobot.worker import PRE_STEP_HOOKS, Worker, chain_hook
+
+    assert PRE_STEP_HOOKS == {"match": "mprobot.core.stage_rules:hardfilter_stage"}
+    matched = []
+
+    async def match(session, lot, settings):
+        matched.append(lot.id)
+        lot.stage = stages.MATCHED
+
+    future = datetime.now(UTC) + timedelta(days=5)
+    async with session_factory() as s, s.begin():
+        bad = await _docs_read_lot(s, deadline=future, classify=CLASSIFY_OK | {"kp_only": False})
+        bad_id = bad.id
+    async with session_factory() as s, s.begin():
+        from mprobot.db.models import Lot as LotRow
+        good = LotRow(platform="fixture", external_id="L2", url="https://f/2", title="Лицензии Kaspersky",
+                      nmc=D("1000.00"), currency="RUB", kp_deadline=future, content_hash="g1",
+                      stage=stages.DOCS_READ)
+        s.add(good)
+        await s.flush()
+        good_id = good.id
+
+    worker = Worker(Settings(_env_file=None), session_factory, descriptors={},
+                    handlers={"match": chain_hook(hardfilter_stage, match)})
+    await worker.run_step(stages.STEP_BY_NAME["match"])
+    async with session_factory() as s:
+        assert (await s.get(Lot, bad_id)).stage == stages.EXCLUDED
+        assert (await s.get(Lot, good_id)).stage == stages.MATCHED
+    assert matched == [good_id]
+
+
+def test_build_handlers_puts_the_hardfilter_in_front_of_match(tmp_path, monkeypatch):
+    import sys
+
+    from mprobot.worker import build_handlers
+
+    (tmp_path / "lane_match_x.py").write_text("async def match_stage(session, lot, settings): ...\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    try:
+        handlers = build_handlers({"match": "lane_match_x:match_stage"})
+    finally:
+        sys.modules.pop("lane_match_x", None)
+    assert handlers["match"].__wrapped_hook__ == "mprobot.core.stage_rules:hardfilter_stage"

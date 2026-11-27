@@ -128,3 +128,16 @@ async def test_run_once_sends_the_daily_mail_once_per_date(session_factory, smtp
     assert len(smtp_server.inbox) == 1
     async with session_factory() as s:
         assert (await s.execute(select(Notification.status))).scalars().all() == ["sent"]
+
+
+async def test_the_first_tick_seeds_the_real_inactive_platforms(session_factory):
+    from mprobot.db.models import Platform
+    from mprobot.sources.inactive import INACTIVE
+
+    worker = Worker(Settings(_env_file=None), session_factory, handlers={}, descriptors={})
+    await worker.seed_platforms()
+    await worker.seed_platforms()  # idempotent
+    async with session_factory() as s:
+        rows = {p.name: p for p in (await s.execute(select(Platform))).scalars()}
+    assert {p.id for p in INACTIVE} <= set(rows)
+    assert not any(rows[p.id].enabled for p in INACTIVE)
