@@ -49,19 +49,55 @@ function Checks({ title, list }) {
   </Section>;
 }
 
-function Items({ d, prices, setPrices, onSave, canSave }) {
+// VAT choices a manager can set on a line (the API's vat_rate): the standard rate or «Без НДС».
+const VAT_OPTIONS = [["0.22", "22%"], ["exempt", "Без НДС"]];
+
+function vatKey(vat) {
+  if (vat === null || vat === undefined) return "";
+  const n = Number(vat);
+  if (n === 0) return "exempt";
+  if (n === 0.22) return "0.22";
+  return "cur";
+}
+
+function lineInputs({ line, n, draft, setDraft }) {
+  const cur = vatKey(line.vat);
+  const vat = draft.vat_rate ?? cur;
+  return {
+    qty: <input className="price qty" inputMode="decimal" aria-label={"Количество, позиция " + n}
+      value={draft.qty ?? (Number(line.qty) > 0 ? String(Number(line.qty)) : "")} placeholder="кол-во"
+      onChange={(e) => setDraft({ qty: e.target.value })} />,
+    price: <input className="price" inputMode="decimal" aria-label={"Цена за единицу, позиция " + n}
+      value={draft.unit_price ?? line.unit_price} onChange={(e) => setDraft({ unit_price: e.target.value })} />,
+    vat: <select className="price vat" aria-label={"НДС, позиция " + n} value={vat}
+      onChange={(e) => setDraft({ vat_rate: e.target.value })}>
+      {cur === "" && <option value="" disabled>не определён</option>}
+      {cur === "cur" && <option value="cur" disabled>{pct(Number(line.vat) * 100)}</option>}
+      {VAT_OPTIONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+    </select>,
+  };
+}
+
+function Items({ d, drafts, setDrafts, onSave, canSave }) {
   const lines = d.quote ? d.quote.lines : [];
   const lineFor = (item) => lines.find((l) => l.lot_item_id === item.id) || lines.find((l) => l.position === item.position);
+  const used = new Set(d.items.map(lineFor).filter(Boolean).map((l) => l.position));
+  const orphans = lines.filter((l) => !used.has(l.position)); // e.g. a line derived from the lot title
+  const inputs = (line, n) => lineInputs({
+    line, n, draft: drafts[line.position] || {},
+    setDraft: (patch) => setDrafts({ ...drafts, [line.position]: { ...(drafts[line.position] || {}), ...patch } }),
+  });
   return <Section title="Позиции" aside={d.quote && <button className="btn btn-primary btn-s" onClick={onSave} disabled={!canSave}>Сохранить цены</button>}>
     <table className="table stack">
-      <thead><tr><th>#</th><th>Запрошено</th><th className="num">Кол-во</th><th>Предложение магазина</th><th className="num">Уверенность</th><th className="num">Цена за ед.</th></tr></thead>
+      <thead><tr><th>#</th><th>Запрошено</th><th className="num">Кол-во</th><th>Предложение магазина</th><th className="num">Уверенность</th><th className="num">Цена за ед. без НДС</th><th>НДС</th></tr></thead>
       <tbody>{d.items.map((it) => {
         const m = it.match;
         const line = lineFor(it);
+        const f = line && inputs(line, it.position + 1);
         return <tr key={it.id}>
           <td data-label="#">{it.position + 1}</td>
           <td data-label="Запрошено">{it.name}{it.okpd2 && <div className="muted">ОКПД2 {it.okpd2}</div>}</td>
-          <td data-label="Кол-во" className="num">{qty(it.qty)} {it.unit ?? ""}</td>
+          <td data-label="Кол-во" className="num">{f ? f.qty : qty(it.qty)} {it.unit ?? ""}</td>
           <td data-label="Предложение магазина">{m && m.offer_id ? <>
             <ExtLink href={m.url}>{m.catalog_name}</ExtLink>
             <div className="muted"><span>{m.sku}</span> · {m.vendor ?? ""} · {money(m.price)}</div>
@@ -69,10 +105,19 @@ function Items({ d, prices, setPrices, onSave, canSave }) {
             {m.needs_check && <Chip>проверить</Chip>}
           </> : <Chip kind="bad">не найдено в магазине</Chip>}</td>
           <td data-label="Уверенность" className="num">{m ? Math.round(m.confidence * 100) + "%" : UNKNOWN}</td>
-          <td data-label="Цена за ед." className="num">{line
-            ? <input className="price" inputMode="decimal" aria-label={"Цена за единицу, позиция " + (it.position + 1)}
-              value={prices[line.position] ?? line.unit_price} onChange={(e) => setPrices({ ...prices, [line.position]: e.target.value })} />
-            : money(m && m.price)}</td>
+          <td data-label="Цена за ед. без НДС" className="num">{f ? f.price : money(m && m.price)}</td>
+          <td data-label="НДС">{f ? f.vat : UNKNOWN}</td>
+        </tr>;
+      })}{orphans.map((line) => {
+        const f = inputs(line, line.position + 1);
+        return <tr key={"line-" + line.position}>
+          <td data-label="#">{line.position + 1}</td>
+          <td data-label="Запрошено">{line.name}<div className="muted">из названия закупки</div></td>
+          <td data-label="Кол-во" className="num">{f.qty} {line.unit ?? ""}</td>
+          <td data-label="Предложение магазина">{line.sku ? <span>{line.sku}</span> : <Chip kind="bad">не найдено в магазине</Chip>}</td>
+          <td data-label="Уверенность" className="num">{UNKNOWN}</td>
+          <td data-label="Цена за ед. без НДС" className="num">{f.price}</td>
+          <td data-label="НДС">{f.vat}</td>
         </tr>;
       })}</tbody>
     </table>
@@ -111,14 +156,35 @@ function Kp({ quote, pending, onBuild, busy }) {
   </Section>;
 }
 
-const normPrice = (v) => String(v).replace(",", ".").trim();
+const normNum = (v) => String(v).replace(",", ".").replace(/\s/g, "");
+const validNum = (v, min0) => v !== "" && Number.isFinite(Number(v)) && (min0 ? Number(v) > 0 : Number(v) >= 0);
 
-// Lines whose price the manager actually changed to a valid amount.
-function priceEdits(quote, prices) {
+// Lines the manager actually changed, with only the changed fields (price ex VAT, qty > 0, VAT rate).
+// null when a typed value is invalid (nothing is sent then).
+function lineEdits(quote, drafts) {
   if (!quote) return [];
-  return quote.lines.filter((l) => prices[l.position] !== undefined).map((l) => ({ l, v: normPrice(prices[l.position]) }))
-    .filter(({ l, v }) => v !== "" && Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) !== Number(l.unit_price))
-    .map(({ l, v }) => ({ position: l.position, unit_price: v }));
+  const out = [];
+  for (const l of quote.lines) {
+    const dr = drafts[l.position];
+    if (!dr) continue;
+    const e = { position: l.position };
+    if (dr.unit_price !== undefined) {
+      const v = normNum(dr.unit_price);
+      if (!validNum(v, false)) return null;
+      const unpriced = l.override_price == null && Number(l.line_total) === 0; // "0.00" is a placeholder
+      if (unpriced || Number(v) !== Number(l.unit_price)) e.unit_price = v;
+    }
+    if (dr.qty !== undefined) {
+      const v = normNum(dr.qty);
+      if (!validNum(v, true)) return null;
+      if (Number(v) !== Number(l.qty)) e.qty = v;
+    }
+    if (dr.vat_rate !== undefined && dr.vat_rate !== vatKey(l.vat) && VAT_OPTIONS.some(([k]) => k === dr.vat_rate)) {
+      e.vat_rate = dr.vat_rate;
+    }
+    if (Object.keys(e).length > 1) out.push(e);
+  }
+  return out;
 }
 
 // POST /kp and price edits only queue a rebuild (kp_status "pending"): poll the deal until the worker is done.
@@ -150,12 +216,12 @@ function usePollWhilePending(id, state, pollMs, limit, setErr) {
 export function Deal({ pollMs = 3000, pollLimit = 40 }) {
   const { id } = useParams();
   const state = useLoad(() => api.deal(id), [id]);
-  const [prices, setPrices] = React.useState({});
+  const [drafts, setDrafts] = React.useState({});
   // the revision the draft was started on: a rebuild that loads a newer one meanwhile must not rebase it
   const [base, setBase] = React.useState(null);
-  const editPrices = (next) => {
+  const editDrafts = (next) => {
     if (base == null) setBase(state.data?.quote?.revision ?? null);
-    setPrices(next);
+    setDrafts(next);
   };
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState(null);
@@ -171,11 +237,11 @@ export function Deal({ pollMs = 3000, pollLimit = 40 }) {
     }
     finally { setBusy(false); }
   }
-  const edits = priceEdits(state.data?.quote, prices);
+  const edits = lineEdits(state.data?.quote, drafts) || [];
   const save = () => edits.length && act(async () => {
     const quote = await api.editPrices(id, edits, base ?? state.data?.quote?.revision);
     state.setData({ ...state.data, quote, kp_status: "pending" });
-    setPrices({});
+    setDrafts({});
     setBase(null);
   });
   const build = () => act(async () => {
@@ -208,6 +274,6 @@ export function Deal({ pollMs = 3000, pollLimit = 40 }) {
         <Margin m={d.margin_detail} />
       </div>
     </div>
-    <Items d={d} prices={prices} setPrices={editPrices} onSave={save} canSave={!busy && edits.length > 0} />
+    <Items d={d} drafts={drafts} setDrafts={editDrafts} onSave={save} canSave={!busy && edits.length > 0} />
   </>}</Loadable>;
 }

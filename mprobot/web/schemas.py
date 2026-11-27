@@ -21,7 +21,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 CheckState = Literal["pass", "fail", "unknown"]
 KpStatus = Literal["none", "pending", "ready", "stale", "failed"]
@@ -265,24 +265,45 @@ class PlatformOut(_Model):
     last_run: LastRunOut | None
 
 
+VatRate = Literal["exempt", "0.22"]  # «Без НДС» (software in the Russian register) or the standard rate
+VAT_RATES: dict[str, Decimal] = {"exempt": Decimal("0"), "0.22": Decimal("0.22")}
+
+
+class _LineEdit(_Model):
+    """A manager edit of one line: any of the price (ex VAT), the quantity (> 0) and the VAT rate; at least one."""
+
+    unit_price: Decimal | None = Field(None, ge=0, max_digits=14, decimal_places=2)
+    qty: Decimal | None = Field(None, gt=0, max_digits=14, decimal_places=3)
+    vat_rate: VatRate | None = None
+
+    @model_validator(mode="after")
+    def _something(self):
+        if self.unit_price is None and self.qty is None and self.vat_rate is None:
+            raise ValueError("укажите цену, количество или НДС")
+        return self
+
+    @property
+    def vat(self) -> Decimal | None:
+        return None if self.vat_rate is None else VAT_RATES[self.vat_rate]
+
+
 class PriceEdit(_Model):
-    """PATCH /api/deals/{id}/prices: per-line manager prices (ex VAT); creates a new quote revision.
-    `base_revision`: the revision the manager edited; 409 when it is no longer the latest (None = latest)."""
+    """PATCH /api/deals/{id}/prices: per-line manager edits (price ex VAT, qty, VAT); creates a new quote
+    revision. `base_revision`: the revision the manager edited; 409 when it is no longer the latest
+    (None = latest)."""
 
     lines: list[PriceEditLine]
     base_revision: int | None = Field(None, ge=1)
 
 
-class PriceEditLine(_Model):
+class PriceEditLine(_LineEdit):
     position: int
-    unit_price: Decimal = Field(ge=0)
 
 
-class LinePriceEdit(_Model):
-    """PATCH /api/deals/{id}/lines/{line_id}: one manager price (ex VAT) -> new quote revision.
+class LinePriceEdit(_LineEdit):
+    """PATCH /api/deals/{id}/lines/{line_id}: one manager edit (price ex VAT, qty, VAT) -> new quote revision.
     `base_revision` as in PriceEdit; `line_id` must belong to that revision."""
 
-    unit_price: Decimal = Field(ge=0)
     base_revision: int | None = Field(None, ge=1)
 
 

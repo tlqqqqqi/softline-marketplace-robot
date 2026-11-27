@@ -40,6 +40,7 @@ MSK = ZoneInfo("Europe/Moscow")
 CENT = Decimal("0.01")
 ZERO = Decimal("0.00")
 HUNDRED = Decimal("100")
+MONEY_LIMIT = Decimal("1e12")  # NUMERIC(14, 2): amounts and totals stay below it
 
 
 class QuoteError(Exception):
@@ -132,6 +133,8 @@ def price_line(line: LineInput) -> LineAmounts | None:
         return None
     vat = line.vat
     mode = vat_mode(vat, line.price_includes_vat)
+    if line.override_price is not None and mode == "unknown":
+        mode = "on_top"  # the manager price is ex VAT: VAT goes on top whatever the catalog basis
     if line.override_price is not None or mode == "on_top":
         unit_ex = line.override_price if line.override_price is not None else _discounted(line)
         ex = money(unit_ex * line.qty)
@@ -351,10 +354,15 @@ async def quote_lines(session: AsyncSession, quote_id: int) -> list[QuoteLine]:
 async def edit_prices(
     session: AsyncSession, deal_id: int, prices: Mapping[int, Decimal], settings: Settings, *,
     base_revision: int, created_by: str | None = None, today: date | None = None,
+    qtys: Mapping[int, Decimal] | None = None, vats: Mapping[int, Decimal] | None = None,
 ) -> Quote:
-    """PATCH prices: `{position: unit price ex VAT}` on revision `base_revision` -> a new manager revision;
-    snapshots are kept. Raises QuoteConflict when `base_revision` is no longer the latest, or when it is
-    stale or was built from another lot version (its lines may be obsolete: build a fresh КП first)."""
+    """PATCH prices: `{position: unit price ex VAT}` (and optionally `qtys`/`vats`: `{position: qty > 0}`,
+    `{position: VAT fraction}`) on revision `base_revision` -> a new manager revision; snapshots are kept.
+    Manager values live on the lines, so every later edit (built from the previous revision's lines)
+    carries them forward, as it does an override price. Raises QuoteConflict when `base_revision` is no
+    longer the latest, or when it is stale or was built from another lot version (its lines may be
+    obsolete: build a fresh КП first)."""
+    qtys, vats = qtys or {}, vats or {}
     deal, lot = await lock_deal(session, deal_id)
     base = await current_quote(session, deal_id)
     if base is None:
@@ -366,20 +374,43 @@ async def edit_prices(
         raise QuoteConflict(
             f"ревизия {base.revision} устарела: закупка изменилась, сначала сформируйте КП заново")
     old = await quote_lines(session, base.id)
-    unknown = set(prices) - {ln.position for ln in old}
+    unknown = (set(prices) | set(qtys) | set(vats)) - {ln.position for ln in old}
     if unknown:
         raise QuoteError(f"нет позиций: {sorted(unknown)}")
     for pos, price in prices.items():
         if price is None or price < 0:
             raise QuoteError(f"позиция {pos}: цена должна быть неотрицательной")
+    for pos, qty in qtys.items():
+        if qty is None or qty <= 0:
+            raise QuoteError(f"позиция {pos}: количество должно быть больше нуля")
+    for pos, vat in vats.items():
+        if vat is None or not 0 <= vat < 1:
+            raise QuoteError(f"позиция {pos}: недопустимая ставка НДС")
     lines = []
     for ln in old:
         inp = replace(line_input(ln), qty=ln.qty if ln.qty > 0 else None)
         if ln.position in prices:
             inp = replace(inp, override_price=money(Decimal(prices[ln.position])))
+        if ln.position in qtys:
+            inp = replace(inp, qty=Decimal(qtys[ln.position]))
+        if ln.position in vats:
+            inp = _with_vat(inp, Decimal(vats[ln.position]))
         lines.append(inp)
+    amounts = [a for a in map(price_line, lines) if a is not None]
+    if sum((a.line_total for a in amounts), ZERO) >= MONEY_LIMIT:
+        raise QuoteError("сумма КП слишком велика: проверьте цену и количество")
     return await _write_revision(session, deal, lot, lines, settings, source="manager", created_by=created_by,
                                  today=today)
+
+
+def _with_vat(inp: LineInput, vat: Decimal) -> LineInput:
+    """A manager VAT rate on a line. A catalog price stated without VAT («exempt») says nothing about
+    whether it would include a positive rate: the basis becomes unknown (a manager price, ex VAT, still
+    prices the line)."""
+    basis = inp.price_includes_vat
+    if vat > 0 and (inp.vat is None or inp.vat == 0):
+        basis = None
+    return replace(inp, vat=vat, price_includes_vat=basis)
 
 
 def line_input(ln: QuoteLine) -> LineInput:
@@ -418,9 +449,11 @@ async def quote_out(session: AsyncSession, quote: Quote) -> QuoteOut:
 
 
 async def revise_line_price(
-    session: AsyncSession, quote_id: int, line_id: int, unit_price: Decimal, *, by: str,
+    session: AsyncSession, quote_id: int, line_id: int, unit_price: Decimal | None, *, by: str,
+    qty: Decimal | None = None, vat: Decimal | None = None,
 ) -> int:
-    """API entry point: one line's ex-VAT unit price -> new manager revision; returns the new quote id.
+    """API entry point: one line's manager edit (ex-VAT unit price, qty, VAT fraction; None = unchanged)
+    -> new manager revision; returns the new quote id.
 
     `quote_id` is the revision the caller saw; QuoteConflict when it is no longer the latest (checked
     under the deal lock). Does not commit; earlier revisions (and so their files) become superseded.
@@ -434,6 +467,10 @@ async def revise_line_price(
     line = await session.get(QuoteLine, line_id)
     if line is None or line.quote_id != quote_id:
         raise QuoteError(f"позиция {line_id} не относится к КП {quote_id}")
-    new = await edit_prices(session, quote.deal_id, {line.position: unit_price}, get_settings(),
-                            base_revision=quote.revision, created_by=by)
+    if unit_price is None and qty is None and vat is None:
+        raise QuoteError("укажите цену, количество или НДС")
+    pos = line.position
+    new = await edit_prices(session, quote.deal_id, {} if unit_price is None else {pos: unit_price}, get_settings(),
+                            base_revision=quote.revision, created_by=by,
+                            qtys={} if qty is None else {pos: qty}, vats={} if vat is None else {pos: vat})
     return new.id

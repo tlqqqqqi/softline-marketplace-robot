@@ -31,6 +31,7 @@ export const api = {
   login: (login, password) => request("POST", "/api/login", { body: { login, password } }),
   deals: (minFit) => request("GET", "/api/deals" + (minFit != null ? "?min_fit=" + minFit : "")),
   deal: (id) => request("GET", "/api/deals/" + id),
+  // lines: [{ position, unit_price?, qty?, vat_rate? ("0.22" | "exempt") }], only the changed fields.
   // baseRevision: the quote revision the manager edited; the API answers 409 when it is no longer the latest.
   editPrices: (id, lines, baseRevision) => request("PATCH", "/api/deals/" + id + "/prices", {
     body: baseRevision == null ? { lines } : { lines, base_revision: baseRevision },
