@@ -314,9 +314,24 @@ async def mail_test(request: Request, session: AsyncSession = Depends(get_sessio
 
 
 @private.get("/export.xlsx")
-async def export_xlsx(request: Request, session: AsyncSession = Depends(get_session)) -> Response:
+async def export_xlsx(request: Request, fit: str | None = None, sheets: str | None = None, ids: str | None = None,
+                      session: AsyncSession = Depends(get_session)) -> Response:
+    """Optional choices: fit=5,4 (exact scores), sheets=top,all,excluded,platforms, ids=1,2 (deal ids)."""
+
+    def parts(raw: str | None) -> list[str] | None:
+        return None if raw is None else [p.strip() for p in raw.split(",") if p.strip()]
+
+    try:
+        fit_set = None if fit is None else {int(x) for x in parts(fit)}
+        id_set = None if ids is None else {int(x) for x in parts(ids)}
+    except ValueError:
+        raise HTTPException(status_code=422, detail="fit и ids: целые числа через запятую") from None
+    sheet_set = None if sheets is None else set(parts(sheets))
+    if sheet_set is not None and (not sheet_set or not sheet_set <= set(export.SHEETS)):
+        raise HTTPException(status_code=422, detail="sheets: top, all, excluded, platforms")
     settings = request.app.state.settings
     base = settings.public_base_url or str(request.base_url)
-    data = await export.build_workbook(session, await _threshold(session, request), base)
+    data = await export.build_workbook(session, await _threshold(session, request), base, fit=fit_set,
+                                       sheets=sheet_set, ids=id_set)
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": 'attachment; filename="mprobot-deals.xlsx"'})

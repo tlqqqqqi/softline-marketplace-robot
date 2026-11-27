@@ -255,3 +255,21 @@ async def test_me(ctx):
     client, anon, *_ = ctx
     assert (await client.get("/api/me")).json() == {"login": "jury"}
     assert (await anon.get("/api/me")).status_code == 401
+
+
+async def test_export_choice_of_deals_and_sheets(ctx):
+    client, *_ = ctx
+    deals = (await client.get("/api/deals", params={"min_fit": 0})).json()["items"]
+    first = deals[0]
+    r = await client.get("/api/export.xlsx", params={"sheets": "all,platforms", "fit": str(first["met"])})
+    assert r.status_code == 200
+    wb = load_workbook(io.BytesIO(r.content))
+    assert wb.sheetnames == ["Все подходящие", "Площадки"]
+    same = [d for d in deals if d["met"] == first["met"]]
+    assert wb["Все подходящие"].max_row == 1 + len(same)
+    header = [c.value for c in wb["Все подходящие"][1]]
+    assert "ИНН заказчика" in header and "Техническое задание" in header
+    r = await client.get("/api/export.xlsx", params={"sheets": "all", "ids": str(first["id"])})
+    assert load_workbook(io.BytesIO(r.content))["Все подходящие"].max_row == 2
+    assert (await client.get("/api/export.xlsx", params={"sheets": "bogus"})).status_code == 422
+    assert (await client.get("/api/export.xlsx", params={"fit": "x"})).status_code == 422
