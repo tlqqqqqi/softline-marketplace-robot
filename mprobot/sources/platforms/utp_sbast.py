@@ -16,6 +16,7 @@ MSK «dd.mm.yyyy HH:MM», procedure type, IsSMP, region. No positions in the lis
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import AsyncIterator, Sequence
 from datetime import datetime
 from decimal import Decimal
@@ -29,6 +30,8 @@ from mprobot.core.queries import SEARCH_QUERIES
 from mprobot.sources.base import BaseSource, ParsedLots, ParseDriftError, SourceDescriptor, SourceError
 from mprobot.sources.http import RateLimiter, SourceHttpClient, retrying_request_capped
 from mprobot.sources.platforms._shared import MSK, clean, money, usable_queries
+
+logger = logging.getLogger(__name__)
 
 SEARCH_URL = "https://utp.sberbank-ast.ru/Main/SearchQuery/UnitedPurchaseListNew"
 _REFERER = "https://utp.sberbank-ast.ru/Main/List/UnitedPurchaseListNew"
@@ -68,10 +71,19 @@ _PURCHASE_SECTIONS = frozenset({
     'Закупки ГК "Росатом"',
     "Торги нефтегазовой отрасли, инженерного обеспечения и электроэнергетики",
     "Закупки в строительной, промышленной и инфраструктурной отраслях по 223-ФЗ и ГК РФ",
+    "Закупки и продажи",
+    "Закупки ПАО Сбербанк",
 })
 _ACCEPTING = frozenset({"Подача заявок", "Прием заявок", "Опубликован(-а)"})
 _CLOSED = frozenset({"В процессе проведения", "Работа комиссии", "Заключение контракта", "Не состоялась",
-                     "Завершено", "Завершен(-а)", "Не состоялся(-ась)", "Отменено", "Отменен(-а)"})
+                     "Завершено", "Завершен(-а)", "Не состоялся(-ась)", "Отменено", "Отменен(-а)",
+                     "Отменена", "Состоялся(-ась)", "Состоялась"})
+
+
+def _purchase_like(section: object) -> bool:
+    """A section renamed or added by the platform is kept when it still reads as a purchase section."""
+    text = str(section or "").lower()
+    return ("закуп" in text or "торг" in text) and "продаж" not in text.replace("закупки и продажи", "")
 
 
 class ServerRefused(SourceError):
@@ -200,13 +212,13 @@ class UtpSbastSource(BaseSource):
         section = src.get("SourceTerm")
         if section in _SKIP_SECTIONS or src.get("isIncrease") in (True, 1):
             return None  # ЕИС mirror or a sale
-        if section not in _PURCHASE_SECTIONS:
-            raise ValueError(f"unknown section {section!r}")
+        if section not in _PURCHASE_SECTIONS and not _purchase_like(section):
+            return None  # a section that is not a purchase (sales, leases): nothing to answer with a КП
         status = src.get("purchStateName")
-        if status in _CLOSED:
-            return None
         if status not in _ACCEPTING:
-            raise ValueError(f"unknown status {status!r}")
+            if status not in _CLOSED:
+                logger.info("utp_sbast: status %r treated as closed", status)
+            return None  # only lots still taking bids matter; the section and status lists drift over time
         ext = hit.get("_id")
         if not isinstance(ext, str) or not ext:
             raise ValueError("hit has no _id")

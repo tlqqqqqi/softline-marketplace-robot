@@ -141,3 +141,11 @@ def test_descriptor_is_ru_with_allowlist():
     assert load_descriptors()["utp_sbast"] is DESCRIPTOR
     assert DESCRIPTOR.transport == "ru"
     assert "utp.sberbank-ast.ru" in DESCRIPTOR.allowlist
+
+
+def test_renamed_sections_and_new_statuses_do_not_count_as_row_errors():
+    from mprobot.sources.platforms.utp_sbast import _purchase_like
+
+    assert _purchase_like("Закупки и продажи") and _purchase_like("Закупки ПАО Сбербанк")
+    assert _purchase_like("Новые торги коммерческих заказчиков")
+    assert not _purchase_like("Продажа имущества") and not _purchase_like(None)
