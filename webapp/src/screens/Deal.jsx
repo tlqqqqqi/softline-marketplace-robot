@@ -4,6 +4,9 @@ import { api, ApiError } from "../app/api.js";
 import { UNKNOWN, countdown, kb, money, mskTime, pct, qty, urgency } from "../app/format.js";
 import { Chip, ExtLink, FitBadge, Loadable, Section, StateChip, useLoad } from "../app/ui.jsx";
 
+// a price-on-request family has a placeholder article, not one to show
+const shownSku = (sku) => (sku && !sku.startsWith("ON-REQUEST-") ? sku : null);
+
 const SOURCE = { listing: "карточка в списке", card: "карточка лота", attachment: "документ", llm: "извлечено ИИ", manual: "вручную" };
 
 function Evidence({ ev }) {
@@ -100,7 +103,7 @@ function Items({ d, drafts, setDrafts, onSave, canSave }) {
           <td data-label="Кол-во" className="num">{f ? f.qty : qty(it.qty)} {it.unit ?? ""}</td>
           <td data-label="Предложение магазина">{m && m.offer_id ? <>
             <ExtLink href={m.url}>{m.catalog_name}</ExtLink>
-            <div className="muted"><span>{m.sku}</span> · {m.vendor ?? ""} · {money(m.price)}</div>
+            <div className="muted">{shownSku(m.sku) && <><span>{m.sku}</span> · </>}{m.vendor ?? ""} · {money(m.price)}</div>
             {m.reason && <div className="muted">{m.reason}</div>}
             {m.needs_check && <Chip>проверить</Chip>}
           </> : <Chip kind="bad">не найдено в магазине</Chip>}</td>
@@ -114,7 +117,7 @@ function Items({ d, drafts, setDrafts, onSave, canSave }) {
           <td data-label="#">{line.position + 1}</td>
           <td data-label="Запрошено">{line.name}<div className="muted">из названия закупки</div></td>
           <td data-label="Кол-во" className="num">{f.qty} {line.unit ?? ""}</td>
-          <td data-label="Предложение магазина">{line.sku ? <span>{line.sku}</span> : <Chip kind="bad">не найдено в магазине</Chip>}</td>
+          <td data-label="Предложение магазина">{line.sku ? <span>{shownSku(line.sku) ?? "цена по запросу"}</span> : <Chip kind="bad">не найдено в магазине</Chip>}</td>
           <td data-label="Уверенность" className="num">{UNKNOWN}</td>
           <td data-label="Цена за ед. без НДС" className="num">{f.price}</td>
           <td data-label="НДС">{f.vat}</td>
@@ -131,7 +134,7 @@ function Margin({ m }) {
       <dt>Предложение по ценам магазина</dt><dd>{money(m.offer_ex_vat)}</dd>
       <dt>Скидка вендора</dt><dd>{pct(m.discount_pct)}</dd>
       <dt>Себестоимость</dt><dd>{money(m.cost_ex_vat)}</dd>
-      <dt>Маржа</dt><dd>{money(m.margin)} ({pct(m.margin_pct)}) {est}</dd>
+      <dt>Маржа</dt><dd>{money(m.margin)}{m.margin_pct != null && <> ({pct(m.margin_pct)})</>} {est}</dd>
       <dt>НМЦ без НДС</dt><dd>{money(m.nmc_ex_vat)}</dd>
       <dt>Запас до НМЦ</dt><dd>{money(m.headroom)} {est}</dd>
     </dl>
@@ -266,7 +269,7 @@ export function Deal({ pollMs = 3000, pollLimit = 40 }) {
     <div className="grid">
       <div className="col">
         <Facts d={d} />
-        <Checks title="Критерии 5/5" list={d.criteria} />
+        <Checks title={d.met != null ? `Критерии ${d.met}/5` : "Критерии"} list={d.criteria} />
         <Checks title="Жёсткие фильтры" list={d.hard_checks} />
       </div>
       <div className="col">

@@ -209,4 +209,16 @@ describe("Сделка", () => {
     expect(await screen.findByText(/Ревизия 1/)).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось сформировать КП");
   });
+
+  it("titles criteria with the deal's own score and hides on-request placeholder articles", async () => {
+    const d = structuredClone(detail);
+    d.met = 1;
+    d.items[0].match.sku = "ON-REQUEST-pk-grand-smeta";
+    d.margin_detail = { ...d.margin_detail, margin: null, margin_pct: null };
+    mockFetch({ "GET /api/deals/1": { body: d } });
+    mount();
+    expect(await screen.findByRole("region", { name: "Критерии 1/5" })).toBeInTheDocument();
+    expect(screen.queryByText(/ON-REQUEST-/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/не раскрыто \(не раскрыто\)/)).not.toBeInTheDocument();
+  });
 });
