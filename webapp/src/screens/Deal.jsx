@@ -1,8 +1,9 @@
 import React from "react";
 import { Link, useParams } from "react-router";
 import { api, ApiError } from "../app/api.js";
-import { UNKNOWN, countdown, kb, money, mskTime, pct, qty, urgency } from "../app/format.js";
+import { UNKNOWN, countdown, money, mskTime, pct, qty, urgency } from "../app/format.js";
 import { Chip, ExtLink, FitBadge, Loadable, Section, StateChip, useLoad } from "../app/ui.jsx";
+import { Kp } from "./DealKp.jsx";
 
 // a price-on-request family has a placeholder article, not one to show
 const shownSku = (sku) => (sku && !sku.startsWith("ON-REQUEST-") ? sku : null);
@@ -141,26 +142,6 @@ function Margin({ m }) {
   </Section>;
 }
 
-const QSTATUS = { draft: "черновик", issued: "выпущено", stale: "устарело", superseded: "заменено" };
-
-function Kp({ quote, pending, onBuild, busy }) {
-  return <Section title="КП" aside={<button className="btn btn-s" onClick={onBuild} disabled={busy || pending}>{quote ? "Пересобрать КП" : "Сформировать КП"}</button>}>
-    {pending && <p role="status"><Chip kind="unknown">КП формируется</Chip></p>}
-    {!pending && quote?.refusal && <p role="alert" className="error">КП не выпущено: {quote.refusal}.
-      Заполните количество, цену и НДС в позициях ниже и нажмите «Пересобрать КП».</p>}
-    {!quote ? !pending && <p className="muted">КП ещё не сформировано.</p> : <>
-      <p>Ревизия {quote.revision} · {QSTATUS[quote.status]} · {quote.source === "auto" ? "автоматически" : "менеджер"} · {mskTime(quote.created_at)}</p>
-      <dl className="kv">
-        <dt>Итого без НДС</dt><dd>{money(quote.total_ex_vat)}</dd>
-        <dt>НДС</dt><dd>{money(quote.vat_total)}</dd>
-        <dt>Итого с НДС</dt><dd>{money(quote.total_with_vat)}</dd>
-        <dt>Действует до</dt><dd>{quote.valid_until ? quote.valid_until.split("-").reverse().join(".") : UNKNOWN}</dd>
-      </dl>
-      <div className="actions">{quote.files.map((f) => <a key={f.url} className="btn" href={f.url} download>Скачать {f.kind.toUpperCase()} ({kb(f.size_bytes)})</a>)}</div>
-    </>}
-  </Section>;
-}
-
 const normNum = (v) => String(v).replace(",", ".").replace(/\s/g, "");
 const validNum = (v, min0) => v !== "" && Number.isFinite(Number(v)) && (min0 ? Number(v) > 0 : Number(v) >= 0);
 
@@ -192,8 +173,9 @@ function lineEdits(quote, drafts) {
   return out;
 }
 
-// POST /kp and price edits only queue a rebuild (kp_status "pending"): poll the deal until the worker is done.
-function usePollWhilePending(id, state, pollMs, limit, setErr) {
+// POST /kp and price edits only queue a rebuild (kp_status "pending"): poll the deal until the worker is done,
+// passing each poll's build progress to `setProgress`.
+function usePollWhilePending(id, state, pollMs, limit, setErr, setProgress) {
   const pending = state.data?.kp_status === "pending";
   const setData = state.setData;
   React.useEffect(() => {
@@ -204,6 +186,7 @@ function usePollWhilePending(id, state, pollMs, limit, setErr) {
       try {
         const fresh = await api.deal(id);
         if (!live) return;
+        setProgress(fresh.kp_progress ?? null);
         if (fresh.kp_status !== "pending") {
           setData(fresh);
           if (fresh.kp_status === "failed" && !fresh.quote?.refusal) setErr("Не удалось сформировать КП. Попробуйте ещё раз");
@@ -230,7 +213,8 @@ export function Deal({ pollMs = 3000, pollLimit = 40 }) {
   };
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState(null);
-  usePollWhilePending(id, state, pollMs, pollLimit, setErr);
+  const [progress, setProgress] = React.useState(null); // the latest poll's build progress
+  usePollWhilePending(id, state, pollMs, pollLimit, setErr, setProgress);
 
   async function act(fn) {
     setBusy(true); setErr(null);
@@ -251,6 +235,7 @@ export function Deal({ pollMs = 3000, pollLimit = 40 }) {
   });
   const build = () => act(async () => {
     const res = await api.buildKp(id);
+    setProgress(null);
     state.setData({ ...state.data, kp_status: res?.kp_status || "pending" });
   });
 
@@ -275,7 +260,7 @@ export function Deal({ pollMs = 3000, pollLimit = 40 }) {
         <Checks title="Жёсткие фильтры" list={d.hard_checks} />
       </div>
       <div className="col">
-        <Kp quote={d.quote} pending={d.kp_status === "pending"} busy={busy} onBuild={build} />
+        <Kp d={d} progress={progress ?? d.kp_progress} busy={busy} onBuild={build} />
         <Margin m={d.margin_detail} />
       </div>
     </div>

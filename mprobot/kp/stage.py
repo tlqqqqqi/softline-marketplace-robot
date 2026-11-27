@@ -11,8 +11,10 @@ manager revision is left alone). A refused issue (deadline passed, lines changed
 `build_pending(session_factory, settings)`: deals with `kp_status="pending"` (POST /api/deals/{id}/kp, a
 manager price edit) are built and issued outside the stage order, one deal per transaction. The latest
 draft of the current lot version is issued; with none, a manager revision is built first; an issued
-revision of the current version just sets `ready`. Every failure ends as `kp_status="failed"` with the
-reason in the revision's note; nothing here raises.
+revision of the current version just sets `ready`. Before issuing, the draft is checked with
+`readiness.kp_readiness` (the deal page checklist) and refused with its labels when anything is missing.
+Every failure ends as `kp_status="failed"` with the reason in the revision's note; nothing here raises.
+Each step is reported to `progress.Reporter` for the deal page (queued 5 .. issued 100).
 """
 
 from __future__ import annotations
@@ -26,7 +28,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from mprobot.core import stages
 from mprobot.db.models import Deal, Lot, Quote
+from mprobot.kp.progress import Reporter
 from mprobot.kp.quote import QuoteError, create_quote, current_quote, lock_deal
+from mprobot.kp.readiness import kp_readiness
 from mprobot.kp.render import _with_refusal, issue_quote
 
 log = logging.getLogger(__name__)
@@ -89,10 +93,13 @@ async def _pending(session_factory: async_sessionmaker, limit: int) -> dict[int,
     return {r[0]: Seen(r[1], r[2]) for r in rows}
 
 
-async def _build_one(session: AsyncSession, deal_id: int, settings) -> str:
+async def _build_one(session: AsyncSession, deal_id: int, settings, progress: Reporter | None = None) -> str:
+    progress = progress or Reporter(None, deal_id)
     deal, lot = await lock_deal(session, deal_id)
     if deal.kp_status != "pending":
         return deal.kp_status
+    progress.start(deal.updated_at)
+    await progress.step("picking")
     latest = await current_quote(session, deal_id)
     if lot.stage == stages.EXCLUDED:
         if latest is not None:
@@ -104,9 +111,17 @@ async def _build_one(session: AsyncSession, deal_id: int, settings) -> str:
         return "ready"
     quote = latest if _same_version(latest, lot) else await create_quote(session, deal_id, settings,
                                                                           source="manager")
+    missing = await kp_readiness(session, deal_id)  # the deal page checklist: one rule set for both
+    if missing:
+        reason = "; ".join(m.label for m in missing)
+        quote.note = _with_refusal(quote.note, reason)
+        deal.kp_status = "failed"
+        log.info("deal %s: pending КП r%s refused: %s", deal_id, quote.revision, reason)
+        return "failed"
+    await progress.step("priced")
     try:
         async with session.begin_nested():
-            await issue_quote(session, quote, settings)
+            await issue_quote(session, quote, settings, progress=progress.step)
     except Exception as exc:  # noqa: BLE001 - the deal is marked failed, the job goes on
         await session.refresh(quote)
         await session.refresh(deal)
@@ -127,12 +142,14 @@ async def build_pending(session_factory: async_sessionmaker, settings, *, limit:
         log.exception("pending КП: listing failed")
         return out
     for deal_id, seen in pending.items():
+        progress = Reporter(session_factory, deal_id)
         try:
             async with session_factory() as session, session.begin():
-                out[deal_id] = await _build_one(session, deal_id, settings)
+                out[deal_id] = await _build_one(session, deal_id, settings, progress)
         except Exception as exc:  # noqa: BLE001 - e.g. create_quote failed: record it in its own transaction
             log.exception("deal %s: pending КП failed", deal_id)
             out[deal_id] = await _mark_failed(session_factory, deal_id, f"ошибка сборки: {type(exc).__name__}", seen)
+        await progress.finish(out[deal_id])  # after the commit: «ready» only once the files are there
     return out
 
 
