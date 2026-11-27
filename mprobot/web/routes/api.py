@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hmac
 import mimetypes
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Protocol
@@ -183,10 +184,12 @@ async def edit_prices(deal_id: int, body: S.PriceEdit, request: Request, user: s
 
 @private.post("/deals/{deal_id}/kp", response_model=S.KpRequestOut, status_code=202)
 async def request_kp(deal_id: int, session: AsyncSession = Depends(get_session)) -> S.KpRequestOut:
-    deal_row = await session.get(Deal, deal_id)
-    if deal_row is None:
+    chain = await lock_lot_chain(session, deal_id=deal_id)  # the order every КП writer takes
+    if chain is None:
         raise HTTPException(status_code=404, detail="сделка не найдена")
-    deal_row.kp_status = "pending"  # the worker's kp stage picks pending deals up
+    deal_row = next(d for d in chain.deals if d.id == deal_id)
+    deal_row.kp_status = "pending"  # the worker's pending-КП job picks it up
+    deal_row.updated_at = datetime.now(UTC)  # a new request identity (the job rechecks it)
     await session.commit()
     return S.KpRequestOut(deal_id=deal_id, kp_status="pending")
 

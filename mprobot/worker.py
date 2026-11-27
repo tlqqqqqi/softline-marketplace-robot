@@ -14,7 +14,8 @@ WORKER_STRICT_HANDLERS=1 that is fatal at start. A module that fails to import, 
 `async` with 3 positional params, is always fatal. `PRE_STEP_HOOKS` put a script check in front of a
 step's handler (the hard filters before match). `seed_platforms` also upserts the catalogue's inactive
 platforms via `mprobot.sources.inactive.upsert_inactive` when that module exists.
-Scheduled jobs run at the end of every tick: pending КП builds (`kp.stage.build_pending`: API requests and
+Scheduled jobs run at the end of every tick: orphan КП directories (no kp_files row, older than 30 min)
+are removed, pending КП builds (`kp.stage.build_pending`: API requests and
 price edits), then the daily e-mail digest (idempotent per date).
 """
 
@@ -37,6 +38,7 @@ from mprobot.core import stages
 from mprobot.core.runner import collect_platform, ensure_platform, record_failed_run
 from mprobot.db.models import Lot, Platform
 from mprobot.db.session import make_engine, make_session_factory
+from mprobot.kp import render as kp_render
 from mprobot.kp import stage as kp_stage
 from mprobot.notify import daily
 from mprobot.sources.base import SourceDescriptor, TransportConfigError
@@ -273,6 +275,13 @@ class Worker:
         await self.run_scheduled()
 
     async def run_scheduled(self) -> None:
+        try:
+            async with self.sf() as session:
+                removed = await kp_render.reconcile_kp_files(session, self.settings)
+            if removed:
+                logger.info("removed %d orphan КП directories", len(removed))
+        except Exception:  # noqa: BLE001
+            logger.exception("КП file reconcile failed")
         try:
             built = await kp_stage.build_pending(self.sf, self.settings)
             if built:

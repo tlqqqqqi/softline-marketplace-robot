@@ -18,8 +18,10 @@ reason in the revision's note; nothing here raises.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
+from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from mprobot.core import stages
@@ -36,16 +38,24 @@ def _same_version(quote: Quote | None, lot: Lot) -> bool:
     return quote is not None and quote.lot_hash == lot.content_hash and quote.status in ("draft", "issued")
 
 
+async def _auto_built_for(session: AsyncSession, deal_id: int, lot_hash: str) -> bool:
+    return (await session.execute(select(Quote.id).where(
+        Quote.deal_id == deal_id, Quote.source == "auto", Quote.lot_hash == lot_hash).limit(1))).first() is not None
+
+
 async def handle(session: AsyncSession, lot: Lot, settings) -> None:
     lot.stage = stages.KP_READY
     deal = (await session.execute(select(Deal).where(Deal.lot_id == lot.id))).scalar_one_or_none()
     if deal is None or deal.met != 5:
         return
+    await lock_deal(session, deal.id)  # Lot -> Deal -> Quote, before reading the revision history
     latest = await current_quote(session, deal.id)
     if _same_version(latest, lot):
         if latest.status == "issued" or latest.source != "auto":
             return
         quote = latest
+    elif await _auto_built_for(session, deal.id, lot.content_hash):
+        return  # this lot version already had its automatic КП (e.g. the lot changed A -> B -> A)
     else:
         try:
             quote = await create_quote(session, deal.id, settings, source="auto")
@@ -60,11 +70,23 @@ async def handle(session: AsyncSession, lot: Lot, settings) -> None:
         await session.flush()
 
 
-async def _pending_ids(session_factory: async_sessionmaker, limit: int) -> list[int]:
+@dataclass(frozen=True)
+class Seen:
+    """What a pending request looked like when the job picked it up: the deal's updated_at (bumped by
+    every request and revision) and its latest revision."""
+    updated_at: datetime | None
+    revision: int | None
+
+
+async def _pending(session_factory: async_sessionmaker, limit: int) -> dict[int, Seen]:
     async with session_factory() as session:
-        return list((await session.execute(
-            select(Deal.id).where(Deal.kp_status == "pending").order_by(Deal.updated_at, Deal.id).limit(limit)
-        )).scalars())
+        latest = (select(func.max(Quote.revision)).where(Quote.deal_id == Deal.id)
+                  .correlate(Deal).scalar_subquery())
+        rows = (await session.execute(
+            select(Deal.id, Deal.updated_at, latest).where(Deal.kp_status == "pending")
+            .order_by(Deal.updated_at, Deal.id).limit(limit)
+        )).all()
+    return {r[0]: Seen(r[1], r[2]) for r in rows}
 
 
 async def _build_one(session: AsyncSession, deal_id: int, settings) -> str:
@@ -100,25 +122,31 @@ async def build_pending(session_factory: async_sessionmaker, settings, *, limit:
     """Build and issue up to `limit` pending КП; returns {deal_id: resulting kp_status}. Never raises."""
     out: dict[int, str] = {}
     try:
-        ids = await _pending_ids(session_factory, limit)
+        pending = await _pending(session_factory, limit)
     except Exception:  # noqa: BLE001
         log.exception("pending КП: listing failed")
         return out
-    for deal_id in ids:
+    for deal_id, seen in pending.items():
         try:
             async with session_factory() as session, session.begin():
                 out[deal_id] = await _build_one(session, deal_id, settings)
         except Exception as exc:  # noqa: BLE001 - e.g. create_quote failed: record it in its own transaction
             log.exception("deal %s: pending КП failed", deal_id)
-            out[deal_id] = await _mark_failed(session_factory, deal_id, f"ошибка сборки: {type(exc).__name__}")
+            out[deal_id] = await _mark_failed(session_factory, deal_id, f"ошибка сборки: {type(exc).__name__}", seen)
     return out
 
 
-async def _mark_failed(session_factory: async_sessionmaker, deal_id: int, reason: str) -> str:
+async def _mark_failed(session_factory: async_sessionmaker, deal_id: int, reason: str, seen: Seen) -> str:
+    """Record the failure only when the request is still the one the job picked up (under the lot-chain
+    lock): a newer request, revision or successful build in between is left as it is."""
     try:
         async with session_factory() as session, session.begin():
             deal, _lot = await lock_deal(session, deal_id)
             latest = await current_quote(session, deal_id)
+            now_seen = Seen(deal.updated_at, latest.revision if latest is not None else None)
+            if deal.kp_status != "pending" or now_seen != seen:
+                log.info("deal %s: КП request changed meanwhile, failure not recorded", deal_id)
+                return deal.kp_status
             if latest is not None:
                 latest.note = _with_refusal(latest.note, reason)
             deal.kp_status = "failed"

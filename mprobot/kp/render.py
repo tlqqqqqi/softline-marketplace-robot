@@ -29,7 +29,7 @@ from uuid import uuid4
 
 from docx import Document
 from docx.oxml.ns import qn
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.config import Settings
@@ -311,16 +311,79 @@ async def _issue(
         now = clock()  # after the last query: nothing awaited on the DB between this and publication
         _check_deadline(lot, now)
         final = folder / f"r{quote.revision}-{uuid4().hex[:12]}"
-        final.mkdir(parents=True)
-        files = []
-        for kind, path in rendered:
-            target = final / path.name
-            os.replace(path, target)
-            files.append(await _store(session, quote, kind, target, data_dir, existing))
-        quote.status = "issued"
-        deal.kp_status = "ready"
-        deal.updated_at = now
-        await session.flush()
+        for extra in set(staging.iterdir()) - {path for _kind, path in rendered}:
+            shutil.rmtree(extra, ignore_errors=True) if extra.is_dir() else extra.unlink(missing_ok=True)
+        os.replace(staging, final)  # the whole revision appears at once, or not at all
+        try:
+            files = [await _store(session, quote, kind, final / path.name, data_dir, existing)
+                     for kind, path in rendered]
+            quote.status = "issued"
+            deal.kp_status = "ready"
+            deal.updated_at = now
+            await session.flush()
+        except BaseException:
+            shutil.rmtree(final, ignore_errors=True)
+            raise
+        remove_on_rollback(session, final)
         return files
     finally:
         shutil.rmtree(staging, ignore_errors=True)
+
+
+def remove_on_rollback(session: AsyncSession, path: Path) -> None:
+    """Delete `path` when the transaction that published it (or any enclosing one) rolls back, so files on
+    disk never outlive their kp_files rows; forget it once the outermost transaction commits."""
+    sync = session.sync_session
+    published_in = sync.get_nested_transaction() or sync.get_transaction()
+
+    live = [True]  # listeners stay attached (removing one while the event dispatches is not allowed)
+
+    def on_rollback(_session, previous) -> None:
+        tx = published_in
+        while live[0] and tx is not None:
+            if tx is previous:
+                shutil.rmtree(path, ignore_errors=True)
+                live[0] = False
+                return
+            tx = tx.parent
+
+    def on_commit(_session) -> None:  # the outermost commit only (not a SAVEPOINT release)
+        live[0] = False
+
+    event.listen(sync, "after_soft_rollback", on_rollback)
+    event.listen(sync, "after_commit", on_commit)
+
+
+def reconcile_orphans(data_dir: Path, referenced: set[str], *, older_than_seconds: float = 1800,
+                      now: float | None = None) -> list[Path]:
+    """Remove revision directories (`kp/<deal>/r*-*`, `.staging-*`) that no kp_files row points into and that
+    are older than `older_than_seconds` (left by a crash between publishing and the commit).
+    `referenced`: kp_files paths relative to data_dir. Returns the removed directories."""
+    import time
+
+    now = time.time() if now is None else now
+    keep = {Path(p).parent for p in referenced}
+    removed = []
+    root = Path(data_dir) / "kp"
+    if not root.is_dir():
+        return removed
+    for deal_dir in root.iterdir():
+        if not deal_dir.is_dir():
+            continue
+        for rev_dir in deal_dir.iterdir():
+            if not rev_dir.is_dir() or not (rev_dir.name.startswith("r") or rev_dir.name.startswith(".staging-")):
+                continue
+            if rev_dir.relative_to(data_dir) in keep or now - rev_dir.stat().st_mtime < older_than_seconds:
+                continue
+            shutil.rmtree(rev_dir, ignore_errors=True)
+            removed.append(rev_dir)
+    return removed
+
+
+async def reconcile_kp_files(
+    session: AsyncSession, settings: Settings, *, older_than_seconds: float = 1800,
+) -> list[Path]:
+    """`reconcile_orphans` against the kp_files rows in the database."""
+    paths = set((await session.execute(select(KpFile.path))).scalars())
+    return await asyncio.to_thread(reconcile_orphans, Path(settings.data_dir), paths,
+                                   older_than_seconds=older_than_seconds)
