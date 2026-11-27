@@ -149,3 +149,13 @@ def test_renamed_sections_and_new_statuses_do_not_count_as_row_errors():
     assert _purchase_like("Закупки и продажи") and _purchase_like("Закупки ПАО Сбербанк")
     assert _purchase_like("Новые торги коммерческих заказчиков")
     assert not _purchase_like("Продажа имущества") and not _purchase_like(None)
+
+
+
+def test_a_lot_without_a_deadline_is_kept_with_an_unknown_deadline():
+    def drop_deadlines(es):
+        for hit in es["hits"]["hits"]:
+            hit["_source"]["RequestDate"] = None
+
+    lots = list(_src().parse(SourcePage(payload=_with_hits(drop_deadlines), page_number=1)))
+    assert lots and all(lot.kp_deadline is None for lot in lots)

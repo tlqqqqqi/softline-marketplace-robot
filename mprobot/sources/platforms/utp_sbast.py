@@ -249,7 +249,7 @@ class UtpSbastSource(BaseSource):
             nmc=nmc,
             currency="RUB" if nmc is not None else None,
             published_at=_dt(src.get("PublicDate"), "PublicDate"),
-            kp_deadline=_dt(src.get("RequestDate"), "RequestDate"),
+            kp_deadline=None if src.get("RequestDate") in (None, "") else _dt(src["RequestDate"], "RequestDate"),
             procedure_type=ptype,
             msp_only=_msp(src.get("IsSMP")),
             raw={"feed": feed, "feed_title": "СберB2B" if feed == "sberb2b" else "Сбербанк-АСТ УТП",
