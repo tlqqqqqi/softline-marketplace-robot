@@ -33,13 +33,27 @@ describe("Сделки", () => {
     const user = userEvent.setup();
     mount();
     await screen.findByText(/Kaspersky/);
-    await user.click(screen.getByRole("button", { name: "5/5" }));
-    expect(calls.at(-1).search).toBe("?min_fit=5");
-    await user.click(screen.getByRole("button", { name: "все" }));
-    expect(calls.at(-1).search).toBe("?min_fit=0");
+    expect(calls.at(-1).search).toBe("?fit=5,4,3");
+    expect(screen.getByRole("button", { name: "4/5" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "2/5" })).toHaveAttribute("aria-pressed", "false");
+    await user.click(screen.getByRole("button", { name: "4/5" }));
+    expect(calls.at(-1).search).toBe("?fit=5,3");
+    await user.click(screen.getByRole("button", { name: "0/5" }));
+    expect(calls.at(-1).search).toBe("?fit=5,3,0");
+    await user.click(screen.getByRole("button", { name: "4/5" }));
+    expect(calls.at(-1).search).toBe("?fit=5,4,3,0");
     await user.type(screen.getByRole("searchbox"), "ред ос");
     expect(screen.queryByText(/Kaspersky/)).not.toBeInTheDocument();
     expect(screen.getByText(/Dr.Web/)).toBeInTheDocument();
+  });
+
+  it("reads the fit selection from the URL so a reload keeps it", async () => {
+    const { calls } = mockFetch({ "GET /api/deals": { body: deals } });
+    renderAt("/?fit=2,1", "/", <Deals />);
+    await screen.findByText(/Kaspersky/);
+    expect(calls.at(-1).search).toBe("?fit=2,1");
+    expect(screen.getByRole("button", { name: "5/5" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "2/5" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("marks a retro deal with a badge, live deals have none", async () => {
@@ -57,6 +71,61 @@ describe("Сделки", () => {
     mount();
     await user.click(await screen.findByRole("link", { name: /Kaspersky/ }));
     expect(await screen.findByText("deal page")).toBeInTheDocument();
+  });
+
+  it("shows the legend line above the table", async () => {
+    mockFetch({ "GET /api/deals": { body: deals } });
+    mount();
+    await screen.findByText(/Kaspersky/);
+    expect(screen.getByText(/сколько из 5 условий Softline выполнено/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Подробнее" })).toBeInTheDocument();
+  });
+
+  it("opens a popover with the 5 criteria from the badge, closes on Esc and outside click", async () => {
+    mockFetch({ "GET /api/deals": { body: deals } });
+    const user = userEvent.setup();
+    mount();
+    const row = (await screen.findByText(/Dr.Web/)).closest("tr");
+    const badge = within(row).getByRole("button", { name: /из 5/ });
+    expect(badge).toHaveAttribute("aria-expanded", "false");
+    await user.click(badge);
+    expect(badge).toHaveAttribute("aria-expanded", "true");
+    const pop = screen.getByRole("dialog", { name: /условий выполнено/ });
+    expect(within(pop).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(pop).getByText("Предоплата 30%")).toBeInTheDocument();
+    expect(within(pop).getByText("−")).toBeInTheDocument();
+    expect(within(pop).getByText("?")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(badge);
+    await user.click(screen.getByRole("heading", { name: "Сделки" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("opens the «Как считаем» modal with real settings, closes by × and Esc, list stays", async () => {
+    const settings = { fit_threshold: 4, default_discount_pct: "15", vendor_discounts: {},
+      weights: { criteria: "0.5", margin: "0.35", urgency: "0.15" }, mail_recipients: [], mail_configured: false };
+    mockFetch({ "GET /api/deals": { body: deals }, "GET /api/settings": { body: settings } });
+    const user = userEvent.setup();
+    mount();
+    await screen.findByText(/Kaspersky/);
+    await user.type(screen.getByRole("searchbox"), "ред ос");
+    const more = screen.getByRole("button", { name: "Подробнее" });
+    await user.click(more);
+    const dlg = screen.getByRole("dialog", { name: "Как считаем x/5" });
+    expect(dlg).toHaveAttribute("aria-modal", "true");
+    expect(await within(dlg).findByText(/0,5 × x\/5 \+ 0,35 × маржа \+ 0,15 × срочность/)).toBeInTheDocument();
+    expect(within(dlg).getByText(/скидкой вендора 15%/)).toBeInTheDocument();
+    expect(within(dlg).getByText(/НМЦ до 1 млн ₽/)).toBeInTheDocument();
+    await user.click(within(dlg).getByRole("button", { name: "Закрыть" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(more).toHaveFocus();
+    expect(screen.getByRole("searchbox")).toHaveValue("ред ос");
+    expect(screen.getByText(/Dr.Web/)).toBeInTheDocument();
+    await user.click(more);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText(/Dr.Web/)).toBeInTheDocument();
   });
 
   it("sends a 401 to the login page", async () => {

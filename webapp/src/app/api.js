@@ -29,7 +29,7 @@ export async function request(method, path, { body } = {}) {
 
 export const api = {
   login: (login, password) => request("POST", "/api/login", { body: { login, password } }),
-  deals: (minFit) => request("GET", "/api/deals" + (minFit != null ? "?min_fit=" + minFit : "")),
+  deals: (fit) => request("GET", "/api/deals" + (fit ? "?fit=" + fit : "")),
   deal: (id) => request("GET", "/api/deals/" + id),
   // lines: [{ position, unit_price?, qty?, vat_rate? ("0.22" | "exempt") }], only the changed fields.
   // baseRevision: the quote revision the manager edited; the API answers 409 when it is no longer the latest.

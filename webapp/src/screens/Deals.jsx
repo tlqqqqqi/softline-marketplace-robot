@@ -1,34 +1,55 @@
 import React from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { api } from "../app/api.js";
 import { countdown, money, urgency } from "../app/format.js";
-import { Chip, FitBadge, Loadable, useLoad } from "../app/ui.jsx";
+import { Chip, Loadable, useLoad } from "../app/ui.jsx";
+import { FitPopover, HowWeScore } from "./FitExplain.jsx";
 
-const FILTERS = [[5, "5/5"], [4, "4/5"], [3, "3/5"], [0, "все"]];
+const SCORES = [5, 4, 3, 2, 1, 0];
+const DEFAULT_FIT = [5, 4, 3];
+
+function parseFit(raw) {
+  if (raw === null) return DEFAULT_FIT;
+  return SCORES.filter((v) => raw.split(",").includes(String(v)));
+}
 
 export function Deals() {
-  const [minFit, setMinFit] = React.useState(null); // null = server default threshold
+  const [params, setParams] = useSearchParams();
+  const fit = parseFit(params.get("fit"));
+  const fitKey = fit.join(",");
+  const toggle = (v) => {
+    const next = fit.includes(v) ? fit.filter((x) => x !== v) : SCORES.filter((x) => x === v || fit.includes(x));
+    const p = new URLSearchParams(params);
+    p.set("fit", next.join(","));
+    setParams(p, { replace: true });
+  };
   const [q, setQ] = React.useState("");
-  const state = useLoad(() => api.deals(minFit === null ? undefined : minFit), [minFit]);
+  const [howOpen, setHowOpen] = React.useState(false);
+  const moreRef = React.useRef(null);
+  const closeHow = React.useCallback(() => setHowOpen(false), []);
+  const state = useLoad(() => fitKey ? api.deals(fitKey) : Promise.resolve({ items: [], total: 0 }), [fitKey]);
   return <>
     <div className="page-head">
       <h1>Сделки</h1>
       <div className="seg" role="group" aria-label="Соответствие">
-        {FILTERS.map(([v, label]) => {
-          const active = (minFit ?? state.data?.min_fit) === v;
-          return <button key={v} className={active ? "active" : ""} aria-pressed={active} onClick={() => setMinFit(v)}>{label}</button>;
+        {SCORES.map((v) => {
+          const active = fit.includes(v);
+          return <button key={v} type="button" className={active ? "active" : ""} aria-pressed={active} onClick={() => toggle(v)}>{v}/5</button>;
         })}
       </div>
       <input type="search" className="search" placeholder="Поиск по названию, заказчику" value={q} onChange={(e) => setQ(e.target.value)} />
     </div>
+    <p className="muted fit-legend">x/5 — сколько из 5 условий Softline выполнено: оплата, договор, ТЗ, время на КП, есть в каталоге. Нажмите на число, чтобы увидеть разбор.{" "}
+      <button ref={moreRef} type="button" className="link-btn" onClick={() => setHowOpen(true)}>Подробнее</button></p>
+    {howOpen && <HowWeScore onClose={closeHow} returnTo={moreRef} />}
     <Loadable state={state}>{(data) => {
       const needle = q.trim().toLowerCase();
       const items = data.items.filter((d) => !needle || [d.title, d.customer_name, d.region, d.platform_title].join(" ").toLowerCase().includes(needle));
-      if (!items.length) return <div className="state">{needle ? "Ничего не найдено. Измените запрос." : "Подходящих сделок нет. Ослабьте фильтр соответствия."}</div>;
+      if (!items.length) return <div className="state">{needle ? "Ничего не найдено. Измените запрос." : (fitKey ? "Подходящих сделок нет. Отметьте другие оценки соответствия." : "Отметьте хотя бы одну оценку соответствия.")}</div>;
       return <table className="table stack">
         <thead><tr><th>Соотв.</th><th>Сделка</th><th className="num">НМЦ</th><th>До дедлайна</th><th>Причина</th><th>Площадка</th><th className="num">Маржа</th></tr></thead>
         <tbody>{items.map((d) => <tr key={d.id}>
-          <td data-label="Соотв."><FitBadge met={d.met} /></td>
+          <td data-label="Соотв."><FitPopover met={d.met} criteria={d.criteria} /></td>
           <td data-label="Сделка">
             <Link to={"/deals/" + d.id} className="title">{d.title}</Link>
             <div className="muted"><span>{d.customer_name ?? "не раскрыто"}</span>{d.region && <span> · {d.region}</span>}</div>
