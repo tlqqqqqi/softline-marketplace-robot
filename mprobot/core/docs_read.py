@@ -1,6 +1,7 @@
 """When lot documents are downloaded and read by the LLM: never for every lot.
 
-1. Automatically, only for a PROMISING lot (`is_promising`): it has document links, no hard filter failed,
+1. Automatically, only for a PROMISING lot (`is_promising`): it has document links, no hard filter failed (a fail
+   the manager waived on «вернуть в сделки» does not count),
    and the deal could still reach 4/5 if its unknown criteria resolved (met + unknown >= 4 among C1..C5,
    judged on the facts classify found, before any SKU match: C5 is unknown then). Any other lot gets a
    `read_docs` analysis with status `skipped_not_promising` (not an error) and goes on to match/score.
@@ -28,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from mprobot.core import stages
 from mprobot.core.clock import lot_clock
+from mprobot.core.exclusion import waived_codes
 from mprobot.core.score import (
     CRITERIA_CODES,
     FAIL,
@@ -56,11 +58,13 @@ _PAST_CLASSIFIED = (stages.DOCS_READ, stages.MATCHED, stages.SCORED, stages.KP_R
 
 # ---------------------------------------------------------------- the gate
 
-def is_promising(hard: Mapping[str, str], crit: Mapping[str, str], has_docs: bool) -> bool:
-    """The one rule for an automatic read. `hard` / `crit`: code -> pass | fail | unknown."""
+def is_promising(hard: Mapping[str, str], crit: Mapping[str, str], has_docs: bool,
+                 waived: frozenset[str] = frozenset()) -> bool:
+    """The one rule for an automatic read. `hard` / `crit`: code -> pass | fail | unknown. `waived`: hard checks a
+    manager overrode («вернуть в сделки»); their fail does not block the read."""
     if not has_docs:
         return False
-    if any(hard.get(code) == FAIL for code in HARD_CODES):
+    if any(hard.get(code) == FAIL for code in HARD_CODES if code not in waived):
         return False
     possible = sum(1 for code in CRITERIA_CODES if crit.get(code, UNKNOWN) in (PASS, UNKNOWN))
     return possible >= MIN_POSSIBLE
@@ -79,7 +83,7 @@ async def lot_is_promising(session: AsyncSession, lot: Lot, settings: Any, now: 
     hard = hard_filters(view, facts, now, cfg)
     crit = criteria(view, facts, [ItemMatch(name=i.name, qty=i.qty, matched=False) for i in items], now, cfg)
     return is_promising({k: c.state for k, c in hard.items()}, {k: c.state for k, c in crit.items()},
-                        bool(lot.docs))
+                        bool(lot.docs), waived_codes(lot.raw))
 
 
 # ---------------------------------------------------------------- requests

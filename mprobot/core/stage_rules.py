@@ -1,6 +1,8 @@
 """Worker stage handlers for the script rules: `prefilter` (collected -> prefiltered | excluded) and
 `score` (matched -> scored | review | excluded). Signature per the worker contract:
-`async def handler(session, lot, settings)`; `now` is injectable for tests.
+`async def handler(session, lot, settings)`; `now` is injectable for tests. Without it all three rule stages judge
+at `core.clock.lot_clock` (a retro lot's replay clock, so a worker rerun of a restored retro lot or a requested
+document reread is not excluded on today's H5), and stamp rows with wall time.
 
 score reads: lot + lot_items, matches + catalog_skus, analyses `classify` and `read_docs` made from
 the lot's CURRENT content hash (older ones are ignored), rule settings. It writes:
@@ -38,6 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.catalog.tier import is_tier_match
 from mprobot.core import stages
+from mprobot.core.clock import lot_clock
 from mprobot.core.exclusion import waived_codes
 from mprobot.core.margin import Offer, vendor_vat_from_rows
 from mprobot.core.prefilter import prefilter
@@ -52,13 +55,22 @@ async def _items(session: AsyncSession, lot: Lot) -> list[LotItemRow]:
         select(LotItemRow).where(LotItemRow.lot_id == lot.id).order_by(LotItemRow.position))).scalars())
 
 
+def _clocks(lot: Lot, now: datetime | None) -> tuple[datetime, datetime]:
+    """(rule clock, write stamp): an injected `now` is both; else the rules run at the lot's clock (the replay clock
+    of a retro lot, `core.clock.lot_clock`) and rows are stamped with wall time."""
+    if now is not None:
+        return now, now
+    wall = datetime.now(UTC)
+    return lot_clock(lot, wall), wall
+
+
 async def prefilter_stage(session: AsyncSession, lot: Lot, settings, now: datetime | None = None) -> None:
-    now = now or datetime.now(UTC)
+    now, stamp = _clocks(lot, now)
     cfg = await load_rule_config(session, settings)
     result = prefilter(LotView.from_row(lot, await _items(session, lot)), now, cfg, waived=waived_codes(lot.raw))
     lot.hard_checks = result.hard_checks
     if result.excluded:
-        await _exclude(session, lot, result.reason, now)
+        await _exclude(session, lot, result.reason, stamp)
     else:
         lot.excluded_reason = None
         lot.stage = stages.PREFILTERED
@@ -80,14 +92,14 @@ async def _exclude(session: AsyncSession, lot: Lot, reason: str | None, now: dat
 
 async def hardfilter_stage(session: AsyncSession, lot: Lot, settings, now: datetime | None = None) -> None:
     """H1-H5 with the facts read so far (docs_read): conclusive fail -> excluded, else the stage is unchanged."""
-    now = now or datetime.now(UTC)
+    now, stamp = _clocks(lot, now)
     cfg = await load_rule_config(session, settings)
     hard = hard_filters(LotView.from_row(lot, await _items(session, lot)), await _facts(session, lot), now, cfg)
     waived = waived_codes(lot.raw)
     lot.hard_checks = hard_checks_json(hard, waived)
     fails = [hard[k].why for k in HARD_CODES if hard[k].state == FAIL and k not in waived]
     if fails:
-        await _exclude(session, lot, "; ".join(fails), now)
+        await _exclude(session, lot, "; ".join(fails), stamp)
 
 
 async def _vendor_vat(session: AsyncSession, items: list[ItemMatch]) -> dict:
@@ -147,7 +159,7 @@ async def _matches(session: AsyncSession, items: list[LotItemRow]) -> list[ItemM
 
 
 async def score_stage(session: AsyncSession, lot: Lot, settings, now: datetime | None = None) -> None:
-    now = now or datetime.now(UTC)
+    now, stamp = _clocks(lot, now)
     cfg = await load_rule_config(session, settings)
     items = await _items(session, lot)
     matches = await _matches(session, items)
@@ -156,7 +168,7 @@ async def score_stage(session: AsyncSession, lot: Lot, settings, now: datetime |
                       vendor_vat=await _vendor_vat(session, matches), waived=waived)
     lot.hard_checks = hard_checks_json(result.hard, waived)
     if result.excluded_reason:
-        await _exclude(session, lot, result.excluded_reason, now)
+        await _exclude(session, lot, result.excluded_reason, stamp)
         return
 
     criteria = {code: check.to_json() for code, check in result.criteria.items()}
@@ -165,7 +177,7 @@ async def score_stage(session: AsyncSession, lot: Lot, settings, now: datetime |
     values = dict(
         criteria=criteria, met=result.met, offer_ex_vat=m.offer_ex_vat, cost_ex_vat=m.cost_ex_vat, margin=m.margin,
         headroom=m.headroom, priority=result.priority, reason=result.reason,
-        review_required=result.review_required, lot_hash=lot.content_hash, updated_at=now,
+        review_required=result.review_required, lot_hash=lot.content_hash, updated_at=stamp,
     )
     deal = (await session.execute(select(Deal).where(Deal.lot_id == lot.id))).scalar_one_or_none()
     if deal is None:
