@@ -1,9 +1,11 @@
 import React from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { api, ApiError } from "../app/api.js";
+import { afterLogin } from "../app/RequireLogin.jsx";
 
 export function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [login, setLogin] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [err, setErr] = React.useState(null);
@@ -11,7 +13,7 @@ export function Login() {
   async function submit(e) {
     e.preventDefault();
     setBusy(true); setErr(null);
-    try { await api.login(login, password); navigate("/deals", { replace: true }); }
+    try { await api.login(login, password); navigate(afterLogin(location.state), { replace: true }); }
     catch (x) { setErr(x instanceof ApiError && (x.status === 401 || x.status === 403) ? "Неверный логин или пароль" : "Не удалось войти. Попробуйте ещё раз"); }
     finally { setBusy(false); }
   }

@@ -347,11 +347,19 @@ async def export_xlsx(request: Request, fit: str | None = None, sheets: str | No
     def parts(raw: str | None) -> list[str] | None:
         return None if raw is None else [p.strip() for p in raw.split(",") if p.strip()]
 
+    def numbers(raw: str | None, ok) -> set[int] | None:
+        if raw is None:
+            return None
+        values = {int(x) for x in parts(raw)}  # ValueError on a non-integer
+        if not values or not all(ok(v) for v in values):
+            raise ValueError(raw)
+        return values
+
     try:
-        fit_set = None if fit is None else {int(x) for x in parts(fit)}
-        id_set = None if ids is None else {int(x) for x in parts(ids)}
+        fit_set = numbers(fit, lambda v: 0 <= v <= 5)
+        id_set = numbers(ids, lambda v: v > 0)
     except ValueError:
-        raise HTTPException(status_code=422, detail="fit и ids: целые числа через запятую") from None
+        raise HTTPException(status_code=422, detail="fit: оценки 0..5, ids: номера сделок > 0, через запятую") from None
     sheet_set = None if sheets is None else set(parts(sheets))
     if sheet_set is not None and (not sheet_set or not sheet_set <= set(export.SHEETS)):
         raise HTTPException(status_code=422, detail="sheets: top, all, excluded, platforms")

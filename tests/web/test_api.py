@@ -341,6 +341,16 @@ async def test_export_choice_of_deals_and_sheets(ctx):
     assert (await client.get("/api/export.xlsx", params={"fit": "x"})).status_code == 422
 
 
+async def test_export_refuses_a_malformed_selection(ctx):
+    client, *_ = ctx
+    for params in ({"fit": "6"}, {"fit": "-1"}, {"fit": "5,9"}, {"ids": "0"}, {"ids": "-3"}, {"ids": "1,0"},
+                   {"fit": ","}, {"ids": " "}):
+        r = await client.get("/api/export.xlsx", params=params)
+        assert r.status_code == 422, (params, r.status_code)
+    for params in ({"fit": "0,5"}, {"ids": "1"}):
+        assert (await client.get("/api/export.xlsx", params=params)).status_code == 200, params
+
+
 async def test_retro_lots_stay_out_of_the_working_list_and_excel(ctx):
     client, _, sd, sf = ctx
     async with sf() as s, s.begin():
