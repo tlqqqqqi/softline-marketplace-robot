@@ -1,6 +1,7 @@
 """Retro replay safety: a live lot is never overwritten, a failed replay changes nothing, matches are re-decided,
 and the КП of a retro lot is dated by the replay clock."""
 
+import asyncio
 from datetime import date
 from decimal import Decimal
 
@@ -9,7 +10,7 @@ import pytest
 import respx
 from docx import Document
 from llm_helpers import SMALL, ok
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from tenacity import wait_none
 from test_retro import CLS, NEED, _catalog, _factory, _mock_card, _passes, _shortlist
 
@@ -75,6 +76,48 @@ async def test_a_live_lot_with_the_same_id_is_refused_and_left_alone(session_fac
     before = await _snapshot(session_factory, lot_id)
     result = await _replay(session_factory, settings)
     assert result.error and "--force" in result.error and "не ретро" in result.error
+    assert await _snapshot(session_factory, lot_id) == before
+
+
+async def _waiting_on_a_lock(sf) -> None:
+    async with sf() as s:
+        for _ in range(200):
+            waiting = await s.scalar(text(
+                "select count(*) from pg_stat_activity where datname = current_database() "
+                "and wait_event_type = 'Lock'"))
+            if waiting:
+                return
+            await asyncio.sleep(0.05)
+    raise AssertionError("the retro run never waited for the concurrent insert")
+
+
+async def test_a_live_lot_collected_while_the_replay_claims_it_is_refused_not_marked_retro(session_factory, settings):
+    async with session_factory() as s, s.begin():
+        await ensure_platform(s, DESCRIPTOR)
+    # the collector inserts the same need and has not committed yet when the replay claims it
+    async with session_factory() as collector:
+        await collector.begin()
+        live = Lot(platform="utp_sbast", external_id=NEED, url="https://sberb2b.ru/needs/live", title="Живой лот",
+                   content_hash="0" * 64, stage="scored", raw={"feed": "sberb2b"})
+        collector.add(live)
+        await collector.flush()
+        lot_id = live.id
+        replay = asyncio.create_task(_replay(session_factory, settings))
+        await _waiting_on_a_lock(session_factory)
+        await collector.commit()
+    result = await replay
+    assert result.error and "--force" in result.error and "не ретро" in result.error
+    async with session_factory() as s:
+        lot = await s.get(Lot, lot_id)
+        assert (lot.title, lot.stage, lot.raw) == ("Живой лот", "scored", {"feed": "sberb2b"})
+        assert (await s.scalar(select(func.count()).select_from(Lot).where(Lot.external_id == NEED))) == 1
+
+
+async def test_the_replay_rechecks_the_live_condition_under_the_lot_lock(session_factory, settings):
+    lot_id = await _live_lot(session_factory)
+    before = await _snapshot(session_factory, lot_id)
+    with pytest.raises(retro.RetroCollision):
+        await retro._pipeline(session_factory, settings, lot_id, 1.0)
     assert await _snapshot(session_factory, lot_id) == before
 
 
