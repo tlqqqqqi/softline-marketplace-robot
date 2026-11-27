@@ -37,6 +37,7 @@ import dataclasses
 import functools
 import inspect
 import json
+import re
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
@@ -396,6 +397,39 @@ async def _title_item(session: AsyncSession, lot: Lot, facts: Mapping[str, Any])
     return item
 
 
+_TITLE_CONTEXT_REASON = "позиция общая, подбор по названию лота"
+_WORD = re.compile(r"[0-9a-zа-яё+]+", re.I)
+# Procurement boilerplate, as 6-letter stems: a line made only of these names no product. The list is closed on
+# purpose: any other word (a product, a vendor, an edition, a Latin token) makes the line specific.
+_GENERIC_STEMS = frozenset({
+    "услуги", "услуга", "оказан", "предос", "постав", "закупк", "закупа", "приобр", "переда", "продле", "обновл",
+    "лиценз", "право", "права", "прав", "неискл", "исключ", "просто", "просты", "исполь", "компью", "програ",
+    "обеспе", "продук", "электр", "экземп", "единиц", "товар", "товаро", "работы", "выполн", "технич", "поддер",
+    "сопров", "подпис", "доступ", "ключ", "ключей", "ключа", "сертиф", "срок", "год", "года", "лет", "мес",
+    "месяце", "месяца", "для", "нужд", "при", "без", "или", "and", "the", "for", "softwa", "licens", "licenc",
+})
+
+
+# short words that name no product; any other short token ('1С', 'R7', 'PT') is kept as product evidence
+_SHORT_STOP = frozenset({"по", "на", "в", "во", "за", "с", "со", "к", "и", "до", "от", "из", "о", "об", "у", "а",
+                         "шт", "ед", "г", "гг", "мс", "of", "to", "on", "in", "a"})
+
+
+def _content_stems(text: str) -> set[str]:
+    """Words of a line as 6-letter stems (numbers and short stop words such as 'ПО', 'на' dropped)."""
+    words = _WORD.findall((text or "").lower().replace("ё", "е"))
+    return {w[:6] for w in words if not w.isdigit() and w not in _SHORT_STOP}
+
+
+def generic_item_line(item_name: str, title: str) -> bool:
+    """An item line that names no product ('Услуги по предоставлению лицензий на ... программное обеспечение')
+    while the lot title does ('... “СУБД Postgres Pro”'): such a line is matched with the title as context.
+    Conservative: one non-boilerplate word in the line keeps it specific and untouched."""
+    if _content_stems(item_name) - _GENERIC_STEMS:
+        return False
+    return bool(_content_stems(title) - _GENERIC_STEMS)
+
+
 async def match_stage(session: AsyncSession, lot: Lot, settings: Settings, *,
                       chain_factory: ChainFactory | None = None, shortlist: Shortlist | None = None,
                       validate: ValidatePick | None = None) -> None:
@@ -427,7 +461,14 @@ async def match_stage(session: AsyncSession, lot: Lot, settings: Settings, *,
             if item.id in done and item.id in existing:  # matched for this lot version already
                 decided.append(item.id)
                 continue
-            found = search(session, item.name, item.qty, vendor_hint=vendor, limit=SHORTLIST_LIMIT)
+            title = (lot.title or "").strip()
+            by_title = item.id not in derived_ids and generic_item_line(item.name, title)
+            # a generic line: the title alone is the query (the line's boilerplate only dilutes trigram similarity)
+            query = title if by_title else item.name
+            payload = {"name": item.name, "qty": item.qty, "unit": item.unit}
+            if by_title:
+                payload["lot_title"] = title
+            found = search(session, query, item.qty, vendor_hint=vendor, limit=SHORTLIST_LIMIT)
             candidates = [_as_dict(c) for c in (await found if inspect.isawaitable(found) else found)]
             final = True  # the item got its answer (a re-run skips it)
             if not candidates:
@@ -440,8 +481,7 @@ async def match_stage(session: AsyncSession, lot: Lot, settings: Settings, *,
                 pick, final = _no_call(_BUDGET_REASON), False
             else:
                 try:
-                    pick = await pick_sku({"name": item.name, "qty": item.qty, "unit": item.unit}, candidates,
-                                          chain=chain, lot_id=lot.id)
+                    pick = await pick_sku(payload, candidates, chain=chain, lot_id=lot.id)
                 except LlmBudgetExhausted:
                     pick = _no_call(_BUDGET_REASON)
                 except ChainDead as exc:  # pick_sku re-raises only an outage after retries
@@ -449,13 +489,16 @@ async def match_stage(session: AsyncSession, lot: Lot, settings: Settings, *,
                     pick = _no_call("модель недоступна: подберите вручную")
                 if pick.offer_id is not None:
                     offer = next((c for c in candidates if str(c.get("offer_id")) == pick.offer_id), {})
-                    verdict, reasons = check(item.name, item.qty, offer)
+                    verdict, reasons = check(f"{item.name} {title}" if by_title else item.name, item.qty, offer)
                     if verdict != "pass":
                         note = "; ".join(reasons) or "проверка не пройдена"
                         pick = pick.model_copy(update={"needs_check": True,
                                                        "reason": f"{pick.reason} [проверка: {verdict}: {note}]"})
                 if pick.model is None:
                     final = False  # no model answered: worth another try
+            if by_title:  # the product comes from the title, not the line: the manager confirms it
+                pick = pick.model_copy(update={"needs_check": True,
+                                               "reason": f"{_TITLE_CONTEXT_REASON}: {pick.reason}"})
             if item.id in derived_ids:  # the lot named no items: quantity unknown, the manager confirms the line
                 pick = pick.model_copy(update={"needs_check": True, "reason": f"{_DERIVED_REASON}: {pick.reason}"})
             sku = next((c.get("sku") for c in candidates if str(c.get("offer_id")) == pick.offer_id), None)

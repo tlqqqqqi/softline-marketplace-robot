@@ -377,6 +377,9 @@ async def pick_sku(item: Mapping[str, Any], candidates: Sequence[Mapping[str, An
 
     item_view = {"name": sanitize_text(str(item.get("name") or ""), max_chars=_ITEM_CHARS),
                  "qty": None if item.get("qty") is None else str(item.get("qty")), "unit": item.get("unit")}
+    if item.get("lot_title"):  # a generic line ('услуги по предоставлению лицензий'): the product is in the title
+        item_view["lot_title"] = sanitize_text(str(item["lot_title"]), max_chars=_ITEM_CHARS)
+        item_view["note"] = "строка заявки общая, продукт назван в lot_title: подбирай по lot_title"
     msgs = prompts.messages(prompts.PICK_SKU_SYSTEM, "Строка заявки и кандидаты (JSON):",
                             {"item": item_view, "candidates": views}, max_chars=_ITEM_CHARS)
     schema = pick_sku_schema(ids)
