@@ -16,6 +16,7 @@ from collections.abc import AsyncIterator
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
 from mprobot.core.models import DocRef, Evidence, LotCandidate, LotItem, SourceCursor, SourcePage
+from mprobot.core.text_parts import join_unique
 from mprobot.sources.base import BaseSource, ParsedLots, SourceDescriptor
 from mprobot.sources.http import RateLimiter, retrying_get_capped, retrying_request_capped
 from mprobot.sources.platforms._parsing import BROWSER_UA, YEKT, clean, ru_datetime, ru_money, ru_qty
@@ -143,7 +144,7 @@ class ChelyabinskSource(BaseSource):
             if len(cells) >= 4:
                 _kind, terms, place, pay = cells[:4]
                 payment = pay or None
-                delivery = "; ".join(x for x in (terms, place) if x) or None
+                delivery = join_unique((terms, place), "; ")
                 if payment:
                     evidence["payment_text"] = Evidence(f"Условия оплаты: {pay}", source="card", url=url)
                 break

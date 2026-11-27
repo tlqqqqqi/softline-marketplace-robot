@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.core import docs_read
 from mprobot.core.docs_text import doc_error_label
+from mprobot.core.text_parts import dedupe_parts
 from mprobot.db.models import Analysis, Lot
 from mprobot.web import schemas as S
 
@@ -108,12 +109,17 @@ def _at(value: Any) -> datetime | None:
         return None
 
 
-async def docs_read_out(session: AsyncSession, lot: Lot) -> S.DocsReadOut:
-    request = await docs_read.latest_request(session, lot.id)
-    analysis = (await session.execute(
+async def latest_read(session: AsyncSession, lot: Lot) -> Analysis | None:
+    """The newest read_docs analysis of this lot version."""
+    return (await session.execute(
         select(Analysis).where(Analysis.lot_id == lot.id, Analysis.task == "read_docs",
                                Analysis.lot_hash == lot.content_hash)
         .order_by(Analysis.id.desc()).limit(1))).scalars().first()
+
+
+async def docs_read_out(session: AsyncSession, lot: Lot) -> S.DocsReadOut:
+    request = await docs_read.latest_request(session, lot.id)
+    analysis = await latest_read(session, lot)
     result = analysis.result if analysis is not None and isinstance(analysis.result, dict) else {}
     status = result.get("status")
     note = None
@@ -133,3 +139,29 @@ async def docs_read_out(session: AsyncSession, lot: Lot) -> S.DocsReadOut:
         docs=_docs(result), facts=_facts(result, lot.evidence or {}) if analysis is not None else [],
         risks=[str(r) for r in result.get("doc_risks") or [] if r][:10],
     )
+
+
+# lot card fields shown in «Дополнительные условия» without any LLM call (СберB2B fills all three from the card)
+CARD_CONDITIONS = (("delivery_text", "Поставка"), ("kp_validity_text", "Срок действия КП"),
+                   ("requirements_text", "Требования"))
+
+
+def _str(value: Any) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+async def extra_conditions_out(session: AsyncSession, lot: Lot) -> S.ExtraConditionsOut:
+    """The deal page «Дополнительные условия»: the card's delivery / КП validity / requirements, the conditions the
+    last read found (only those with a verified quote) and one summary per read document."""
+    conditions = [S.ConditionOut(source="card", label=label, text=text)
+                  for field, label in CARD_CONDITIONS if (text := dedupe_parts(_str(getattr(lot, field))))]
+    analysis = await latest_read(session, lot)
+    result = analysis.result if analysis is not None and isinstance(analysis.result, dict) else {}
+    for c in result.get("conditions") or []:
+        if isinstance(c, dict) and (text := _str(c.get("text"))) and (quote := _str(c.get("quote"))):
+            conditions.append(S.ConditionOut(source="docs", text=text, quote=quote, source_name=_str(c.get("name")),
+                                             source_url=_str(c.get("url"))))
+    summaries = [S.DocSummaryOut(name=_str(x.get("name")) or "документ", url=_str(x.get("url")), summary=summary)
+                 for x in result.get("doc_summaries") or []
+                 if isinstance(x, dict) and (summary := _str(x.get("summary")))]
+    return S.ExtraConditionsOut(conditions=conditions, doc_summaries=summaries)

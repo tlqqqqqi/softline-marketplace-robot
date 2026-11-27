@@ -32,7 +32,7 @@ NO_MATCH = "NO_MATCH"
 CONFIDENCE_THRESHOLD = 0.8
 
 CLASSIFY_SCHEMA_NAME = "classify_v1"
-READ_DOCS_SCHEMA_NAME = "read_docs_v1"
+READ_DOCS_SCHEMA_NAME = "read_docs_v2"  # v2: conditions + doc_summaries
 PICK_SKU_SCHEMA_NAME = "pick_sku_v1"
 JUSTIFY_SCHEMA_NAME = "justify_v1"
 
@@ -51,6 +51,9 @@ COMPLEXITY_FLAGS = ("onsite_work", "training", "integration", "custom_developmen
 _MAX_DAYS = 730
 _MAX_RISKS = 8
 _MAX_QUOTE = 300
+_MAX_CONDITIONS = 12
+_CONDITION_CHARS = 300
+_SUMMARY_CHARS = 400
 _DOC_CHARS_TOTAL = 60_000
 _ITEM_CHARS = 1000
 
@@ -97,6 +100,10 @@ READ_DOCS_SCHEMA = _object({
     "evidence": {"type": "array", "items": _object({
         "field": _enum((*TERM_FIELDS, *COMPLEXITY_FLAGS)), "doc": {"type": "integer"}, "quote": {"type": "string"},
     })},
+    "conditions": {"type": "array", "items": _object({
+        "text": {"type": "string"}, "doc": {"type": "integer"}, "quote": {"type": "string"},
+    })},
+    "doc_summaries": {"type": "array", "items": _object({"doc": {"type": "integer"}, "summary": {"type": "string"}})},
 })
 
 JUSTIFY_SCHEMA = _object({"reason": {"type": "string"}})
@@ -175,6 +182,24 @@ class Classification(_Terms):
         return cls()
 
 
+class DocCondition(BaseModel):
+    """A nuance of this purchase (delivery, КП validity, penalties, licences, anything unusual); kept only with a
+    verified quote from document `doc`."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    text: str
+    doc: int
+    quote: str
+
+
+class DocSummary(BaseModel):
+    """One or two sentences on what document `doc` is and what matters in it (no quote needed)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    doc: int
+    summary: str
+
+
 class DocFacts(_Terms):
     onsite_work: bool | None = None
     training: bool | None = None
@@ -182,6 +207,8 @@ class DocFacts(_Terms):
     custom_development: bool | None = None
     extra_requirements_over_5_pages: bool | None = None
     evidence: list[DocQuote] = Field(default_factory=list)
+    conditions: list[DocCondition] = Field(default_factory=list)
+    doc_summaries: list[DocSummary] = Field(default_factory=list)
     tz_complexity: TzComplexity = "unknown"  # derived by `complexity_from`, never taken from the model
 
     @staticmethod
@@ -288,6 +315,32 @@ def _doc_field(doc: Any, name: str) -> Any:
     return doc.get(name) if isinstance(doc, Mapping) else getattr(doc, name, None)
 
 
+def _conditions(found: Sequence[DocCondition], doc_norm: list[str]) -> list[DocCondition]:
+    """Conditions whose quote occurs in the document they cite; texts sanitised, duplicates dropped."""
+    out: list[DocCondition] = []
+    seen: set[str] = set()
+    for c in found:
+        if not 1 <= c.doc <= len(doc_norm):
+            continue
+        quote = _verified(c.quote, doc_norm[c.doc - 1])
+        text = sanitize_text(c.text, max_chars=_CONDITION_CHARS).strip()
+        if not quote or not text or _norm(text) in seen:
+            continue
+        seen.add(_norm(text))
+        out.append(DocCondition(text=text, doc=c.doc, quote=quote))
+    return out[:_MAX_CONDITIONS]
+
+
+def _summaries(found: Sequence[DocSummary], n_docs: int) -> list[DocSummary]:
+    """One summary per shown document (the first one wins), sanitised and clipped."""
+    out: dict[int, DocSummary] = {}
+    for s in found:
+        text = sanitize_text(s.summary, max_chars=_SUMMARY_CHARS).strip()
+        if 1 <= s.doc <= n_docs and text and s.doc not in out:
+            out[s.doc] = DocSummary(doc=s.doc, summary=text)
+    return [out[k] for k in sorted(out)]
+
+
 async def read_docs(lot: Mapping[str, Any], texts: Sequence[Any], *, known: Classification, chain: LlmChain,
                     lot_id: int | None = None, stage: str = "read_docs") -> tuple[DocFacts, CallMeta]:
     """Fill the term fields `known` leaves unknown from document texts; derive ТЗ complexity. Big model.
@@ -326,6 +379,8 @@ async def read_docs(lot: Mapping[str, Any], texts: Sequence[Any], *, known: Clas
         else:
             rejected.add(ev.field)
     update["evidence"] = kept
+    update["conditions"] = _conditions(result.conditions, doc_norm)
+    update["doc_summaries"] = _summaries(result.doc_summaries, len(texts))
     facts = result.model_copy(update=update)
     facts = facts.model_copy(update=_supported(facts, {e.field for e in kept}, rejected))
     facts = facts.model_copy(update={"tz_complexity": DocFacts.complexity_from(facts.model_dump())})
