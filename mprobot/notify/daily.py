@@ -24,7 +24,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from mprobot.config import Settings
 from mprobot.db.models import Deal, KpFile, Lot, Notification, Quote
 from mprobot.notify import deliver
-from mprobot.notify.mail import DOCX_MIME, XLSX_MIME, Attachment, MailError, mail_enabled, send_mail
+from mprobot.notify.mail import DOCX_MIME, XLSX_MIME, Attachment, MailError, mail_enabled, send_mail, transport_ready
+from mprobot.notify.recipients import effective_recipients
 from mprobot.notify.stage import deal_url, money
 
 logger = logging.getLogger("mprobot.notify.daily")
@@ -195,18 +196,73 @@ async def _send_one(sf: async_sessionmaker, settings: Settings, recipient: str, 
 
 async def run_daily(sf: async_sessionmaker, settings: Settings, now: datetime | None = None,
                     excel_builder: ExcelBuilder | None = None) -> list[str]:
-    """Send today's digest to every recipient still due; returns the recipients sent to on this call."""
-    if not mail_enabled(settings):
+    """Send today's digest to every recipient still due; returns the recipients sent to on this call.
+
+    Recipients come from `effective_recipients` (the web app's list, else env RECIPIENT), read on every call.
+    """
+    if not transport_ready(settings):
         return []
     now = (now or datetime.now(UTC)).astimezone(MSK)
     if now.hour < settings.daily_mail_hour_msk:
         return []
+    async with sf() as session:
+        recipients = await effective_recipients(session, settings)
+    if not mail_enabled(settings, recipients):
+        return []
     builder = excel_builder or default_excel_builder()
     sent = []
-    for recipient in settings.mail_recipients:
+    for recipient in recipients:
         try:
             if await _send_one(sf, settings, recipient, now, builder):
                 sent.append(recipient)
         except Exception:  # noqa: BLE001 - one recipient never blocks the others
             logger.exception("daily mail to %s failed", recipient)
     return sent
+
+
+TEST_SUBJECT = "Тест: отчёт робота по сделкам"
+TEST_KP_DEALS = 3
+
+
+async def latest_kp_pairs(session: AsyncSession, limit: int = TEST_KP_DEALS):
+    """(lot, deal) of the `limit` deals whose КП files were rendered most recently."""
+    newest = func.max(KpFile.created_at)
+    ids = (await session.execute(
+        select(Deal.id).join(Quote, Quote.deal_id == Deal.id).join(KpFile, KpFile.quote_id == Quote.id)
+        .group_by(Deal.id).order_by(newest.desc(), Deal.id.desc()).limit(limit)
+    )).scalars().all()
+    if not ids:
+        return []
+    rows = (await session.execute(select(Lot, Deal).join(Deal, Deal.lot_id == Lot.id).where(Deal.id.in_(ids)))).all()
+    order = {d: i for i, d in enumerate(ids)}
+    return sorted(rows, key=lambda r: order[r[1].id])
+
+
+def render_test_body(settings: Settings, pairs, skipped: list[str]) -> str:
+    lines = [
+        "Это тестовое письмо робота маркетплейсов ПО: почта настроена, адрес получателя верный.",
+        "",
+        f"Ежедневный отчёт приходит в {settings.daily_mail_hour_msk:02d}:00 МСК: список новых подходящих сделок, "
+        "Excel-выгрузка всех сделок и файлы КП (docx, pdf) по новым сделкам.",
+        "",
+        "К этому письму для примера приложены текущая Excel-выгрузка"
+        + (f" и КП последних сделок ({len(pairs)})." if pairs else "; готовых КП пока нет."),
+    ]
+    for lot, _deal in pairs:
+        lines.append(f"- {lot.title} ({lot.platform}, № {lot.external_id})")
+    if skipped:
+        lines += ["", "Не приложены:"] + [f"- {s}" for s in skipped]
+    return "\n".join(lines)
+
+
+async def send_test_mail(session: AsyncSession, settings: Settings, recipients: list[str], excel: bytes,
+                         now: datetime | None = None) -> None:
+    """One message to all `recipients` right now. Writes no notification row: the real digest is unaffected.
+
+    Raises MailError (operation + SMTP code only) when the send fails.
+    """
+    now = (now or datetime.now(UTC)).astimezone(MSK)
+    pairs = await latest_kp_pairs(session)
+    kp, skipped = await kp_attachments(session, settings, pairs)
+    attachments = [Attachment(f"sdelki-{now:%Y-%m-%d}.xlsx", excel, XLSX_MIME), *kp]
+    await send_mail(settings, recipients, TEST_SUBJECT, render_test_body(settings, pairs, skipped), attachments)

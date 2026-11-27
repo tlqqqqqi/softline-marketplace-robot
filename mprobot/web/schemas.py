@@ -12,16 +12,18 @@ Endpoints: GET /api/deals?min_fit= -> DealList; GET /api/deals/{id} -> DealDetai
 GET /api/excluded -> ExcludedList; GET /api/stats -> Stats; GET /api/platforms -> list[PlatformOut];
 PATCH /api/deals/{id}/prices (PriceEdit) and PATCH /api/deals/{id}/lines/{line_id} (LinePriceEdit) -> QuoteOut;
 POST /api/deals/{id}/kp -> KpRequestOut; GET/PUT /api/settings -> SettingsOut; GET /api/files/{id} -> file;
+POST /api/mail/test -> MailTestOut;
 GET /api/export.xlsx; POST /api/login (LoginIn) -> LoginOut + session cookie; POST /api/logout.
 """
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 CheckState = Literal["pass", "fail", "unknown"]
 KpStatus = Literal["none", "pending", "ready", "stale", "failed"]
@@ -332,6 +334,30 @@ class SettingsOut(_Model):
     default_discount_pct: Decimal = Field(ge=0, le=100)
     vendor_discounts: dict[VendorName, Percent]  # vendor -> discount %, overrides the default
     weights: WeightsOut
+    mail_recipients: list[str]  # daily report recipients: the stored list, else env RECIPIENT; [] = mail off
+    mail_from: str  # read-only: the sender address ("" when not set)
+    mail_configured: bool  # read-only: SMTP key and sender present (or the local catcher)
+
+
+MAX_RECIPIENTS = 10
+_EMAIL = re.compile(r"[^@\s,;<>\"']+@[^@\s,;<>\"']+\.[^@\s,;<>\"'.]{2,}")
+
+
+def clean_recipients(values: list[str]) -> list[str]:
+    """Stripped, blank lines dropped, de-duplicated (case-insensitive, first spelling kept), at most 10."""
+    out, seen = [], set()
+    for raw in values:
+        addr = raw.strip()
+        if not addr:
+            continue
+        if len(addr) > 254 or not _EMAIL.fullmatch(addr):
+            raise ValueError(f"некорректный адрес: {addr[:80]}")
+        if addr.lower() not in seen:
+            seen.add(addr.lower())
+            out.append(addr)
+    if len(out) > MAX_RECIPIENTS:
+        raise ValueError(f"не больше {MAX_RECIPIENTS} получателей")
+    return out
 
 
 class SettingsIn(_Model):
@@ -339,6 +365,16 @@ class SettingsIn(_Model):
     default_discount_pct: Decimal | None = Field(default=None, ge=0, le=100)
     vendor_discounts: dict[VendorName, Percent] | None = None
     weights: WeightsOut | None = None
+    mail_recipients: list[str] | None = Field(default=None, max_length=50)
+
+    @field_validator("mail_recipients")
+    @classmethod
+    def _recipients(cls, v: list[str] | None) -> list[str] | None:
+        return None if v is None else clean_recipients(v)
+
+
+class MailTestOut(_Model):
+    sent_to: list[str]
 
 
 class LoginIn(_Model):

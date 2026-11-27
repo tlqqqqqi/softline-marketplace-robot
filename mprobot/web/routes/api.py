@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hmac
+import logging
 import mimetypes
+import time
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -18,8 +20,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from mprobot.core.locks import lock_lot_chain
 from mprobot.db.models import Deal, KpFile, Quote, QuoteLine, User
 from mprobot.kp.quote import QuoteConflict, QuoteError
+from mprobot.notify import daily, mail, recipients
 from mprobot.web import auth, export, runtime_settings, views
 from mprobot.web import schemas as S
+
+logger = logging.getLogger("mprobot.web.api")
 
 
 class QuoteReviser(Protocol):
@@ -243,6 +248,34 @@ async def put_settings(body: S.SettingsIn, request: Request,
     await runtime_settings.save(session, body)
     await session.commit()
     return await runtime_settings.load(session, request.app.state.settings)
+
+
+MAIL_TEST_INTERVAL = 30.0  # seconds between two test e-mails (per app process)
+
+
+@private.post("/mail/test", response_model=S.MailTestOut)
+async def mail_test(request: Request, session: AsyncSession = Depends(get_session)) -> S.MailTestOut:
+    """Send one test e-mail now to the effective recipients (Excel + КП of up to 3 latest deals). No digest row."""
+    settings = request.app.state.settings
+    if not mail.transport_ready(settings):
+        raise HTTPException(status_code=400, detail="Почта не настроена: нет ключа SMTP или адреса отправителя")
+    to = await recipients.effective_recipients(session, settings)
+    if not to:
+        raise HTTPException(status_code=400, detail="Не заданы получатели отчёта")
+    now = time.monotonic()
+    last = getattr(request.app.state, "mail_test_at", None)
+    if last is not None and now - last < MAIL_TEST_INTERVAL:
+        raise HTTPException(status_code=429, detail="Тестовое письмо можно отправлять не чаще раза в 30 секунд")
+    request.app.state.mail_test_at = now
+    base = settings.public_base_url or str(request.base_url)
+    excel = await export.build_workbook(session, await _threshold(session, request), base)
+    try:
+        await daily.send_test_mail(session, settings, to, excel)
+    except mail.MailError as exc:
+        logger.warning("test mail failed: %s", exc)  # operation + SMTP code only
+        raise HTTPException(status_code=502, detail="Не удалось отправить письмо: почтовый сервер отклонил отправку"
+                            " или недоступен") from None
+    return S.MailTestOut(sent_to=to)
 
 
 @private.get("/export.xlsx")

@@ -42,6 +42,7 @@ export const api = {
   platforms: () => request("GET", "/api/platforms"),
   settings: () => request("GET", "/api/settings"),
   saveSettings: (s) => request("PUT", "/api/settings", { body: s }),
+  testMail: () => request("POST", "/api/mail/test"),
 };
 
 export const EXPORT_URL = "/api/export.xlsx";

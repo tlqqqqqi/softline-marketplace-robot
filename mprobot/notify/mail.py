@@ -45,10 +45,15 @@ def is_catcher(settings: Settings) -> bool:
     return settings.smtp_mode == "catcher"
 
 
-def mail_enabled(settings: Settings) -> bool:
-    if not settings.mail_recipients:
-        return False
-    return is_catcher(settings) or settings.email_enabled
+def transport_ready(settings: Settings) -> bool:
+    """Mail can be sent at all: the local catcher, or an SMTP key and a sender address."""
+    return is_catcher(settings) or bool(settings.smtp_password.get_secret_value() and settings.mail_from)
+
+
+def mail_enabled(settings: Settings, recipients: Sequence[str] | None = None) -> bool:
+    """`recipients` = the effective list (see notify.recipients); defaults to the env RECIPIENT list."""
+    rcpts = settings.mail_recipients if recipients is None else recipients
+    return bool(rcpts) and transport_ready(settings)
 
 
 def sender(settings: Settings) -> str:
