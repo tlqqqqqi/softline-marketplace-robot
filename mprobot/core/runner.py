@@ -200,6 +200,7 @@ async def enrich_cards(
     now = now or _now()
     if refresh_budget is None:
         refresh_budget = CARD_REFRESH_PER_PAGE
+    lots = list({lot.external_id: lot for lot in lots}.values())  # one card per id (the upsert keeps the last)
     ids = [lot.external_id for lot in lots]
     async with session_factory() as session:
         stored = {r.external_id: r for r in (await session.execute(

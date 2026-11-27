@@ -102,6 +102,25 @@ describe("Сделка", () => {
     expect(screen.getByLabelText("Цена за единицу, позиция 1")).toHaveValue("3000");
   });
 
+  it("sends the revision the edit started on even when a rebuild loads a newer one meanwhile", async () => {
+    const rev2 = { ...detail.quote, id: 2, revision: 2 };
+    let flip = false;
+    const { calls } = mockFetch({
+      "GET /api/deals/1": () => ({ body: flip ? { ...detail, quote: rev2, kp_status: "ready" } : { ...detail, kp_status: "pending" } }),
+      "PATCH /api/deals/1/prices": { status: 409, body: { detail: "КП уже изменено" } },
+    });
+    const user = userEvent.setup();
+    mountFast();
+    const input = await screen.findByLabelText("Цена за единицу, позиция 1");
+    await user.clear(input);
+    await user.type(input, "3000");
+    flip = true;
+    expect(await screen.findByText(/Ревизия 2/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Сохранить цены" }));
+    await screen.findByRole("alert");
+    expect(calls.find((c) => c.method === "PATCH").body.base_revision).toBe(1);
+  });
+
   it("does not send a price edit that changes nothing", async () => {
     const { calls } = mockFetch({ "GET /api/deals/1": { body: detail } });
     const user = userEvent.setup();

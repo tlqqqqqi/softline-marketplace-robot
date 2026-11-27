@@ -384,3 +384,21 @@ async def test_a_skipped_refresh_keeps_fresh_fields_written_meanwhile(session_fa
     assert source.calls == ["FX-1001"]
     lot = (await _lots(session_factory))["FX-1002"]
     assert lot.content_hash == "fresh-hash" and lot.payment_text == "Свежая карточка другого сборщика"
+
+
+async def test_a_duplicated_listing_row_is_fetched_once_and_does_not_eat_the_budget(
+        session_factory, tmp_path, monkeypatch):
+    import copy
+
+    import mprobot.core.runner as runner
+
+    await collect_platform(session_factory, _CardSource(), DESCRIPTOR, card_delay=0)
+    await _age_cards(session_factory, 25)
+    monkeypatch.setattr(runner, "CARD_REFRESH_PER_PAGE", 2)
+
+    def dup(data):
+        data["lots"].insert(1, copy.deepcopy(data["lots"][0]))  # FX-1001, FX-1001, FX-1002, FX-1003
+
+    source = _CardSource(_page_copy(tmp_path, dup))
+    await collect_platform(session_factory, source, DESCRIPTOR, card_delay=0)
+    assert source.calls == ["FX-1001", "FX-1002"]
