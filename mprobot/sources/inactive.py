@@ -33,8 +33,6 @@ INACTIVE: tuple[InactivePlatform, ...] = (
                      "недоступна с нашего IP, детали заявок только после входа"),
     InactivePlatform("tenderpro", "Tender.Pro", "https://www.tender.pro/",
                      "JS proof-of-work (503) на каждой странице, цен нет"),
-    InactivePlatform("zakupki360", "Закупки360", "https://zakupki360.ru/",
-                     "JS-стена, robots.txt запрещает поиск; агрегатор, ~80% зеркала ЕИС"),
     InactivePlatform("agregatoreat", "ЕАТ «Берёзка»", "https://agregatoreat.ru/",
                      "каждый ответ - JS-челлендж, решать его запрещено правилами"),
     InactivePlatform("uptrade", "Uptrade", "https://uptrade.ru/",
