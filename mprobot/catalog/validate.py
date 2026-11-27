@@ -30,6 +30,28 @@ _EDU_BUYER = re.compile(
 # the request's duration is about updates/support, not the licence right itself
 _SERVICE_TERM = re.compile(r"обновлен|техническ\w*\s+поддержк|техподдержк|поддержк|сопровожден|гаранти|"
                            r"support|update", re.I)
+# words naming the licence right itself (the duration then is the licence term)
+_RIGHT_WORD = re.compile(r"лиценз|\bправ\w*|подписк|использован|доступ|licen[cs]e|subscription", re.I)
+
+
+def _duration_is_service(item_text: str, at: int | None) -> bool:
+    """Does the request's duration modify updates/support rather than the licence right?
+
+    The nearest preceding keyword decides ('право использования с техподдержкой на 2 года' -> support,
+    'обновления ..., лицензия на 12 мес.' -> licence); with none before it, a service word right after the
+    duration in the same clause ('на 12 месяцев обновлений') does.
+    """
+    if at is None:
+        return False
+    text = fold_yo(item_text)
+    last = {"service": -1, "right": -1}
+    for kind, rx in (("service", _SERVICE_TERM), ("right", _RIGHT_WORD)):
+        for m in rx.finditer(text, 0, at):
+            last[kind] = m.end()
+    if last["service"] >= 0 or last["right"] >= 0:
+        return last["service"] > last["right"]
+    after = re.split(r"[,;.()]", text[at:at + 60], maxsplit=1)[0]
+    return _SERVICE_TERM.search(after) is not None
 
 
 @dataclass(frozen=True)
@@ -113,16 +135,22 @@ def check_term(item_text: str, offer: OfferFacts) -> Check:
             return Check("fail", f"в заявке бессрочная лицензия, в каталоге срок {_months_ru(offer.term_months)}")
         return Check("unknown", "в заявке бессрочная лицензия, срок позиции каталога не указан")
     # the request states a duration and does not ask for a perpetual right
+    service = _duration_is_service(item_text, want.at)
     if offer.perpetual:
-        if _SERVICE_TERM.search(fold_yo(item_text)):
+        if service:
             return Check("unknown", f"в заявке срок {_months_ru(want.months)} обновлений/поддержки, в каталоге "
                                     f"бессрочная лицензия: подтвердить, что нужна именно она")
         return Check("fail", f"в заявке лицензия на {_months_ru(want.months)}, в каталоге бессрочная лицензия")
     if offer.term_months is None:
         return Check("unknown", "срок позиции каталога не указан")
+    if service and offer.license_type != "support" and not _SERVICE_TERM.search(fold_yo(offer.name)):
+        # a time-limited licence: its term is the right itself, the update/support period is not stated
+        return Check("unknown", f"в заявке срок {_months_ru(want.months)} обновлений/поддержки, в каталоге "
+                                f"лицензия на {_months_ru(offer.term_months)} без указания срока обновлений")
+    what = "срок обновлений/поддержки" if service else "срок"
     if offer.term_months == want.months:
-        return Check("pass", f"срок совпадает: {_months_ru(want.months)}")
-    return Check("fail", f"срок: в заявке {_months_ru(want.months)}, в каталоге {_months_ru(offer.term_months)}")
+        return Check("pass", f"{what} совпадает: {_months_ru(want.months)}")
+    return Check("fail", f"{what}: в заявке {_months_ru(want.months)}, в каталоге {_months_ru(offer.term_months)}")
 
 
 def check_quantity(item_text: str, qty: float | int | None, offer: OfferFacts) -> Check:

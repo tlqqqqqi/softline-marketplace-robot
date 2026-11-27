@@ -195,3 +195,22 @@ async def test_transport_error_marks_the_run_incomplete():
     async with httpx.AsyncClient() as client:
         _rows, stats = await fetch_all([_astra()], client=client, rate=1000.0)
     assert "_incomplete" in stats and "_blocked" not in stats
+
+
+@respx.mock
+async def test_family_that_runs_out_of_budget_below_its_offer_count_marks_the_run_incomplete():
+    payload = json.loads((FIX / "simple_collection_drweb.json").read_text())
+    respx.get(COLLECTION_URL).mock(return_value=httpx.Response(200, json=payload))
+    async with httpx.AsyncClient() as client:
+        rows, stats = await fetch_all([_drweb()], max_requests=5, client=client, rate=1000.0)
+    assert rows and len(rows) < FAM_DRWEB["offer_count"]
+    assert "_incomplete" in stats and "_blocked" not in stats
+
+
+@respx.mock
+async def test_family_walked_in_full_within_budget_is_complete():
+    payload = json.loads((FIX / "simple_collection_drweb.json").read_text())
+    respx.get(COLLECTION_URL).mock(return_value=httpx.Response(200, json=payload))
+    async with httpx.AsyncClient() as client:
+        _rows, stats = await fetch_all([_drweb()], max_requests=100, client=client, rate=1000.0)
+    assert "_incomplete" not in stats  # every filter combination asked; the page count is only a hint

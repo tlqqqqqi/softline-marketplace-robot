@@ -12,6 +12,7 @@ only on demand. Every query is LIMITed and runs under a local statement timeout;
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import re
 from dataclasses import asdict, dataclass
@@ -179,23 +180,27 @@ def _literal(sku: str, text_upper: str) -> bool:
 
 
 def _exact_candidates(rows, item_text: str, slugs: list[str], need: SeatNeed | None) -> list[Candidate]:
-    """Resolve each normalised key to one offer, or flag the tie as ambiguous."""
+    """Resolve each normalised key to one offer, or flag the tie as ambiguous.
+
+    Offers explicitly incompatible with the request (another known vendor, a band that does not cover the
+    seats) are dropped, never restored: an emptied key leaves the line to the fuzzy search. Score 1.0 needs
+    an unshared key or the store's literal article in the text; anything else is 'exact_ambiguous'.
+    """
     text_upper = item_text.upper().translate(_LOOKALIKE)
     groups: dict[str, list] = {}
     for row in rows:
         groups.setdefault(row.sku_norm, []).append(row)
     out: list[Candidate] = []
     for _key, group in groups.items():
-        narrowed = [r for r in group if _literal(r.sku, text_upper)] or group
-        if slugs:
-            narrowed = [r for r in narrowed if r.vendor_slug in slugs] or narrowed
-        cands = [_candidate(r, 1.0, "article", need) for r in narrowed]
-        cands = [c for c in cands if c.band_ok is not False] or cands
-        if len(cands) == 1:
+        cands = [_candidate(r, 1.0, "article", need) for r in group
+                 if not (slugs and r.vendor_slug is not None and r.vendor_slug not in slugs)]
+        cands = [c for c in cands if c.band_ok is not False]
+        literal = [c for c in cands if _literal(c.sku, text_upper)]
+        cands = literal or cands
+        if len(cands) == 1 and (len(group) == 1 or literal):
             out.extend(cands)
         else:
-            out.extend(_candidate(r, AMBIGUOUS_SCORE, "exact_ambiguous", need)
-                       for r in narrowed if r.offer_id in {c.offer_id for c in cands})
+            out.extend(dataclasses.replace(c, score=AMBIGUOUS_SCORE, match="exact_ambiguous") for c in cands)
     out.sort(key=lambda c: (-c.score, c.offer_id))
     return out
 
@@ -206,6 +211,8 @@ async def shortlist(session: AsyncSession, item_text: str, qty: float | int | No
     vendor_hint = vendor_hint[:MAX_HINT] if vendor_hint else vendor_hint
     # a savepoint scopes the local settings: released on success (then restored), rolled back on a timeout
     async with session.begin_nested():
+        # pg_trgm registers its settings when the module loads in this backend: load it before reading one
+        await session.execute(text("SELECT similarity('a', 'a')"))
         prev_timeout = (await session.execute(text("SELECT current_setting('statement_timeout')"))).scalar_one()
         prev_threshold = (await session.execute(text(
             "SELECT current_setting('pg_trgm.similarity_threshold')"))).scalar_one()

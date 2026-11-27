@@ -284,3 +284,28 @@ async def test_iter_pages_out_of_range_cursor_starts_over():
 def test_descriptor():
     assert DESCRIPTOR.id == "roseltorg" and DESCRIPTOR.transport == "direct"
     assert DESCRIPTOR.allowlist == frozenset({"www.roseltorg.ru", "business.roseltorg.ru", "com.roseltorg.ru"})
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("Аванс предоставляется только среди субъектов МСП", None),
+    ("Только среди субъектов МСП", None),
+    ("Заявки принимаются только среди субъектов МСП", True),
+])
+def test_bare_msp_wording_needs_a_participation_noun(text, expected):
+    assert msp_restriction(text) is expected
+
+
+def test_card_payment_field_never_sets_the_msp_flag():
+    html = _with_info(_card_html("B2611261606135"), "Условия оплаты",
+                      "Аванс участникам закупки только среди субъектов МСП")
+    assert RoseltorgSource(None).parse_card(_lot(), html).msp_only is None
+
+
+def test_card_with_a_malformed_doc_link_keeps_the_others():
+    from mprobot.sources.platforms.roseltorg import doc_url
+    assert doc_url("https://[", "https://www.roseltorg.ru/procedure/x") is None
+    html = _card_html("B2611261606135")
+    good = len(RoseltorgSource(None).parse_card(_lot(), html).docs)
+    bad = html.replace("</body>", '<a class="lot-docs__file" title="bad.pdf" href="https://[">bad</a></body>', 1)
+    lot = RoseltorgSource(None).parse_card(_lot(), bad)
+    assert len(lot.docs) == good and "bad.pdf" not in [d.name for d in lot.docs]
