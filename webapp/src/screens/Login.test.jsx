@@ -10,7 +10,7 @@ describe("Вход", () => {
   it("signs in and goes to the deals", async () => {
     const { calls } = mockFetch({ "POST /api/login": { body: { ok: true } } });
     const user = userEvent.setup();
-    renderAt("/login-form", "/login-form", <Login />, <Route path="/" element={<div>deals page</div>} />);
+    renderAt("/login-form", "/login-form", <Login />, <Route path="/deals" element={<div>deals page</div>} />);
     await user.type(screen.getByLabelText("Логин"), "jury");
     await user.type(screen.getByLabelText("Пароль"), "secret");
     await user.click(screen.getByRole("button", { name: "Войти" }));

@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from mprobot.config import ROOT, get_settings
-from mprobot.web.routes import api
+from mprobot.web.routes import api, public
 from mprobot.web.schemas import Health
 
 VERSION = "0.1.0"
@@ -42,6 +42,7 @@ def create_app(settings=None, session_factory=None, quote_reviser=None, spa_dir:
 
     app.include_router(api.public)
     app.include_router(api.private)
+    app.include_router(public.router)  # «Идеальные заявки»: read-only, reference lots only
 
     spa = spa_dir or SPA_DIR
     if (spa / "index.html").is_file():

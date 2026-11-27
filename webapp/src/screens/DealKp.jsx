@@ -87,14 +87,14 @@ export function kpAction({ quote, missing, ready, pending, busy }) {
   };
 }
 
-export function Kp({ d, progress, busy, onBuild }) {
+export function Kp({ d, progress, busy, onBuild, readOnly = false }) {
   const quote = d.quote;
   const pending = d.kp_status === "pending";
   const missing = d.kp_missing || [];
   const ready = d.kp_ready !== false; // an API without the checklist: as before
-  const act = kpAction({ quote, missing, ready, pending, busy });
-  const showProgress = pending || progress?.state === "queued" || progress?.state === "building";
-  return <Section title="КП" aside={<button className="btn btn-s" onClick={onBuild} disabled={!act.enabled}
+  const act = readOnly ? { label: "", enabled: false, hint: null } : kpAction({ quote, missing, ready, pending, busy });
+  const showProgress = !readOnly && (pending || progress?.state === "queued" || progress?.state === "building");
+  return <Section title="КП" aside={!readOnly && <button className="btn btn-s" onClick={onBuild} disabled={!act.enabled}
     title={act.hint || undefined}>{act.label}</button>}>
     {showProgress && <div role="status">
       <Chip kind="unknown">КП формируется</Chip>
@@ -102,8 +102,8 @@ export function Kp({ d, progress, busy, onBuild }) {
     </div>}
     {!pending && act.hint && <p className="muted">{act.hint}</p>}
     {!pending && quote?.refusal && <p role="alert" className="error">КП не выпущено. Причина: {quote.refusal}.</p>}
-    {!pending && <KpChecklist missing={missing} />}
-    {!pending && <KpNotes notes={d.kp_notes || []} />}
+    {!pending && !readOnly && <KpChecklist missing={missing} />}
+    {!pending && !readOnly && <KpNotes notes={d.kp_notes || []} />}
     {!quote ? !pending && <p className="muted">КП ещё не сформировано.</p> : <>
       <p>Ревизия {quote.revision} · {QSTATUS[quote.status]} · {quote.source === "auto" ? "автоматически" : "менеджер"} · {mskTime(quote.created_at)}</p>
       <dl className="kv">

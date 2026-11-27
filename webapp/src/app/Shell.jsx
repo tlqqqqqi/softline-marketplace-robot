@@ -3,7 +3,7 @@ import { NavLink, Outlet, useNavigate } from "react-router";
 import { onUnauthorized } from "./api.js";
 import { ExportDialog } from "./ExportDialog.jsx";
 
-const NAV = [["/", "Сделки"], ["/excluded", "Исключённые"], ["/stats", "Статистика"], ["/platforms", "Площадки"], ["/settings", "Настройки"]];
+const NAV = [["/deals", "Сделки"], ["/excluded", "Исключённые"], ["/stats", "Статистика"], ["/platforms", "Площадки"], ["/settings", "Настройки"]];
 
 export function Shell() {
   const navigate = useNavigate();

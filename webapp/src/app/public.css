@@ -1,0 +1,29 @@
+/* The public start page and the showcase «Идеальные заявки». Tokens only (see DESIGN.md). */
+.start { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: var(--sp-6) var(--sp-4); }
+.start-inner { width: 100%; max-width: 880px; }
+.start-title { font-size: var(--fs-xxl); color: var(--c-brand); margin-bottom: var(--sp-3); }
+.start-lead { font-size: var(--fs-l); color: var(--c-ink-2); max-width: 640px; margin: 0 0 var(--sp-6); }
+.start-paths { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); }
+.start-path { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 200px; padding: var(--sp-5);
+  background: var(--c-surface); color: var(--c-ink); border: 1px solid var(--c-line); border-radius: var(--r-m);
+  box-shadow: var(--shadow); transition: border-color .15s ease, transform .15s ease; }
+.start-path:hover { text-decoration: none; color: var(--c-ink); border-color: var(--c-brand); transform: translateY(-1px); }
+.start-path-title { font-size: var(--fs-xl); font-weight: 700; }
+.start-path-text { color: var(--c-ink-2); flex: 1; }
+.start-path-foot { font-size: var(--fs-s); font-weight: 600; color: var(--c-brand); }
+.start-path-main { background: var(--c-brand); border-color: var(--c-brand); color: #fff; }
+.start-path-main:hover { background: var(--c-brand-hover); border-color: var(--c-brand-hover); color: #fff; }
+.start-path-main .start-path-text, .start-path-main .start-path-foot { color: #fff; }
+.showcase-note { margin: 0 0 var(--sp-4); padding: var(--sp-3) var(--sp-4); background: var(--c-surface);
+  border-left: 3px solid var(--c-brand); border-radius: var(--r-s); color: var(--c-ink-2); }
+.showcase-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: var(--sp-4); }
+.showcase-list .showcase-card { margin: 0; }
+.showcase-head { display: flex; gap: var(--sp-3); align-items: flex-start; margin-bottom: var(--sp-2); }
+@media (prefers-reduced-motion: reduce) { .start-path { transition: none; } .start-path:hover { transform: none; } }
+@media (max-width: 720px) {
+  .start { align-items: flex-start; }
+  .start-paths { grid-template-columns: 1fr; }
+  .start-path { min-height: 0; padding: var(--sp-4); }
+  .showcase-list { grid-template-columns: 1fr; }
+  .topbar .btn { white-space: nowrap; }
+}

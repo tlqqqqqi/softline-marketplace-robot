@@ -1,6 +1,11 @@
 """Retro ingest: run the whole pipeline on past lots, judged as of their publication.
 
-    python -m mprobot.retro sberb2b 43005583 [more numbers or uuids ...] [--hours-after 1]
+    python -m mprobot.retro sberb2b 43005583 [more numbers or uuids ...] [--hours-after 1] [--reference]
+    python -m mprobot.retro mark <lot id> [...]      # put a retro lot in the public showcase
+    python -m mprobot.retro unmark <lot id> [...]    # take it out
+
+`--reference` (or `mark`) sets `raw.reference = true`: the lot is shown in the public, read-only showcase
+«Идеальные заявки» (`/api/public/...`). Only retro lots are marked; a rerun without the flag keeps the mark.
 
 For each need: read the СберB2B card by number or uuid (utp_sbast plugin, RU transport), upsert it as a lot of
 platform `utp_sbast` with `raw.feed = "sberb2b"` and `raw.retro = true`, then run the worker's own stage
@@ -67,9 +72,10 @@ class RetroResult:
     criteria: dict = field(default_factory=dict)  # code -> (state, why, evidence source)
     kp: str = ""
     error: str | None = None
+    reference: bool = False  # in the public showcase «Идеальные заявки»
 
 
-async def _ingest(sf: async_sessionmaker, source: UtpSbastSource, ident: str) -> int:
+async def _ingest(sf: async_sessionmaker, source: UtpSbastSource, ident: str, reference: bool = False) -> int:
     lot = await source.fetch_need(ident, retro=True)
     now = datetime.now(UTC)
     async with sf() as session, session.begin():
@@ -78,7 +84,7 @@ async def _ingest(sf: async_sessionmaker, source: UtpSbastSource, ident: str) ->
         row = (await session.execute(select(Lot).where(
             Lot.platform == source.name, Lot.external_id == lot.external_id).with_for_update(key_share=True)
         )).scalar_one()
-        row.raw = {**(row.raw or {}), **lot.raw, "retro": True}
+        row.raw = {**(row.raw or {}), **lot.raw, "retro": True, **({"reference": True} if reference else {})}
         row.stage = PARKED
         row.stage_error = None
         row.stage_attempts = 0
@@ -137,6 +143,7 @@ async def _describe(sf: async_sessionmaker, result: RetroResult) -> None:
             quote = (await session.execute(select(Quote).where(Quote.deal_id == deal.id)
                                            .order_by(Quote.revision.desc()).limit(1))).scalar_one_or_none()
     result.external_id, result.title, result.url = lot.external_id, lot.title, lot.url
+    result.reference = (lot.raw or {}).get("reference") is True
     result.stage, result.excluded_reason = lot.stage, lot.excluded_reason
     why = (lot.hard_checks or {}).get("_why") or {}
     result.hard = {k: (lot.hard_checks.get(k), why.get(k, "")) for k in HARD_CODES if k in (lot.hard_checks or {})}
@@ -163,13 +170,13 @@ async def _describe(sf: async_sessionmaker, result: RetroResult) -> None:
 
 
 async def run_retro(sf: async_sessionmaker, settings: Settings, source: UtpSbastSource, idents: Sequence[str], *,
-                    hours_after: float = 1.0, **seams) -> list[RetroResult]:
+                    hours_after: float = 1.0, reference: bool = False, **seams) -> list[RetroResult]:
     """Ingest and run every need; one need's failure is reported and the others go on."""
     out = []
     for ident in idents:
         result = RetroResult(ident=str(ident))
         try:
-            result.lot_id = await _ingest(sf, source, ident)
+            result.lot_id = await _ingest(sf, source, ident, reference)
             result.clock = await _pipeline(sf, settings, result.lot_id, hours_after, **seams)
             await _describe(sf, result)
         except Exception as exc:  # noqa: BLE001 - reported per need
@@ -204,18 +211,77 @@ def format_result(r: RetroResult) -> str:
         lines.append(f"  причина: {r.reason}")
     if r.kp:
         lines.append(f"  {r.kp}")
+    if r.reference:
+        lines.append("  на витрине «Идеальные заявки» (снять: python -m mprobot.retro unmark "
+                     f"{r.lot_id})")
     return "\n".join(lines)
 
 
+async def set_reference(sf: async_sessionmaker, lot_ids: Sequence[int], on: bool) -> dict[int, str]:
+    """Mark (on) or unmark retro lots for the public showcase; returns lot id -> outcome, one transaction."""
+    out = {}
+    async with sf() as session, session.begin():
+        for lot_id in lot_ids:
+            lot = (await session.execute(
+                select(Lot).where(Lot.id == lot_id).with_for_update(key_share=True))).scalar_one_or_none()
+            if lot is None:
+                out[lot_id] = "нет такой закупки"
+                continue
+            raw = dict(lot.raw or {})
+            if on:
+                if raw.get("retro") is not True:
+                    out[lot_id] = "не ретро-закупка: на витрину не ставится"
+                    continue
+                raw["reference"] = True
+                out[lot_id] = "на витрине"
+            else:
+                raw.pop("reference", None)
+                out[lot_id] = "снята с витрины"
+            lot.raw = raw
+    return out
+
+
+MARK_COMMANDS = ("mark", "unmark")
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in MARK_COMMANDS:
+        parser = argparse.ArgumentParser(prog=f"python -m mprobot.retro {argv[0]}",
+                                         description="put retro lots in (mark) or out of (unmark) the showcase")
+        parser.add_argument("lot_ids", nargs="+", type=int, help="lot ids (printed by the retro run)")
+        args = parser.parse_args(argv[1:])
+        args.command = argv[0]
+        return args
     parser = argparse.ArgumentParser(prog="python -m mprobot.retro", description=__doc__.split("\n\n")[0])
     parser.add_argument("feed", choices=FEEDS)
     parser.add_argument("ids", nargs="+", help="need numbers or uuids")
     parser.add_argument("--hours-after", type=float, default=1.0, help="rule clock = publication + N hours")
-    return parser.parse_args(argv)
+    parser.add_argument("--reference", action="store_true",
+                        help="show the lots in the public showcase «Идеальные заявки»")
+    args = parser.parse_intermixed_args(argv)
+    args.command = "run"
+    return args
+
+
+async def _mark_main(args: argparse.Namespace) -> int:
+    from mprobot.config import get_settings
+    from mprobot.db.session import make_engine, make_session_factory
+
+    engine = make_engine(get_settings().database_url)
+    try:
+        out = await set_reference(make_session_factory(engine), args.lot_ids, args.command == "mark")
+    finally:
+        await engine.dispose()
+    for lot_id, outcome in out.items():
+        print(f"lot {lot_id}: {outcome}")
+    ok = {"mark": "на витрине", "unmark": "снята с витрины"}[args.command]
+    return 0 if all(v == ok for v in out.values()) else 1
 
 
 async def _main(args: argparse.Namespace) -> int:
+    if args.command in MARK_COMMANDS:
+        return await _mark_main(args)
     from mprobot.config import get_settings
     from mprobot.db.session import make_engine, make_session_factory
     from mprobot.sources.http import build_client
@@ -226,7 +292,7 @@ async def _main(args: argparse.Namespace) -> int:
     try:
         source = DESCRIPTOR.factory(settings, client)
         results = await run_retro(make_session_factory(engine), settings, source, args.ids,
-                                  hours_after=args.hours_after)
+                                  hours_after=args.hours_after, reference=args.reference)
     finally:
         await client.aclose()
         await engine.dispose()

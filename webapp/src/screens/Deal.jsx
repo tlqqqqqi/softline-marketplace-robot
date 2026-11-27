@@ -83,16 +83,22 @@ function lineInputs({ line, n, draft, setDraft }) {
   };
 }
 
-function Items({ d, drafts, setDrafts, onSave, canSave }) {
+// Read-only cells of a quote line (the public showcase): the same columns, no inputs.
+function lineStatic(line) {
+  const vat = line.vat === null || line.vat === undefined ? UNKNOWN : Number(line.vat) === 0 ? "Без НДС" : pct(Number(line.vat) * 100);
+  return { qty: qty(line.qty), price: money(line.unit_price), vat };
+}
+
+function Items({ d, drafts, setDrafts, onSave, canSave, readOnly = false }) {
   const lines = d.quote ? d.quote.lines : [];
   const lineFor = (item) => lines.find((l) => l.lot_item_id === item.id) || lines.find((l) => l.position === item.position);
   const used = new Set(d.items.map(lineFor).filter(Boolean).map((l) => l.position));
   const orphans = lines.filter((l) => !used.has(l.position)); // e.g. a line derived from the lot title
-  const inputs = (line, n) => lineInputs({
+  const inputs = (line, n) => readOnly ? lineStatic(line) : lineInputs({
     line, n, draft: drafts[line.position] || {},
     setDraft: (patch) => setDrafts({ ...drafts, [line.position]: { ...(drafts[line.position] || {}), ...patch } }),
   });
-  return <Section title="Позиции" aside={d.quote && <button className="btn btn-primary btn-s" onClick={onSave} disabled={!canSave}>Сохранить цены</button>}>
+  return <Section title="Позиции" aside={!readOnly && d.quote && <button className="btn btn-primary btn-s" onClick={onSave} disabled={!canSave}>Сохранить цены</button>}>
     <table className="table stack">
       <thead><tr><th>#</th><th>Запрошено</th><th className="num">Кол-во</th><th>Предложение магазина</th><th className="num">Уверенность</th><th className="num">Цена за ед. без НДС</th><th>НДС</th></tr></thead>
       <tbody>{d.items.map((it) => {
@@ -203,9 +209,11 @@ function usePollWhilePending(id, state, pollMs, limit, setErr, setProgress) {
   }, [pending, id, pollMs, limit]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-export function Deal({ pollMs = 3000, pollLimit = 40 }) {
+// readOnly (the public showcase «Идеальные заявки»): `load` reads the public API; no price edits, no КП build,
+// no document read, no margin; `back` is the link above the title, `notFound` the text for a 404.
+export function Deal({ pollMs = 3000, pollLimit = 40, readOnly = false, load = api.deal, back = ["/deals", "Сделки"], notFound }) {
   const { id } = useParams();
-  const state = useLoad(() => api.deal(id), [id]);
+  const state = useLoad(() => load(id), [id]);
   const [drafts, setDrafts] = React.useState({});
   // the revision the draft was started on: a rebuild that loads a newer one meanwhile must not rebase it
   const [base, setBase] = React.useState(null);
@@ -216,7 +224,7 @@ export function Deal({ pollMs = 3000, pollLimit = 40 }) {
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState(null);
   const [progress, setProgress] = React.useState(null); // the latest poll's build progress
-  usePollWhilePending(id, state, pollMs, pollLimit, setErr, setProgress);
+  usePollWhilePending(id, readOnly ? {} : state, pollMs, pollLimit, setErr, setProgress);
 
   async function act(fn) {
     setBusy(true); setErr(null);
@@ -241,8 +249,8 @@ export function Deal({ pollMs = 3000, pollLimit = 40 }) {
     state.setData({ ...state.data, kp_status: res?.kp_status || "pending" });
   });
 
-  return <Loadable state={state}>{(d) => <>
-    <p><Link to="/">Сделки</Link></p>
+  return <Loadable state={state} notFound={notFound}>{(d) => <>
+    <p><Link to={back[0]}>{back[1]}</Link></p>
     <div className="page-head deal-head">
       <FitBadge met={d.met} />
       <h1>{d.title}</h1>
@@ -260,15 +268,15 @@ export function Deal({ pollMs = 3000, pollLimit = 40 }) {
       <div className="col">
         <Facts d={d} />
         <DealConditions extra={d.extra_conditions} />
-        <DealDocs dealId={d.id} initial={d.docs_read} links={d.docs} onDone={state.reload} />
+        <DealDocs dealId={d.id} initial={d.docs_read} links={d.docs} onDone={state.reload} readOnly={readOnly} />
         <Checks title={d.met != null ? `Критерии ${d.met}/5` : "Критерии"} list={d.criteria} />
         <Checks title="Жёсткие фильтры" list={d.hard_checks} />
       </div>
       <div className="col">
-        <Kp d={d} progress={progress ?? d.kp_progress} busy={busy} onBuild={build} />
-        <Margin m={d.margin_detail} />
+        <Kp d={d} progress={progress ?? d.kp_progress} busy={busy} onBuild={build} readOnly={readOnly} />
+        {!readOnly && <Margin m={d.margin_detail} />}
       </div>
     </div>
-    <Items d={d} drafts={drafts} setDrafts={editDrafts} onSave={save} canSave={!busy && edits.length > 0} />
+    <Items d={d} drafts={drafts} setDrafts={editDrafts} onSave={save} canSave={!busy && edits.length > 0} readOnly={readOnly} />
   </>}</Loadable>;
 }
