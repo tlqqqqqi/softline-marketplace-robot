@@ -56,7 +56,7 @@ async def reference_deals(session: AsyncSession = Depends(get_session)) -> Publi
     for deal, lot, title in (await session.execute(stmt)).all():
         row = views._list_item(deal, lot, title, now)
         row["margin"] = None
-        items.append(PublicDealItem(**row, criteria=views._checks(deal.criteria, views.CRITERIA_TITLES)))
+        items.append(PublicDealItem(**{**row, "criteria": views._checks(deal.criteria, views.CRITERIA_TITLES)}))
     return PublicDealList(items=items, total=len(items), min_fit=0)
 
 
