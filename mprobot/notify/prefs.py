@@ -14,7 +14,8 @@ from datetime import datetime, time, timedelta, timezone
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
-from sqlalchemy import select
+from sqlalchemy import case, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.config import Settings
@@ -69,8 +70,16 @@ async def notify_settings(session: AsyncSession, settings: Settings) -> NotifySe
     return p
 
 
-def merged(current: NotifySettings, patch: NotifySettings) -> NotifySettings:
-    return NotifySettings.model_validate({**current.model_dump(), **patch.model_dump(exclude_unset=True)})
+async def merge(session: AsyncSession, patch: NotifySettings) -> None:
+    """Apply a PUT patch in ONE statement: only the fields sent (`exclude_unset`) are merged into the stored object
+    with jsonb `||` on the row as committed (the upsert locks it), so concurrent edits of different fields all land.
+    A missing or non-object row is replaced by the patch."""
+    fields = patch.model_dump(mode="json", exclude_unset=True)
+    stmt = insert(Setting).values(key=KEY, value=fields)
+    merged_value = case((func.jsonb_typeof(Setting.value) == "object", Setting.value.op("||")(stmt.excluded.value)),
+                        else_=stmt.excluded.value)
+    await session.execute(stmt.on_conflict_do_update(
+        index_elements=[Setting.key], set_={"value": merged_value, "updated_at": func.now()}))
 
 
 def _hhmm(value: str) -> time:

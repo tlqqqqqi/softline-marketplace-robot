@@ -4,7 +4,8 @@ Keys: fit_threshold (int), default_discount_pct (str decimal), vendor_discounts 
 weights ({criteria, margin, urgency}: str decimals; spec default 0.5 / 0.35 / 0.15),
 mail_recipients ([e-mail]; when the row exists it replaces env RECIPIENT, [] = e-mail off).
 mail_from / mail_configured are read-only views of the SMTP config; the SMTP key is never exposed.
-notify (see `mprobot.notify.prefs`) is merged field by field on save; telegram_configured is read-only.
+notify (see `mprobot.notify.prefs`) is merged field by field in the database on save (`prefs.merge`);
+telegram_configured is read-only.
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ async def load(session: AsyncSession, config) -> SettingsOut:
 async def save(session: AsyncSession, patch: SettingsIn) -> None:
     values = patch.model_dump(mode="json", exclude_none=True, exclude={"notify"})
     if patch.notify is not None:
-        values[prefs.KEY] = prefs.merged(await prefs.stored(session), patch.notify).model_dump(mode="json")
+        await prefs.merge(session, patch.notify)  # atomic jsonb merge of the fields sent
     for key, value in values.items():
         stmt = insert(Setting).values(key=key, value=value)
         stmt = stmt.on_conflict_do_update(index_elements=[Setting.key], set_={"value": value, "updated_at": func.now()})
