@@ -11,8 +11,10 @@ the requested quantity (the highest band when the quantity is above every band, 
 - `tier_swap` (after the model): the model picked an offer whose only failed check is the quantity band; the
   same product (family and name) in the nearest band replaces it.
 
-The pick is a verified match (not a manager check): C5 passes, the КП is built from that offer's price, and
-`TIER_FLAG` stays visible on the deal page and in the КП checklist as information. The chosen shortlist entry
+The pick is a verified match (not a manager check): C5 passes and the fit stays 5/5, but the price of a band the
+list does not carry is a guess. So no automatic КП is issued at it: the КП checklist asks for `TIER_CONFIRM` on
+that line (editable unit price) and the auto builder and issuer refuse with it until the manager sets the line's
+price (`override_price`); a manager КП with the price set is issued as usual. The chosen shortlist entry
 carries `TIER_KEY: True` (the match row has no flags column), which `is_tier_match` reads back.
 """
 
@@ -28,6 +30,7 @@ from mprobot.catalog.rules import band_fits, extract_articles, seat_need, sku_no
 from mprobot.catalog.validate import OfferFacts, validate_pick
 
 TIER_FLAG = "тир по количеству вне прайса - проверьте цену"
+TIER_CONFIRM = "тир по количеству вне прайса - подтвердите цену"
 TIER_KEY = "tier_out_of_band"
 TIER_CONFIDENCE = 0.9
 FAMILY_LEN = 8  # 'KL4413RA'
@@ -129,3 +132,9 @@ def is_tier_match(offer_id: str | None, shortlist: Any) -> bool:
         return False
     return any(isinstance(c, dict) and str(c.get("offer_id")) == str(offer_id) and c.get(TIER_KEY)
                for c in shortlist)
+
+
+def tier_unconfirmed(match: Any, offer_id: str | None, override_price: Any) -> bool:
+    """A line priced from an out-of-band tier whose price the manager has not set yet (`override_price` None)."""
+    return (match is not None and override_price is None and offer_id is not None
+            and str(match.offer_id) == str(offer_id) and is_tier_match(match.offer_id, match.shortlist))

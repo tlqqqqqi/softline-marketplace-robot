@@ -31,6 +31,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from mprobot.catalog.tier import TIER_CONFIRM, tier_unconfirmed
 from mprobot.config import Settings
 from mprobot.core.locks import lock_lot_chain
 from mprobot.core.stages import analysis_facts
@@ -325,7 +326,9 @@ async def create_quote(
             f"{(sku.sku if sku else None) or item.name}: соответствие требует проверки"
             for item, match, sku in rows if match is None or sku is None or match.needs_check
         ]
-        problems = unverified + _problems(lines) + ([] if lines else ["нет позиций"])
+        tiered = [f"{sku.sku or item.name}: {TIER_CONFIRM}" for (item, match, sku), ln in zip(rows, lines, strict=True)
+                  if sku is not None and tier_unconfirmed(match, ln.offer_id, ln.override_price)]
+        problems = unverified + tiered + _problems(lines) + ([] if lines else ["нет позиций"])
         if problems:
             raise QuoteError("автоматическое КП не построено: " + "; ".join(problems))
     return await _write_revision(session, deal, lot, lines, settings, source=source, created_by=created_by,
@@ -334,7 +337,8 @@ async def create_quote(
 
 async def auto_line_problems(session: AsyncSession, quote: Quote) -> list[str]:
     """Why an automatic revision may no longer be issued, line by line: each persisted line must still
-    have the same verified match (not removed, not re-pointed, not needing a check) and a complete price,
+    have the same verified match (not removed, not re-pointed, not needing a check, not an out-of-band tier
+    whose price the manager has not set) and a complete price,
     quantity and VAT snapshot whose amounts reproduce the persisted ones."""
     lines = await quote_lines(session, quote.id)
     if not lines:
@@ -355,6 +359,9 @@ async def auto_line_problems(session: AsyncSession, quote: Quote) -> list[str]:
             continue
         if match.needs_check:
             problems.append(f"{label}: соответствие требует проверки")
+            continue
+        if tier_unconfirmed(match, ln.offer_id, ln.override_price):
+            problems.append(f"{label}: {TIER_CONFIRM}")
             continue
         inp = line_input(ln)
         problem = price_problem(inp)

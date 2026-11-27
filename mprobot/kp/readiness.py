@@ -7,9 +7,12 @@ what the manager edits, so `editable=True`), else the lot items with their catal
 first builds a draft from them). The pending job (`kp.stage`) calls it before issuing and refuses with
 these labels, so the checklist and the refusal cannot disagree.
 
-`kp_notes(session, deal_id)` lists information for the manager that never blocks the КП (nor the automatic one),
-on the same lines: a line matched to the nearest quantity band of the right offer (`catalog.tier`) is priced from
-that offer, and the note asks to check the price until the manager sets one on the line.
+A line matched to the nearest quantity band of the right offer (`catalog.tier`) is priced from a band the list does
+not carry: the checklist asks to confirm that line's price (`unit_price`, editable on a draft) until the manager sets
+one, and the automatic builder and issuer refuse with the same words (`quote.auto_line_problems`).
+
+`kp_notes(session, deal_id)` lists information for the manager that never blocks the КП (none at present: the tier
+note became the price confirmation above); the API keeps the field.
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from mprobot.catalog.tier import TIER_FLAG, is_tier_match
+from mprobot.catalog.tier import TIER_CONFIRM, tier_unconfirmed
 from mprobot.core import stages
 from mprobot.db.models import Deal, Lot, Match, Quote
 from mprobot.kp.quote import LineInput, current_quote, draft_input, item_lines, line_gaps, quote_lines
@@ -55,8 +58,13 @@ async def kp_readiness(session: AsyncSession, deal_id: int, *, now: datetime | N
         return [Missing(None, "excluded", f"Закупка исключена: {lot.excluded_reason or 'причина не указана'}")]
     draft, lines = await _pending_lines(session, lot, deal_id)
     editable = draft is not None
-    out = [Missing(ln.position, gap.field, f"Позиция {ln.position + 1}: {gap.ask}", editable)
-           for ln in lines for gap in line_gaps(ln)]
+    matches = await _matches(session, lines)
+    out = []
+    for ln in lines:
+        out.extend(Missing(ln.position, gap.field, f"Позиция {ln.position + 1}: {gap.ask}", editable)
+                   for gap in line_gaps(ln))
+        if tier_unconfirmed(matches.get(ln.lot_item_id), ln.offer_id, ln.override_price):
+            out.append(Missing(ln.position, "unit_price", f"Позиция {ln.position + 1}: {TIER_CONFIRM}", editable))
     if not lines:
         out.append(Missing(None, "items", "В закупке нет позиций - КП не из чего собрать"))
     elif draft is not None and not out and draft.total_with_vat is None:
@@ -66,23 +74,12 @@ async def kp_readiness(session: AsyncSession, deal_id: int, *, now: datetime | N
     return out
 
 
-async def kp_notes(session: AsyncSession, deal_id: int) -> list[Missing]:
-    """Information that does not block the КП: lines priced from the nearest quantity band of their offer."""
-    deal = await session.get(Deal, deal_id)
-    if deal is None:
-        return []
-    lot = await session.get(Lot, deal.lot_id)
-    if lot.stage == stages.EXCLUDED:
-        return []
-    draft, lines = await _pending_lines(session, lot, deal_id)
+async def _matches(session: AsyncSession, lines: list[LineInput]) -> dict[int, Match]:
     ids = [ln.lot_item_id for ln in lines if ln.lot_item_id is not None]
-    matches = {m.lot_item_id: m for m in (await session.execute(
+    return {m.lot_item_id: m for m in (await session.execute(
         select(Match).where(Match.lot_item_id.in_(ids)))).scalars()} if ids else {}
-    out = []
-    for ln in lines:
-        m = matches.get(ln.lot_item_id)
-        if (m is None or ln.override_price is not None or ln.offer_id != m.offer_id
-                or not is_tier_match(m.offer_id, m.shortlist)):
-            continue  # a manager price on the line means the price was checked
-        out.append(Missing(ln.position, "price_tier", f"Позиция {ln.position + 1}: {TIER_FLAG}", draft is not None))
-    return out
+
+
+async def kp_notes(session: AsyncSession, deal_id: int) -> list[Missing]:
+    """Information that does not block the КП. Empty: an out-of-band tier is a price confirmation in the checklist."""
+    return []

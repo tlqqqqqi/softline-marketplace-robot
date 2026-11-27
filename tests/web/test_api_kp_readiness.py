@@ -64,7 +64,7 @@ async def test_a_requested_build_shows_queued_then_its_step(client, session_fact
     assert d["kp_progress"]["state"] == "queued"
 
 
-async def test_a_tier_line_is_a_note_and_the_deal_stays_ready(client, session_factory):
+async def test_a_tier_line_asks_for_a_price_confirmation(client, session_factory):
     from sqlalchemy import update
 
     from mprobot.db.models import Match
@@ -74,8 +74,9 @@ async def test_a_tier_line_is_a_note_and_the_deal_stays_ready(client, session_fa
         await s.execute(update(Match).where(Match.offer_id == "140181").values(
             shortlist=[{"offer_id": "140181", "sku": "KL4867RAQFR", "tier_out_of_band": True}]))
     d = (await c.get(f"/api/deals/{sd.top_deal}")).json()
-    assert (d["kp_ready"], d["kp_missing"]) == (True, [])
-    assert d["kp_notes"] == [{"position": 0, "field": "price_tier", "editable": True,
-                              "label": "Позиция 1: тир по количеству вне прайса - проверьте цену"}]
+    assert d["kp_ready"] is False and d["kp_notes"] == []
+    assert [m for m in d["kp_missing"] if m["position"] == 0] == [
+        {"position": 0, "field": "unit_price", "editable": True,
+         "label": "Позиция 1: тир по количеству вне прайса - подтвердите цену"}]
     assert d["items"][0]["match"]["price_tier_out_of_band"] is True
     assert d["items"][1]["match"]["price_tier_out_of_band"] is False
