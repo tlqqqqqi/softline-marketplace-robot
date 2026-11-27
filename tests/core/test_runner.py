@@ -488,3 +488,20 @@ async def test_a_manually_disabled_platform_stays_disabled(session_factory):
         await session.flush()
         row = await ensure_platform(session, DESCRIPTOR)
         assert row.enabled is False and row.last_error == "TransportError: timeout"
+
+
+async def test_a_manager_restore_survives_a_changed_listing(session_factory, tmp_path):
+    await collect_platform(session_factory, FixtureSource(), DESCRIPTOR)
+    restore = {"by": "jury", "at": "2030-03-01T12:00:00+00:00", "reason": "закупка только для МСП", "codes": ["H4"]}
+    async with session_factory() as s, s.begin():
+        lot = (await s.execute(select(Lot).where(Lot.external_id == "FX-1002"))).scalar_one()
+        lot.raw = {**(lot.raw or {}), "manual_restore": restore}
+
+    def bump(data):
+        data["lots"][1]["nmc"] = "99000"
+
+    stats = await collect_platform(session_factory, FixtureSource(_page_copy(tmp_path, bump)), DESCRIPTOR)
+    assert stats.changed == 1
+    async with session_factory() as s:
+        lot = (await s.execute(select(Lot).where(Lot.external_id == "FX-1002"))).scalar_one()
+        assert lot.stage == "collected" and lot.raw["manual_restore"] == restore

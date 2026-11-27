@@ -174,6 +174,50 @@ async def test_excluded(ctx):
     client, _, sd, _ = ctx
     body = ExcludedList.model_validate((await client.get("/api/excluded")).json())
     assert body.total == 1 and body.items[0].lot_id == sd.excluded_lot and body.items[0].reason == "H1: не ПО"
+    assert body.items[0].category == "not_software" and body.items[0].category_label == "Не ПО"
+    counts = {c.key: c.count for c in body.categories}
+    assert list(counts) == ["nmc", "deadline", "not_software", "tender", "msp", "other"]
+    assert counts["not_software"] == 1 and sum(counts.values()) == 1
+
+
+async def _exclude(sf, lot_id, reason, hard):
+    async with sf() as s, s.begin():
+        lot = await s.get(Lot, lot_id)
+        lot.stage, lot.excluded_reason, lot.hard_checks = "excluded", reason, hard
+
+
+async def test_excluded_grouped_and_filtered_by_category(ctx):
+    client, _, sd, sf = ctx
+    await _exclude(sf, sd.top_lot, "НМЦ 1 200 000 ₽ выше лимита 1 000 000 ₽", {"H2": "fail"})
+    body = ExcludedList.model_validate((await client.get("/api/excluded")).json())
+    assert [x.category for x in body.items] == ["nmc", "not_software"]  # category order, then date
+    one = ExcludedList.model_validate((await client.get("/api/excluded?category=nmc")).json())
+    assert [x.lot_id for x in one.items] == [sd.top_lot] and one.total == 1
+    assert {c.key: c.count for c in one.categories}["not_software"] == 1  # counts ignore the filter
+    assert (await client.get("/api/excluded?category=bogus")).status_code == 422
+
+
+async def test_restore_returns_a_lot_to_the_deals(ctx):
+    client, anon, sd, sf = ctx
+    assert (await anon.post(f"/api/lots/{sd.top_lot}/restore")).status_code == 401
+    assert (await client.post("/api/lots/999999/restore")).status_code == 404
+    assert (await client.post(f"/api/lots/{sd.top_lot}/restore")).status_code == 409  # not excluded
+
+    await _exclude(sf, sd.top_lot, "закупка только для МСП", {"H1": "pass", "H4": "fail"})
+    assert sd.top_deal not in [d["id"] for d in (await client.get("/api/deals?min_fit=0")).json()["items"]]
+    r = await client.post(f"/api/lots/{sd.top_lot}/restore")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"lot_id": sd.top_lot, "stage": "matched", "deal_id": sd.top_deal, "restored": True}
+    again = await client.post(f"/api/lots/{sd.top_lot}/restore")  # idempotent
+    assert again.status_code == 200 and again.json()["restored"] is False
+    assert (await client.get("/api/excluded")).json()["total"] == 1
+    async with sf() as s:
+        lot = await s.get(Lot, sd.top_lot)
+        assert lot.stage == "matched" and lot.excluded_reason is None
+        assert lot.raw["manual_restore"]["by"] == "jury" and lot.raw["manual_restore"]["codes"] == ["H4"]
+    d = DealDetail.model_validate((await client.get(f"/api/deals/{sd.top_deal}")).json())
+    h4 = next(c for c in d.hard_checks if c.code == "H4")
+    assert h4.state == "fail" and h4.why.startswith("возвращено вручную")
 
 
 async def test_stats(ctx):

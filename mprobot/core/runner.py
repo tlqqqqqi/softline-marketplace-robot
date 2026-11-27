@@ -274,6 +274,14 @@ async def enrich_cards(
     return out, digests, errors, refresh_raw, keep
 
 
+def _keep_manual(old: dict | None, new: dict | None) -> dict:
+    """A fresh raw keeps the manager's «вернуть в сделки» override (`exclusion.RESTORE_KEY`)."""
+    out = dict(new or {})
+    if isinstance(old, dict) and "manual_restore" in old:
+        out["manual_restore"] = old["manual_restore"]
+    return out
+
+
 async def upsert_page(
     session: AsyncSession, platform: str, lots: list[LotCandidate], extractor: str, now: datetime,
     digests: Mapping[str, str] | None = None, refresh_raw: set[str] | frozenset[str] = frozenset(),
@@ -320,10 +328,12 @@ async def upsert_page(
             continue
         if row.content_hash == digest:
             if external_id in refresh_raw:
-                row.raw = lot.raw
+                row.raw = _keep_manual(row.raw, lot.raw)
             continue
+        old_raw = row.raw
         for key, value in _lot_fields(lot, digest, extractor, now).items():
             setattr(row, key, value)
+        row.raw = _keep_manual(old_raw, row.raw)
         row.stage = stages.COLLECTED
         row.stage_updated_at = now
         row.stage_error = None

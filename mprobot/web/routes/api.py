@@ -18,7 +18,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from mprobot.core import docs_read
+from mprobot.core import docs_read, exclusion
 from mprobot.core.locks import lock_lot_chain
 from mprobot.db.models import Deal, KpFile, Lot, Quote, QuoteLine, User
 from mprobot.kp.quote import QuoteConflict, QuoteError
@@ -260,8 +260,32 @@ async def download(file_id: int, request: Request, session: AsyncSession = Depen
 
 
 @private.get("/excluded", response_model=S.ExcludedList)
-async def excluded(session: AsyncSession = Depends(get_session)) -> S.ExcludedList:
-    return await views.excluded(session)
+async def excluded(category: S.ExclusionCategory | None = None,
+                   session: AsyncSession = Depends(get_session)) -> S.ExcludedList:
+    return await views.excluded(session, category)
+
+
+@private.post("/lots/{lot_id}/restore", response_model=S.RestoreOut)
+async def restore_lot(lot_id: int, user: str = Depends(auth.require_user),
+                      session: AsyncSession = Depends(get_session)) -> S.RestoreOut:
+    """«Вернуть в сделки»: the excluded lot goes back to the pipeline with its failed hard checks waived
+    (`exclusion.restore_lot`). A repeat on a restored lot answers restored=False; a lot that was never excluded
+    and restored is a 409."""
+    await docs_read.set_lock_timeout(session)
+    try:
+        chain = await lock_lot_chain(session, lot_id=lot_id)  # the worker may hold the lot in a stage
+    except DBAPIError:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail="лот сейчас обрабатывается, повторите через минуту") from None
+    if chain is None:
+        raise HTTPException(status_code=404, detail="лот не найден")
+    lot = chain.lot
+    restored = await exclusion.restore_lot(session, lot, by=user)
+    if not restored and exclusion.RESTORE_KEY not in (lot.raw or {}):
+        raise HTTPException(status_code=409, detail="лот не исключён")
+    await session.commit()
+    return S.RestoreOut(lot_id=lot.id, stage=lot.stage, deal_id=chain.deals[0].id if chain.deals else None,
+                        restored=restored)
 
 
 @private.get("/stats", response_model=S.Stats)

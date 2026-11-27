@@ -48,6 +48,7 @@ from mprobot.core.queries import okpd2_is_software, text_mentions_software
 from mprobot.core.rule_config import RuleConfig
 
 PASS, FAIL, UNKNOWN = "pass", "fail", "unknown"
+MANUAL_RESTORE = "возвращено вручную"  # a hard fail a manager overrode
 HARD_CODES = ("H1", "H2", "H3", "H4", "H5")
 CRITERIA_CODES = ("C1", "C2", "C3", "C4", "C5")
 FLAG_MANUAL_PRICE = "ручная цена"
@@ -541,24 +542,36 @@ class ScoreResult:
 
 
 def evaluate(lot: LotView, facts: Facts | None, items: Sequence[ItemMatch], now: datetime,
-             cfg: RuleConfig, vendor_vat: Mapping[str, Decimal] | None = None) -> ScoreResult:
-    """`vendor_vat`: vendor-level VAT stated by the catalog (`margin.vendor_vat_from_rows`)."""
+             cfg: RuleConfig, vendor_vat: Mapping[str, Decimal] | None = None,
+             waived: frozenset[str] = frozenset()) -> ScoreResult:
+    """`vendor_vat`: vendor-level VAT stated by the catalog (`margin.vendor_vat_from_rows`).
+    `waived`: hard checks a manager overrode («вернуть в сделки»): their fail stays a fail on the deal but does
+    not exclude; such a lot always goes to review (no automatic КП)."""
     hard = hard_filters(lot, facts, now, cfg)
     margin = build_margin(lot, items, cfg, vendor_vat)
     crit = criteria(lot, facts, items, now, cfg, margin)
     met = sum(1 for c in crit.values() if c.state == PASS)
     left = hours_left(lot.kp_deadline, now)
-    fails = [hard[k].why for k in HARD_CODES if hard[k].state == FAIL]
-    review = any(hard[k].state == UNKNOWN for k in HARD_CODES) or bool(set(crit["C5"].flags) - INFO_FLAGS)
+    fails = [hard[k].why for k in HARD_CODES if hard[k].state == FAIL and k not in waived]
+    overridden = [hard[k].why for k in HARD_CODES if hard[k].state == FAIL and k in waived]
+    review = (any(hard[k].state == UNKNOWN for k in HARD_CODES) or bool(set(crit["C5"].flags) - INFO_FLAGS)
+              or bool(overridden))
+    reason = reason_line(crit, hard)
+    if overridden:
+        reason += f"; {MANUAL_RESTORE}: " + "; ".join(overridden)
     return ScoreResult(
         hard=hard, criteria=crit, met=met, margin=margin, hours_left=left,
-        priority=priority(met, margin.margin, left, cfg), reason=reason_line(crit, hard),
+        priority=priority(met, margin.margin, left, cfg), reason=reason,
         review_required=review, excluded_reason="; ".join(fails) if fails else None,
     )
 
 
-def hard_checks_json(hard: Mapping[str, Check]) -> dict:
-    """`lots.hard_checks`: {"H1": state, ...} per the contract, plus `_why` {"H1": phrase} for the UI."""
+def hard_checks_json(hard: Mapping[str, Check], waived: frozenset[str] = frozenset()) -> dict:
+    """`lots.hard_checks`: {"H1": state, ...} per the contract, plus `_why` {"H1": phrase} for the UI and
+    `_manual` [codes] for fails a manager overrode (they stay fails, shown as «возвращено вручную»)."""
     out: dict[str, Any] = {k: hard[k].state for k in HARD_CODES if k in hard}
     out["_why"] = {k: hard[k].why for k in HARD_CODES if k in hard}
+    manual = [k for k in HARD_CODES if k in hard and k in waived and hard[k].state == FAIL]
+    if manual:
+        out["_manual"] = manual
     return out

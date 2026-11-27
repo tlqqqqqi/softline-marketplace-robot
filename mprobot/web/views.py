@@ -9,6 +9,8 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.catalog.tier import is_tier_match
+from mprobot.core import exclusion
+from mprobot.core.score import MANUAL_RESTORE
 from mprobot.db.models import (
     CatalogSku,
     Deal,
@@ -63,15 +65,20 @@ def _evidence(value) -> S.EvidenceOut | None:
     return None
 
 
-def _checks(raw: dict, titles: dict[str, str]) -> list[S.CheckOut]:
+def _checks(raw: dict, titles: dict[str, str], manual: frozenset[str] = frozenset()) -> list[S.CheckOut]:
+    """`manual`: hard checks a manager overrode; a fail among them reads «возвращено вручную: ...»."""
+    whys = (raw or {}).get("_why")
+    whys = whys if isinstance(whys, dict) else {}
     out = []
     for code, title in titles.items():
         v = (raw or {}).get(code)
         if isinstance(v, str):
-            v = {"state": v}
+            v = {"state": v, "why": whys.get(code)}
         v = v if isinstance(v, dict) else {}
         state = v.get("state") if v.get("state") in STATES else "unknown"
         why = v.get("why") or ("не раскрыто" if state == "unknown" else "")
+        if state == "fail" and code in manual:
+            why = f"{MANUAL_RESTORE}: {why}" if why else MANUAL_RESTORE
         out.append(S.CheckOut(code=code, title=title, state=state, why=why, evidence=_evidence(v.get("evidence"))))
     return out
 
@@ -214,7 +221,7 @@ async def deal_detail(session: AsyncSession, deal_id: int) -> S.DealDetail | Non
         customer_inn=lot.customer_inn, procedure_type=lot.procedure_type, msp_only=lot.msp_only,
         payment_text=lot.payment_text, contract_text=lot.contract_text, requirements_text=lot.requirements_text,
         delivery_text=lot.delivery_text, kp_validity_text=lot.kp_validity_text, docs=docs, evidence=evidence,
-        hard_checks=_checks(lot.hard_checks, HARD_TITLES),
+        hard_checks=_checks(lot.hard_checks, HARD_TITLES, exclusion.waived_codes(lot.raw)),
         items=await _items(session, lot.id), margin_detail=_margin(deal, lot),
         quote=await quote_out(session, quote) if quote else None,
         stage=lot.stage, collected_at=lot.first_seen_at, changed_at=lot.changed_at,
@@ -227,13 +234,25 @@ async def deal_detail(session: AsyncSession, deal_id: int) -> S.DealDetail | Non
     )
 
 
-async def excluded(session: AsyncSession) -> S.ExcludedList:
+async def excluded(session: AsyncSession, category: str | None = None) -> S.ExcludedList:
+    """Excluded lots by category (archive order), newest first within one; counts are over all of them."""
     lots = (await session.scalars(
-        select(Lot).where(Lot.stage == "excluded").order_by(Lot.stage_updated_at.desc()))).all()
-    items = [S.ExcludedItem(lot_id=x.id, platform=x.platform, title=x.title, url=x.url, nmc=x.nmc,
-                            kp_deadline=x.kp_deadline, reason=x.excluded_reason or "", excluded_at=x.stage_updated_at)
-             for x in lots]
-    return S.ExcludedList(items=items, total=len(items))
+        select(Lot).where(Lot.stage == "excluded").order_by(Lot.stage_updated_at.desc(), Lot.id.desc()))).all()
+    order = {c.key: i for i, c in enumerate(exclusion.CATEGORIES)}
+    items = []
+    for x in lots:
+        cat = exclusion.category(x.excluded_reason, x.hard_checks)
+        items.append(S.ExcludedItem(
+            lot_id=x.id, platform=x.platform, title=x.title, url=x.url, nmc=x.nmc, kp_deadline=x.kp_deadline,
+            reason=x.excluded_reason or "", excluded_at=x.stage_updated_at, category=cat,
+            category_label=exclusion.CATEGORY_BY_KEY[cat].label))
+    items.sort(key=lambda it: order[it.category])  # stable: the date order holds inside a category
+    counts = {c.key: 0 for c in exclusion.CATEGORIES}
+    for it in items:
+        counts[it.category] += 1
+    shown = [it for it in items if category is None or it.category == category]
+    return S.ExcludedList(items=shown, total=len(shown), categories=[
+        S.ExcludedCategoryOut(key=c.key, label=c.label, count=counts[c.key]) for c in exclusion.CATEGORIES])
 
 
 SOFTWARE_STAGES = ("classified", "docs_read", "matched", "scored", "kp_ready", "notified", "review")

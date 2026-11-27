@@ -24,6 +24,10 @@ h1 { font-size: var(--fs-xl); margin: 0; } h2 { font-size: var(--fs-l); margin: 
 .seg { display: inline-flex; gap: 1px; background: var(--c-line); border: 1px solid var(--c-line); border-radius: var(--r-s); overflow: hidden; }
 .seg button { border: 0; background: var(--c-surface); padding: 6px 12px; font: 600 13px var(--font); color: var(--c-ink-2); cursor: pointer; }
 .seg button.active { background: var(--c-brand); color: #fff; }
+.seg-wrap { flex-wrap: wrap; } .seg-wrap button { border-left: 1px solid var(--c-line); margin-left: -1px; }
+.seg .count { font-weight: 400; opacity: .75; margin-left: 2px; }
+.restore { display: flex; flex-direction: column; gap: var(--sp-1); align-items: flex-start; max-width: 260px; }
+.restore .actions { margin-top: 0; }
 .search, .field input, .field select, .price { height: 32px; border: 1px solid var(--c-line); border-radius: var(--r-s); padding: 0 var(--sp-2); font: 14px var(--font); background: var(--c-surface); color: var(--c-ink); }
 .field textarea { border: 1px solid var(--c-line); border-radius: var(--r-s); padding: var(--sp-2); font: 14px var(--font); background: var(--c-surface); color: var(--c-ink); resize: vertical; min-height: 80px; }
 .search { flex: 1; min-width: 200px; }
