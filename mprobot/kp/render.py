@@ -50,6 +50,7 @@ from mprobot.kp.quote import (
     lock_deal,
     lot_classification,
     money,
+    nmc_cap_problems,
     payment_terms_text,
     quote_lines,
 )
@@ -255,6 +256,7 @@ async def _check_issuable(session: AsyncSession, quote: Quote, deal: Deal, lot: 
     if quote.source == "auto":
         auto_gate(deal)
         problems = await auto_line_problems(session, quote)
+        problems += nmc_cap_problems(deal, lot, quote.total_ex_vat, quote.total_with_vat)
         if problems:
             raise QuoteError("автоматическое КП не выпущено: " + "; ".join(problems))
 
