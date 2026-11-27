@@ -1,6 +1,6 @@
 import React from "react";
 import { Link, useParams } from "react-router";
-import { api } from "../app/api.js";
+import { api, ApiError } from "../app/api.js";
 import { UNKNOWN, countdown, kb, money, mskTime, pct, qty, urgency } from "../app/format.js";
 import { Chip, ExtLink, FitBadge, Loadable, Section, StateChip, useLoad } from "../app/ui.jsx";
 
@@ -158,12 +158,16 @@ export function Deal({ pollMs = 3000, pollLimit = 40 }) {
   async function act(fn) {
     setBusy(true); setErr(null);
     try { await fn(); }
-    catch { setErr("Не удалось выполнить. Попробуйте ещё раз"); }
+    catch (e) {
+      setErr(e instanceof ApiError && e.status === 409
+        ? (e.body?.detail ? e.message + ". " : "КП уже изменено. ") + "Обновите страницу и проверьте цены заново"
+        : "Не удалось выполнить. Попробуйте ещё раз");
+    }
     finally { setBusy(false); }
   }
   const edits = priceEdits(state.data?.quote, prices);
   const save = () => edits.length && act(async () => {
-    const quote = await api.editPrices(id, edits);
+    const quote = await api.editPrices(id, edits, state.data?.quote?.revision);
     state.setData({ ...state.data, quote, kp_status: "pending" });
     setPrices({});
   });

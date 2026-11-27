@@ -31,7 +31,10 @@ export const api = {
   login: (login, password) => request("POST", "/api/login", { body: { login, password } }),
   deals: (minFit) => request("GET", "/api/deals" + (minFit != null ? "?min_fit=" + minFit : "")),
   deal: (id) => request("GET", "/api/deals/" + id),
-  editPrices: (id, lines) => request("PATCH", "/api/deals/" + id + "/prices", { body: { lines } }),
+  // baseRevision: the quote revision the manager edited; the API answers 409 when it is no longer the latest.
+  editPrices: (id, lines, baseRevision) => request("PATCH", "/api/deals/" + id + "/prices", {
+    body: baseRevision == null ? { lines } : { lines, base_revision: baseRevision },
+  }),
   buildKp: (id) => request("POST", "/api/deals/" + id + "/kp"),
   excluded: () => request("GET", "/api/excluded"),
   stats: () => request("GET", "/api/stats"),

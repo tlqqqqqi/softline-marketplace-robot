@@ -79,10 +79,27 @@ describe("Сделка", () => {
     await user.type(input, "3000");
     expect(save).toBeEnabled();
     await user.click(save);
-    expect(calls.find((c) => c.method === "PATCH").body).toEqual({ lines: [{ position: 0, unit_price: "3000" }] });
+    expect(calls.find((c) => c.method === "PATCH").body).toEqual({ lines: [{ position: 0, unit_price: "3000" }], base_revision: 1 });
     expect(await within(kp).findByText(/Ревизия 2/)).toBeInTheDocument();
     expect(await within(kp).findByRole("link", { name: /PDF/ })).toHaveAttribute("href", "/api/files/kp/1/2.pdf");
     expect(within(kp).getAllByText("150 000 ₽").length).toBe(2);
+  });
+
+  it("reports a 409 conflict on a price edit with a reload hint and keeps the typed prices", async () => {
+    mockFetch({
+      "GET /api/deals/1": { body: detail },
+      "PATCH /api/deals/1/prices": { status: 409, body: { detail: "КП уже изменено: последняя ревизия 2, правка сделана по ревизии 1" } },
+    });
+    const user = userEvent.setup();
+    mount();
+    const input = await screen.findByLabelText("Цена за единицу, позиция 1");
+    await user.clear(input);
+    await user.type(input, "3000");
+    await user.click(screen.getByRole("button", { name: "Сохранить цены" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/последняя ревизия 2/);
+    expect(alert).toHaveTextContent(/Обновите страницу/);
+    expect(screen.getByLabelText("Цена за единицу, позиция 1")).toHaveValue("3000");
   });
 
   it("does not send a price edit that changes nothing", async () => {
