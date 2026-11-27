@@ -9,7 +9,8 @@ these labels, so the checklist and the refusal cannot disagree.
 
 `kp_notes(session, deal_id)` lists information for the manager that never blocks the КП (nor the automatic one),
 on the same lines: a line matched to the nearest quantity band of the right offer (`catalog.tier`) is priced from
-that offer, and the note asks to check the price until the manager sets one on the line.
+that offer, and the note asks to check the price until the manager sets one on the line. A draft priced down to the
+НМЦ (`quote.cap_to_nmc`) gets a deal-wide note «цена снижена до НМЦ».
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.catalog.tier import TIER_FLAG, is_tier_match
 from mprobot.core import stages
+from mprobot.core.score import FLAG_NMC_CAPPED
 from mprobot.db.models import Deal, Lot, Match, Quote
 from mprobot.kp.quote import LineInput, current_quote, draft_input, item_lines, line_gaps, quote_lines
 from mprobot.kp.render import kp_clock
@@ -79,6 +81,8 @@ async def kp_notes(session: AsyncSession, deal_id: int) -> list[Missing]:
     matches = {m.lot_item_id: m for m in (await session.execute(
         select(Match).where(Match.lot_item_id.in_(ids)))).scalars()} if ids else {}
     out = []
+    if draft is not None and FLAG_NMC_CAPPED in (draft.note or "").split("; "):
+        out.append(Missing(None, "nmc_cap", "КП: цена снижена до НМЦ (цена каталога выше НМЦ)"))
     for ln in lines:
         m = matches.get(ln.lot_item_id)
         if (m is None or ln.override_price is not None or ln.offer_id != m.offer_id

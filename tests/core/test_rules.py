@@ -227,12 +227,16 @@ def test_c4_time(deadline, delivery, state):
     ([item(vat=D("0"), price=D("1000.00"), price_includes_vat=None)], dict(nmc=D("10000"), nmc_with_vat=True),
      "pass", None),
     ([], {}, "unknown", None),
-    ([item()], dict(nmc=D("9999.99")), "fail", None),
+    # list price above НМЦ: our cost (default 15% vendor discount: 8 500) within it -> pass, КП at the НМЦ
+    ([item()], dict(nmc=D("9999.99")), "pass", "цена снижена до НМЦ"),
+    ([item()], dict(nmc=D("8499.99")), "fail", None),
     ([item()], dict(nmc=D("10000.00")), "pass", None),
     ([item()], dict(nmc=None), "unknown", None),
     # 22% VAT, НМЦ basis known: compare on the same basis
     ([item(vat=D("0.22"), price=D("1220.00"))], dict(nmc=D("12200"), nmc_with_vat=True), "pass", None),
-    ([item(vat=D("0.22"), price=D("1220.00"))], dict(nmc=D("12199.99"), nmc_with_vat=True), "fail", None),
+    ([item(vat=D("0.22"), price=D("1220.00"))], dict(nmc=D("12199.99"), nmc_with_vat=True), "pass",
+     "цена снижена до НМЦ"),
+    ([item(vat=D("0.22"), price=D("1220.00"))], dict(nmc=D("10369.99"), nmc_with_vat=True), "fail", None),
     ([item(vat=D("0.22"), price=D("1220.00"))], dict(nmc=D("10000"), nmc_with_vat=False), "pass", None),
     # basis unknown: with-VAT total within -> pass; ex-VAT total above -> fail; in between unknown
     ([item(vat=D("0.22"), price=D("1220.00"))], dict(nmc=D("12200"), nmc_with_vat=None), "pass", None),
