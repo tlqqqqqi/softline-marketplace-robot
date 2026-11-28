@@ -1,10 +1,15 @@
-"""Telegram Bot API sendMessage over httpx (through EGRESS_PROXY_URL when set). Off when not configured.
+"""Telegram Bot API sendMessage / sendMediaGroup over httpx (through EGRESS_PROXY_URL when set). Off when not
+configured.
 
 The request URL carries the bot token: errors carry only the exception type, HTTP status and the API's numeric
 error code, and the worker silences httpx/httpcore request logging (`mprobot.worker.quiet_http_loggers`).
 """
 
 from __future__ import annotations
+
+import json
+from collections.abc import Sequence
+from typing import Protocol
 
 import httpx
 
@@ -13,7 +18,16 @@ from mprobot.sources.http import normalize_egress_proxy_url
 
 API_BASE = "https://api.telegram.org"
 MAX_TEXT = 4096
+MAX_CAPTION = 1024
+MAX_GROUP = 10
 TIMEOUT_SECONDS = 15.0
+FILES_TIMEOUT_SECONDS = 60.0
+
+
+class FileLike(Protocol):
+    filename: str
+    content: bytes
+    mime: str
 
 
 class TelegramError(Exception):
@@ -28,17 +42,56 @@ def clip(text: str) -> str:
     return text if len(text) <= MAX_TEXT else text[: MAX_TEXT - 1] + "…"
 
 
-async def send_message(settings: Settings, text: str, *, client: httpx.AsyncClient | None = None) -> int:
-    """Send `text` to TELEGRAM_CHAT_ID; returns the message id. Raises TelegramError on any failure."""
+def _url(settings: Settings, method: str) -> str:
     if not enabled(settings):
         raise TelegramError("telegram is not configured (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID)")
-    url = f"{API_BASE}/bot{settings.telegram_bot_token.get_secret_value()}/sendMessage"
+    return f"{API_BASE}/bot{settings.telegram_bot_token.get_secret_value()}/{method}"
+
+
+async def send_message(settings: Settings, text: str, *, html: bool = False,
+                       client: httpx.AsyncClient | None = None) -> int:
+    """Send `text` to TELEGRAM_CHAT_ID (`html`: Telegram HTML markup, the caller escapes the data); returns the
+    message id. Raises TelegramError on any failure."""
+    url = _url(settings, "sendMessage")
     payload = {"chat_id": settings.telegram_chat_id, "text": clip(text), "disable_web_page_preview": True}
+    if html:
+        payload["parse_mode"] = "HTML"
+    return await _post(settings, url, client, json=payload)
+
+
+async def send_with_files(settings: Settings, html_text: str, files: Sequence[FileLike], *,
+                          client: httpx.AsyncClient | None = None) -> int:
+    """One block in the chat: the files as a document album with `html_text` as the caption of the last one.
+    No files -> a plain HTML message; a caption over the Telegram limit -> the message, then the album.
+    Returns the id of the first message sent."""
+    files = list(files)[:MAX_GROUP]
+    if not files:
+        return await send_message(settings, html_text, html=True, client=client)
+    first = None
+    caption = html_text
+    if len(html_text) > MAX_CAPTION:
+        first = await send_message(settings, html_text, html=True, client=client)
+        caption = ""
+    url = _url(settings, "sendMediaGroup")
+    media = []
+    for i in range(len(files)):
+        item = {"type": "document", "media": f"attach://f{i}"}
+        if caption and i == len(files) - 1:
+            item |= {"caption": caption, "parse_mode": "HTML"}
+        media.append(item)
+    upload = {f"f{i}": (f.filename, f.content, f.mime) for i, f in enumerate(files)}
+    mid = await _post(settings, url, client, data={"chat_id": settings.telegram_chat_id, "media": json.dumps(media)},
+                      files=upload, timeout=FILES_TIMEOUT_SECONDS)
+    return first if first is not None else mid
+
+
+async def _post(settings: Settings, url: str, client: httpx.AsyncClient | None, *, timeout: float = TIMEOUT_SECONDS,
+                **kw) -> int:
     own = client is None
     if own:
-        client = httpx.AsyncClient(timeout=TIMEOUT_SECONDS, proxy=normalize_egress_proxy_url(settings.egress_proxy_url))
+        client = httpx.AsyncClient(timeout=timeout, proxy=normalize_egress_proxy_url(settings.egress_proxy_url))
     try:
-        resp = await client.post(url, json=payload)
+        resp = await client.post(url, **kw)
     except httpx.HTTPError as exc:
         # never echo the URL: it carries the bot token
         raise TelegramError(f"{type(exc).__name__}") from None
@@ -56,6 +109,8 @@ async def send_message(settings: Settings, text: str, *, client: httpx.AsyncClie
         code = data.get("error_code")
         raise TelegramError(f"HTTP {resp.status_code}" + (f", error_code {int(code)}" if isinstance(code, int) else ""))
     result = data.get("result")
+    if isinstance(result, list):  # sendMediaGroup: the album's messages
+        result = result[0] if result else None
     message_id = result.get("message_id") if isinstance(result, dict) else None
     if not isinstance(message_id, int) or isinstance(message_id, bool):
         # the response body is never echoed: it may carry anything

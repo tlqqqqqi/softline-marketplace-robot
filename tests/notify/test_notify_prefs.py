@@ -125,7 +125,7 @@ async def test_threshold_follows_min_fit_and_title_shows_the_score(session_facto
     four, _ = await seed(ext="T-4", met=4)
     await _notify(session_factory)  # default min_fit 4
     assert route.call_count == 1
-    assert json.loads(route.calls.last.request.content)["text"].startswith("Новая сделка 4/5\n")
+    assert json.loads(route.calls.last.request.content)["text"].startswith("<b>Новая сделка 4/5</b>\n")
     assert await _stage(session_factory, three) == stages.NOTIFIED  # below the threshold: passed through
 
     await _store(session_factory, {"min_fit": 5})

@@ -12,7 +12,9 @@ lot waits.
 
 from __future__ import annotations
 
+import html
 import logging
+import re
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -23,6 +25,7 @@ from mprobot.config import Settings
 from mprobot.core import stages
 from mprobot.db.models import Deal, Lot
 from mprobot.notify import deliver, prefs, telegram
+from mprobot.notify.mail import Attachment
 
 logger = logging.getLogger("mprobot.notify")
 
@@ -42,24 +45,52 @@ def deal_url(settings: Settings, deal_id: int) -> str | None:
     return f"{base}/deals/{deal_id}" if base else None
 
 
+def platform_label(lot: Lot) -> tuple[str, str]:
+    """(platform name, lot number) as a manager knows them: the feed title and the platform's own number."""
+    raw = lot.raw or {}
+    name = raw.get("feed_title") or lot.platform
+    number = raw.get("number") or lot.external_id
+    return str(name), str(number)
+
+
 def render(lot: Lot, deal: Deal, settings: Settings) -> str:
+    """Telegram HTML: every value from the lot is escaped."""
+    e = html.escape
     deadline = lot.kp_deadline.astimezone(MSK).strftime("%d.%m.%Y %H:%M МСК") if lot.kp_deadline else "не раскрыт"
+    name, number = platform_label(lot)
     lines = [
-        f"Новая сделка {deal.met}/5",
-        lot.title,
-        f"Площадка: {lot.platform}, № {lot.external_id}",
-        f"Заказчик: {lot.customer_name or 'не раскрыт'}",
-        f"НМЦ: {money(lot.nmc)}",
+        f"<b>Новая сделка {deal.met}/5</b>",
+        "",
+        f"<b>{e(lot.title)}</b>",
+        f"{e(name)}, № {e(number)}",
+        "",
+        f"Заказчик: {e(lot.customer_name or 'не раскрыт')}",
+        f"НМЦ: <b>{money(lot.nmc)}</b>",
         f"Маржа (оценка): {money(deal.margin)}",
         f"Срок подачи КП: {deadline}",
     ]
     if deal.reason:
-        lines.append(f"Почему: {deal.reason}")
+        lines.append(f"Почему: {e(deal.reason)}")
+    links = []
     url = deal_url(settings, deal.id)
     if url:
-        lines.append(f"Сделка: {url}")
-    lines.append(f"Источник: {lot.url}")
+        links.append(f'<a href="{e(url, quote=True)}">Открыть сделку</a>')
+    if lot.url:
+        links.append(f'<a href="{e(lot.url, quote=True)}">Источник</a>')
+    if links:
+        lines += ["", " · ".join(links)]
     return "\n".join(lines)
+
+
+async def kp_files(session: AsyncSession, settings: Settings, lot: Lot, deal: Deal) -> list:
+    """The deal's newest КП files (PDF first) named for a person: КП_<площадка>_<номер>.<ext>."""
+    from mprobot.notify.daily import kp_attachments  # daily imports this module
+
+    files, _ = await kp_attachments(session, settings, [(lot, deal)])
+    name, number = platform_label(lot)
+    stem = re.sub(r"[^\w.-]+", "_", f"КП_{name}_{number}")[:80]
+    out = [Attachment(f"{stem}.{f.filename.rsplit('.', 1)[-1]}", f.content, f.mime) for f in files]
+    return sorted(out, key=lambda a: not a.filename.endswith(".pdf"))
 
 
 def should_announce(lot: Lot, deal: Deal | None, now: datetime, min_fit: int = 5) -> bool:
@@ -94,7 +125,8 @@ async def handle(session: AsyncSession, lot: Lot, settings: Settings) -> None:
         lot.stage = stages.NOTIFIED
         return
     try:
-        message_id = await telegram.send_message(settings, render(lot, deal, settings))
+        files = await kp_files(session, settings, lot, deal)
+        message_id = await telegram.send_with_files(settings, render(lot, deal, settings), files)
     except telegram.TelegramError as exc:
         await deliver.finish_failed(sf, claim, str(exc))
         logger.warning("telegram for deal %s failed (attempt %s): %s", deal.id, claim.attempt, exc)

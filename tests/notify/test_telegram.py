@@ -95,3 +95,41 @@ def test_redact_filter_masks_exact_token_in_traceback():
     assert TokenRedactFilter("weird-token-XYZ").filter(record)
     text = logging.Formatter().format(record)
     assert "weird-token-XYZ" not in text and "bot9:zz" not in text and "RuntimeError" in text
+
+
+GROUP_URL = "https://api.telegram.org/bot123:abc/sendMediaGroup"
+
+
+class _File:
+    def __init__(self, name: str, content: bytes, mime: str) -> None:
+        self.filename, self.content, self.mime = name, content, mime
+
+
+@respx.mock
+async def test_files_go_as_one_album_with_the_html_caption_on_the_last_document():
+    route = respx.post(GROUP_URL).mock(return_value=httpx.Response(
+        200, json={"ok": True, "result": [{"message_id": 7}, {"message_id": 8}]}))
+    files = [_File("КП_СберB2B_1.pdf", b"%PDF", "application/pdf"), _File("КП_СберB2B_1.docx", b"PK", "x/docx")]
+    assert await telegram.send_with_files(_settings(), "<b>Новая сделка 5/5</b>", files) == 7
+    body = route.calls.last.request.content
+    assert b'name="f0"' in body and b'name="f1"' in body
+    media = json.loads(route.calls.last.request.content.split(b'name="media"\r\n\r\n')[1].split(b"\r\n--")[0])
+    assert [m["media"] for m in media] == ["attach://f0", "attach://f1"]
+    assert "caption" not in media[0]
+    assert media[1]["caption"] == "<b>Новая сделка 5/5</b>" and media[1]["parse_mode"] == "HTML"
+
+
+@respx.mock
+async def test_no_files_sends_an_html_message():
+    route = respx.post(URL).mock(return_value=httpx.Response(200, json={"ok": True, "result": {"message_id": 3}}))
+    assert await telegram.send_with_files(_settings(), "<b>x</b>", []) == 3
+    assert json.loads(route.calls.last.request.content)["parse_mode"] == "HTML"
+
+
+@respx.mock
+async def test_long_caption_goes_as_a_message_before_the_album():
+    msg = respx.post(URL).mock(return_value=httpx.Response(200, json={"ok": True, "result": {"message_id": 1}}))
+    grp = respx.post(GROUP_URL).mock(return_value=httpx.Response(200, json={"ok": True, "result": [{"message_id": 2}]}))
+    assert await telegram.send_with_files(_settings(), "x" * 1100, [_File("a.pdf", b"1", "application/pdf")]) == 1
+    assert msg.call_count == 1 and grp.call_count == 1
+    assert b"caption" not in grp.calls.last.request.content
