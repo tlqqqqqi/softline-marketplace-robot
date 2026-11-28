@@ -211,12 +211,23 @@ async def create_kp_draft(deal_id: int, request: Request, user: str = Depends(au
     """A manager draft right now (whatever is missing), so the «Данные для КП» dialog has lines to fill in."""
     from mprobot.kp.quote import QuoteError, create_quote
 
-    if await lock_lot_chain(session, deal_id=deal_id) is None:
+    chain = await lock_lot_chain(session, deal_id=deal_id)
+    if chain is None:
         raise HTTPException(status_code=404, detail="сделка не найдена")
+    # a quote for the current lot version already exists (draft or issued, e.g. from another tab): reuse it, never
+    # supersede it with a fresh catalog draft
+    current = await session.scalar(
+        select(Quote).where(Quote.deal_id == deal_id, Quote.status.in_(("draft", "issued")),
+                            Quote.lot_hash == chain.lot.content_hash).order_by(Quote.revision.desc()).limit(1))
+    if current is not None:
+        return S.KpDraftOut(deal_id=deal_id, revision=current.revision)
+    deal_row = next(d for d in chain.deals if d.id == deal_id)
+    status_before = deal_row.kp_status
     try:
         quote = await create_quote(session, deal_id, request.app.state.settings, source="manager", created_by=user)
     except QuoteError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
+    deal_row.kp_status = status_before  # opening the dialog builds nothing: its submit queues the build
     await session.commit()
     return S.KpDraftOut(deal_id=deal_id, revision=quote.revision)
 

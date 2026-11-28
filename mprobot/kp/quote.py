@@ -364,7 +364,7 @@ async def current_cost(session: AsyncSession, settings: Settings, lines: list[Li
     """Our cost ex VAT for these lines now: each line's CURRENT catalog price (the store SKU as it is now, not
     the price saved on the line, nor the manager price) minus the vendor's discount, by `core.margin.price_line`;
     a line without an offer keeps its saved snapshot. None when some line lacks a price, qty or VAT basis, or its
-    offer has left the catalog."""
+    offer has left the catalog (or is withdrawn: `active` false)."""
     from mprobot.core.margin import Offer
     from mprobot.core.margin import price_line as cost_line
     from mprobot.core.rule_config import load_rule_config
@@ -374,7 +374,7 @@ async def current_cost(session: AsyncSession, settings: Settings, lines: list[Li
     ids = {ln.offer_id for ln in lines if ln.offer_id}
     skus = {row[0]: row for row in (await session.execute(
         select(CatalogSku.offer_id, CatalogSku.vendor, CatalogSku.price, CatalogSku.vat,
-               CatalogSku.price_includes_vat).where(CatalogSku.offer_id.in_(ids))
+               CatalogSku.price_includes_vat).where(CatalogSku.offer_id.in_(ids), CatalogSku.active.is_(True))
     )).all()} if ids else {}
     cfg = await load_rule_config(session, settings)
     total = ZERO
@@ -413,8 +413,8 @@ def nmc_cap_problems(deal: Deal, lot: Lot, total_ex_vat: Decimal | None,
         if total is None or total > lot.nmc:
             problems.append(f"{NMC_UNFIT}: итог КП выше НМЦ {lot.nmc}")
     if cost_ex_vat is None or total_ex_vat is None:
-        if strict:
-            problems.append("себестоимость не определена: сверить цену КП с ней нельзя")
+        # an automatic КП goes out only against a known cost of every line (a withdrawn or unpriced offer = unknown)
+        problems.append("себестоимость не определена: сверить цену КП с ней нельзя")
     elif total_ex_vat < cost_ex_vat:
         problems.append(f"цена КП {BELOW_COST} {cost_ex_vat} без НДС")
     return problems

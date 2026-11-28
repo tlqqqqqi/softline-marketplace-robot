@@ -106,3 +106,22 @@ async def test_issue_uses_the_catalog_price_now_not_the_draft_snapshot(db_sessio
     await _set_price(db_session, D("140"))
     with pytest.raises(QuoteError, match=f"{BELOW_COST} 119"):
         await issue_quote(db_session, quote, settings, pdf=False)
+
+
+def test_unknown_cost_blocks_an_automatic_kp_even_when_not_priced_down():
+    deal = Deal(criteria={"C5": {"state": "pass", "flags": []}})
+    lot = Lot(nmc=D("1000"), nmc_with_vat=True, currency="RUB")
+    problems = nmc_cap_problems(deal, lot, D("500"), D("500"), None)
+    assert any("себестоимость не определена" in p for p in problems)
+
+
+async def test_a_withdrawn_offer_has_no_current_cost(db_session):
+    from mprobot.kp.quote import current_cost, item_lines
+
+    deal_id = await _seed(db_session, price=D("100"), vat=D("0"), includes=True, nmc=D("1000"), nmc_with_vat=True,
+                          cost=D("85"))
+    lot_id = (await db_session.get(Deal, deal_id)).lot_id
+    _, lines = await item_lines(db_session, lot_id, None)
+    assert await current_cost(db_session, Settings(_env_file=None), lines) is not None
+    await db_session.execute(update(CatalogSku).where(CatalogSku.offer_id == "o1").values(active=False))
+    assert await current_cost(db_session, Settings(_env_file=None), lines) is None

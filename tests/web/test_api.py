@@ -170,7 +170,9 @@ async def test_draft_is_created_now_for_the_kp_dialog(ctx):
     assert r.status_code == 201, r.text
     d = (await client.get(f"/api/deals/{sd.mid_deal}")).json()
     assert d["quote"]["revision"] == r.json()["revision"] and d["quote"]["source"] == "manager"
-    assert d["quote"]["lines"]
+    assert d["quote"]["lines"] and d["kp_status"] != "pending"  # opening the dialog queues no build
+    again = await client.post(f"/api/deals/{sd.mid_deal}/kp/draft")  # e.g. a second tab: the draft is reused
+    assert again.status_code == 201 and again.json()["revision"] == r.json()["revision"]
 
 
 async def test_file_download(ctx):
