@@ -235,22 +235,25 @@ class UtpSbastSource(BaseSource):
             rows: list[dict] = []
             total: int | None = None
             complete = False
+            dropped = False  # a non-object entry (null) is a line never read: the list is incomplete
             for page in range(1, sb.GOODS_MAX_PAGES + 1):
                 body = await self._get(sb.GOODS_URL.format(nc=nc_id), {**_GOODS_HEADERS, "Referer": referer},
                                        params={"page": page, "limit": sb.GOODS_LIMIT})
                 data = json.loads(body)
-                chunk = sb.goods_from_json(data)
+                chunk, size = sb.goods_page(data)
+                dropped = dropped or size > len(chunk)
                 rows.extend(chunk)
                 total = sb.goods_total(data) if sb.goods_total(data) is not None else total
                 if total is not None and len(rows) >= total:
                     complete = True
                     break
-                if not chunk:  # an empty page short of the advertised total leaves the list incomplete
+                if not size:  # an empty page short of the advertised total leaves the list incomplete
                     complete = total is None
                     break
-                if total is None and len(chunk) < sb.GOODS_LIMIT:
+                if total is None and size < sb.GOODS_LIMIT:  # page length counts the null entries too
                     complete = True
                     break
+            complete = complete and not dropped
             short = None if complete else (total if total is not None else -1)
             return rows, None, short
         except RateLimitError:
