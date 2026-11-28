@@ -284,9 +284,12 @@ export function Deal({ pollMs = 3000, pollLimit = 40, readOnly = false, load = a
     setDrafts({});
     setBase(null);
   });
-  const saveMissing = (lines) => act(async () => {
-    const quote = await api.editPrices(id, lines, state.data?.quote?.revision);
-    state.setData({ ...state.data, quote, kp_status: "pending" });
+  // «Данные для КП»: save the missing values on the draft, then request the build
+  const saveAndBuild = (lines) => act(async () => {
+    const quote = lines.length ? await api.editPrices(id, lines, state.data?.quote?.revision) : state.data?.quote;
+    const res = await api.buildKp(id);
+    setProgress(null);
+    state.setData({ ...state.data, quote, kp_status: res?.kp_status || "pending" });
   });
   const location = useLocation();
   const backTo = back[0] === "/deals" && location.state?.from ? "/deals" + location.state.from : back[0];
@@ -321,7 +324,7 @@ export function Deal({ pollMs = 3000, pollLimit = 40, readOnly = false, load = a
         <DealDocs dealId={d.id} initial={d.docs_read} links={d.docs} onDone={state.reload} readOnly={readOnly} />
       </div>
       <div className="col">
-        <Kp d={d} progress={progress ?? d.kp_progress} busy={busy} onBuild={build} onSaveMissing={saveMissing} readOnly={readOnly} />
+        <Kp d={d} progress={progress ?? d.kp_progress} busy={busy} onBuild={build} onSaveAndBuild={saveAndBuild} readOnly={readOnly} />
         {!readOnly && <Margin m={d.margin_detail} />}
         <Checks title={d.met != null ? `Критерии ${d.met}/5` : "Критерии"} list={d.criteria} />
         <HardChecks list={d.hard_checks} />

@@ -14,40 +14,60 @@ const draft = { ...detail.quote, status: "draft", files: [], total_ex_vat: null,
 const notReady = { ...detail, quote: draft, kp_status: "failed", kp_ready: false, kp_missing: [VAT_MISSING] };
 
 describe("КП: чего не хватает и ход сборки", () => {
-  it("fills the missing values right in the checklist and saves them through the price edit", async () => {
+  it("opens «Данные для КП» with the missing values next to the lines, saves them and starts the build", async () => {
     const PRICE_MISSING = { position: 1, field: "offer", label: "Позиция 2: товар каталога не подобран - укажите цену", editable: true };
-    const twoLines = { ...draft, lines: [draft.lines[0], { ...draft.lines[0], position: 1, lot_item_id: null, id: 99 }] };
+    const twoLines = { ...draft, lines: [draft.lines[0], { ...draft.lines[0], position: 1, lot_item_id: null, offer_id: null, sku: null, name: "Доп. лицензия", id: 99 }] };
     let saved = false;
     const { calls } = mockFetch({
       "GET /api/deals/1": () => ({ body: saved ? detail : { ...notReady, quote: twoLines, kp_missing: [VAT_MISSING, PRICE_MISSING] } }),
       "PATCH /api/deals/1/prices": () => { saved = true; return { body: detail.quote }; },
+      "POST /api/deals/1/kp": { body: { deal_id: 1, kp_status: "pending" } },
     });
     const user = userEvent.setup();
     mountFast();
     const kp = await screen.findByRole("region", { name: "КП" });
-    const list = within(kp).getByRole("group", { name: "Чего не хватает для КП" });
-    expect(within(kp).getByRole("button", { name: "Пересобрать КП" })).toBeDisabled();
     expect(within(kp).getByRole("alert")).toHaveTextContent("КП не выпущено. Причина: Позиция 1: укажите НДС");
-    const save = within(list).getByRole("button", { name: "Сохранить" });
-    expect(save).toBeDisabled(); // nothing filled in yet
-    await user.selectOptions(within(list).getByRole("combobox", { name: "Позиция 1: укажите НДС (22% / без НДС)" }), "Без НДС");
-    await user.type(within(list).getByRole("textbox", { name: "Позиция 2: товар каталога не подобран - укажите цену" }), "1250,5");
-    await user.click(save);
-    const patch = calls.find((c) => c.method === "PATCH");
-    expect(patch.body).toEqual({ lines: [{ position: 0, vat_rate: "exempt" }, { position: 1, unit_price: "1250.5" }], base_revision: draft.revision });
+    // the one-line hint and the КП button open the same dialog
+    await user.click(within(kp).getByRole("button", { name: "Не хватает 2 значений - заполнить" }));
+    let dlg = screen.getByRole("dialog", { name: "Данные для КП" });
+    await user.click(within(dlg).getByRole("button", { name: "Отмена" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(calls.some((c) => c.method !== "GET")).toBe(false);
+
+    await user.click(within(kp).getByRole("button", { name: "Пересобрать КП" }));
+    dlg = screen.getByRole("dialog", { name: "Данные для КП" });
+    expect(within(dlg).getByText("Доп. лицензия")).toBeInTheDocument();
+    expect(within(dlg).getByText("не подобран")).toBeInTheDocument();
+    expect(within(dlg).getByText(/НМЦ/)).toBeInTheDocument();
+    const build = within(dlg).getByRole("button", { name: "Сформировать КП" });
+    expect(build).toBeDisabled();
+    await user.selectOptions(within(dlg).getByRole("combobox", { name: "НДС, позиция 1" }), "Без НДС");
+    expect(build).toBeDisabled(); // the price is still missing
+    await user.type(within(dlg).getByRole("textbox", { name: "Цена за единицу, ₽ без НДС, позиция 2" }), "1250,5");
+    await user.click(build);
+    expect(calls.filter((c) => c.method !== "GET").map((c) => [c.method, c.path, c.body])).toEqual([
+      ["PATCH", "/api/deals/1/prices", { lines: [{ position: 0, vat_rate: "exempt" }, { position: 1, unit_price: "1250.5" }], base_revision: draft.revision }],
+      ["POST", "/api/deals/1/kp", undefined]]);
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(await within(kp).findByRole("button", { name: "Пересобрать КП" })).toBeEnabled();
-    expect(within(kp).queryByRole("group", { name: "Чего не хватает для КП" })).toBeNull();
+    expect(within(kp).queryByRole("button", { name: /Не хватает/ })).toBeNull();
   });
 
-  it("does not save a price that is not a number", async () => {
+  it("closes the dialog on Esc and does not accept a price that is not a number", async () => {
     const PRICE_MISSING = { position: 0, field: "unit_price", label: "Позиция 1: укажите цену", editable: true };
     const { calls } = mockFetch({ "GET /api/deals/1": { body: { ...notReady, kp_missing: [PRICE_MISSING] } } });
     const user = userEvent.setup();
     mountFast();
-    const list = await screen.findByRole("group", { name: "Чего не хватает для КП" });
-    await user.type(within(list).getByRole("textbox", { name: "Позиция 1: укажите цену" }), "abc");
-    expect(within(list).getByRole("button", { name: "Сохранить" })).toBeDisabled();
-    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+    const kp = await screen.findByRole("region", { name: "КП" });
+    await user.click(within(kp).getByRole("button", { name: "Не хватает 1 значения - заполнить" }));
+    const dlg = screen.getByRole("dialog", { name: "Данные для КП" });
+    const price = within(dlg).getByRole("textbox", { name: "Цена за единицу, ₽ без НДС, позиция 1" });
+    expect(price).toHaveFocus();
+    await user.type(price, "abc");
+    expect(within(dlg).getByRole("button", { name: "Сформировать КП" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(calls.some((c) => c.method !== "GET")).toBe(false);
   });
 
   it("offers to create a draft when no line can be edited yet", async () => {

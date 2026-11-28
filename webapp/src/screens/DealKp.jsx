@@ -1,5 +1,5 @@
 import React from "react";
-import { UNKNOWN, kb, money, mskTime } from "../app/format.js";
+import { UNKNOWN, kb, money, mskTime, qty } from "../app/format.js";
 import { Chip, Section } from "../app/ui.jsx";
 
 const QSTATUS = { draft: "черновик", issued: "выпущено", stale: "устарело", superseded: "заменено" };
@@ -51,41 +51,111 @@ export function checklistEdits(missing, drafts) {
   return [...byLine.values()].sort((x, y) => x.position - y.position);
 }
 
+// a missing value that is typed in on its quote line (the «Данные для КП» dialog)
+export const fillable = (m) => m.editable && m.position != null && Boolean(EDIT_FIELD[m.field]);
+const key = (m) => m.field + ":" + m.position;
+const INPUT_LABEL = { vat_mode: "НДС, позиция ", qty: "Количество, позиция ", unit_price: "Цена за единицу, ₽ без НДС, позиция ", offer: "Цена за единицу, ₽ без НДС, позиция " };
+const HL = { background: "var(--c-warn-soft)" };
+
 function MissingInput({ m, value, onChange }) {
+  const label = INPUT_LABEL[m.field] + (m.position + 1);
   if (m.field === "vat_mode") {
-    return <select className="price vat" aria-label={m.label} value={value ?? ""} onChange={(e) => onChange(e.target.value)}>
+    return <select className="price vat" aria-label={label} value={value ?? ""} onChange={(e) => onChange(e.target.value)}>
       <option value="" disabled>выберите</option>
-      {VAT_CHOICES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+      {VAT_CHOICES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
     </select>;
   }
-  return <input className="price" inputMode="decimal" aria-label={m.label} value={value ?? ""}
-    placeholder={m.field === "qty" ? "кол-во" : "₽ за ед. без НДС"} onChange={(e) => onChange(e.target.value)} />;
+  return <input className="price" inputMode="decimal" aria-label={label} value={value ?? ""}
+    placeholder={m.field === "qty" ? "кол-во" : "₽"} onChange={(e) => onChange(e.target.value)} />;
 }
 
-// «Чего не хватает для КП»: every missing value; a line value is filled in right here and saved with one button
-// (`onSave(lines)`, the same price edit as «Позиции»). Values that cannot be typed in stay text.
-export function KpChecklist({ missing, onSave, busy = false }) {
+const vatText = (l) => l.vat == null ? UNKNOWN : Number(l.vat) === 0 ? "Без НДС" : Math.round(Number(l.vat) * 100) + "%";
+
+// «Данные для КП»: what the draft already has (lines, totals, НМЦ) read-only, an input next to every missing value.
+// «Сформировать КП» is enabled once all of them are valid; `onSubmit(lines)` saves them and starts the build.
+export function KpDataDialog({ d, missing, onSubmit, onClose, returnTo }) {
+  const box = React.useRef(null);
   const [drafts, setDrafts] = React.useState({});
+  const [busy, setBusy] = React.useState(false);
+  const need = missing.filter(fillable);
+  const edits = checklistEdits(need, drafts);
+  const complete = edits !== null && need.every((m) => (drafts[key(m)] ?? "") !== "");
+  React.useEffect(() => {
+    const opener = returnTo?.current;
+    box.current?.querySelector("input, select")?.focus();
+    const onKey = (e) => {
+      if (e.key === "Escape") { e.preventDefault(); onClose(); return; }
+      if (e.key !== "Tab" || !box.current) return;
+      const f = [...box.current.querySelectorAll("button:not([disabled]), input, select")];
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("keydown", onKey); opener?.focus?.(); };
+  }, [onClose, returnTo]);
+  const lines = d.quote?.lines || [];
+  const at = (pos, ...fields) => need.find((m) => m.position === pos && fields.includes(m.field));
+  const cell = (m, shown) => m
+    ? <td style={HL}><MissingInput m={m} value={drafts[key(m)]} onChange={(v) => setDrafts({ ...drafts, [key(m)]: v })} /></td>
+    : <td className="num">{shown}</td>;
+  const others = missing.filter((m) => !fillable(m));
+  const submit = async () => {
+    setBusy(true);
+    try { await onSubmit(edits); } finally { setBusy(false); }
+  };
+  return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="modal" role="dialog" aria-modal="true" aria-labelledby="kp-data-title" ref={box}>
+      <button type="button" className="modal-x" aria-label="Закрыть" onClick={onClose}>×</button>
+      <h2 id="kp-data-title">Данные для КП</h2>
+      <p className="muted">Заполните выделенные значения: они сохранятся в черновике КП, затем КП будет сформировано.</p>
+      <table className="table stack">
+        <thead><tr><th>#</th><th>Позиция</th><th className="num">Кол-во</th><th>Товар каталога</th><th className="num">Цена за ед. без НДС</th><th>НДС</th></tr></thead>
+        <tbody>{lines.map((l) => <tr key={l.position}>
+          <td data-label="#">{l.position + 1}</td>
+          <td data-label="Позиция">{l.name}</td>
+          {cell(at(l.position, "qty"), qty(l.qty) + " " + (l.unit ?? ""))}
+          <td data-label="Товар каталога">{l.offer_id ? (l.sku || "подобран") : <span className="muted">не подобран</span>}</td>
+          {cell(at(l.position, "unit_price", "offer"), money(l.unit_price))}
+          {cell(at(l.position, "vat_mode"), vatText(l))}
+        </tr>)}</tbody>
+      </table>
+      <dl className="kv" style={{ marginTop: "var(--sp-3)" }}>
+        <dt>Итого без НДС</dt><dd>{money(d.quote?.total_ex_vat)}</dd>
+        <dt>Итого с НДС</dt><dd>{money(d.quote?.total_with_vat)}</dd>
+        <dt>НМЦ</dt><dd>{money(d.nmc, d.currency)}</dd>
+      </dl>
+      {others.length > 0 && <ul style={{ paddingLeft: "1.2em" }}>{others.map((m, i) => <li key={i}>{m.label}</li>)}</ul>}
+      {edits === null && <p className="error" role="alert">Введите число</p>}
+      <div className="actions">
+        <button type="button" className="btn btn-primary" disabled={busy || !complete || others.length > 0} onClick={submit}>Сформировать КП</button>
+        <button type="button" className="btn" disabled={busy} onClick={onClose}>Отмена</button>
+      </div>
+    </div>
+  </div>;
+}
+
+const plural = (n) => n % 10 === 1 && n % 100 !== 11 ? "значения" : "значений";
+
+// «Чего не хватает для КП»: a one-line «Не хватает N значений - заполнить» (opens the dialog) and the values that
+// cannot be typed in (deadline, no items) as text.
+export function KpChecklist({ missing, onOpen }) {
+  const typed = onOpen ? missing.filter(fillable) : [];
+  const rest = missing.filter((m) => !typed.includes(m));
   if (!missing.length) return null;
-  const fillable = (m) => m.editable && m.position != null && EDIT_FIELD[m.field] && onSave;
-  const edits = checklistEdits(missing.filter(fillable), drafts);
-  const any = missing.some(fillable);
   return <div className="kp-missing" role="group" aria-label="Чего не хватает для КП">
-    <h3 style={{ fontSize: "var(--fs-s)", margin: "var(--sp-2) 0" }}>Чего не хватает для КП</h3>
-    <ul style={{ margin: 0, paddingLeft: "1.2em", display: "grid", gap: "var(--sp-2)" }}>{missing.map((m, i) => <li key={i}>
-      {fillable(m)
-        ? <label style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }}>
-          <span>{m.label}</span>
-          <MissingInput m={m} value={drafts[m.field + ":" + m.position]}
-            onChange={(v) => setDrafts({ ...drafts, [m.field + ":" + m.position]: v })} />
-        </label>
-        : <span>{m.label}</span>}
-    </li>)}</ul>
-    {any && <div className="actions">
-      <button type="button" className="btn btn-s btn-primary" disabled={busy || !edits || edits.length === 0}
-        onClick={async () => { await onSave(edits); setDrafts({}); }}>Сохранить</button>
-      {edits === null && <span className="muted">Введите число</span>}
-    </div>}
+    {typed.length > 0 && <p style={{ margin: "var(--sp-2) 0" }}>
+      <button type="button" className="link-btn" onClick={onOpen}>Не хватает {typed.length} {plural(typed.length)} - заполнить</button>
+    </p>}
+    {rest.length > 0 && <>
+      <h3 style={{ fontSize: "var(--fs-s)", margin: "var(--sp-2) 0" }}>Чего не хватает для КП</h3>
+      <ul style={{ margin: 0, paddingLeft: "1.2em" }}>{rest.map((m, i) => <li key={i}>
+        {m.editable && LINE_FIELDS.has(m.field)
+          ? <a href={"#kp-" + m.field + "-" + m.position} onClick={(e) => { e.preventDefault(); goTo(m); }}>{m.label}</a>
+          : <span>{m.label}</span>}
+      </li>)}</ul>
+    </>}
   </div>;
 }
 
@@ -128,21 +198,24 @@ export function kpAction({ quote, missing, ready, pending, busy }) {
   // the values are filled in on a draft's lines: with none yet, the button builds one to fill in
   const needDraft = missing.length > 0 && missing.every((m) => LINE_FIELDS.has(m.field) && !m.editable);
   if (needDraft) return { label: "Создать черновик КП", enabled: true, hint: "Будет создан черновик: в нём можно указать недостающие значения" };
-  const fixable = missing.some((m) => m.editable && LINE_FIELDS.has(m.field));
-  return {
-    label: again, enabled: false,
-    hint: fixable ? "Заполните значения в списке «Чего не хватает для КП» и нажмите «Сохранить»" : "КП сейчас не сформировать: см. список ниже",
-  };
+  // every missing value can be typed in: the button opens «Данные для КП»
+  if (missing.length > 0 && missing.every(fillable)) return { label: again, enabled: true, hint: null, dialog: true };
+  return { label: again, enabled: false, hint: "КП сейчас не сформировать: см. список ниже" };
 }
 
-export function Kp({ d, progress, busy, onBuild, onSaveMissing, readOnly = false }) {
+export function Kp({ d, progress, busy, onBuild, onSaveAndBuild, readOnly = false }) {
+  const [dialog, setDialog] = React.useState(false);
+  const opener = React.useRef(null);
+  const close = React.useCallback(() => setDialog(false), []);
   const quote = d.quote;
   const pending = d.kp_status === "pending";
   const missing = d.kp_missing || [];
   const ready = d.kp_ready !== false; // an API without the checklist: as before
   const act = readOnly ? { label: "", enabled: false, hint: null } : kpAction({ quote, missing, ready, pending, busy });
   const showProgress = !readOnly && (pending || progress?.state === "queued" || progress?.state === "building");
-  return <Section title="КП" aside={!readOnly && <button className="btn btn-s" onClick={onBuild} disabled={!act.enabled}
+  const canFill = Boolean(onSaveAndBuild) && missing.some(fillable);
+  const open = (e) => { opener.current = e?.currentTarget ?? null; setDialog(true); };
+  return <Section title="КП" aside={!readOnly && <button className="btn btn-s" onClick={act.dialog && canFill ? open : onBuild} disabled={!act.enabled}
     title={act.hint || undefined}>{act.label}</button>}>
     {showProgress && <div role="status">
       <Chip kind="unknown">КП формируется</Chip>
@@ -150,7 +223,9 @@ export function Kp({ d, progress, busy, onBuild, onSaveMissing, readOnly = false
     </div>}
     {!pending && act.hint && <p className="muted">{act.hint}</p>}
     {!pending && quote?.refusal && <p role="alert" className="error">КП не выпущено. Причина: {quote.refusal}.</p>}
-    {!pending && !readOnly && <KpChecklist missing={missing} onSave={onSaveMissing} busy={busy} />}
+    {!pending && !readOnly && <KpChecklist missing={missing} onOpen={canFill ? open : null} />}
+    {dialog && <KpDataDialog d={d} missing={missing} onClose={close} returnTo={opener}
+      onSubmit={async (lines) => { await onSaveAndBuild(lines); setDialog(false); }} />}
     {!pending && !readOnly && <KpNotes notes={d.kp_notes || []} />}
     {!quote ? !pending && <p className="muted">КП ещё не сформировано.</p> : <>
       <p>Ревизия {quote.revision} · {QSTATUS[quote.status]} · {quote.source === "auto" ? "автоматически" : "менеджер"} · {mskTime(quote.created_at)}</p>
