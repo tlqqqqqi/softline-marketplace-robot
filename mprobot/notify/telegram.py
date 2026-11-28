@@ -146,3 +146,25 @@ async def _post(settings: Settings, url: str, client: httpx.AsyncClient | None, 
         # the response body is never echoed: it may carry anything
         raise TelegramError("malformed response: no integer message_id")
     return message_id
+
+
+_BOT_NAME: dict[str, str] = {}
+
+
+async def bot_username(settings: Settings) -> str:
+    """The bot's @username from getMe, cached per token for the process; "" when not configured or unreachable."""
+    token = settings.telegram_bot_token.get_secret_value()
+    if not token:
+        return ""
+    if token in _BOT_NAME:
+        return _BOT_NAME[token]
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS,
+                                     proxy=normalize_egress_proxy_url(settings.egress_proxy_url)) as client:
+            resp = await client.get(f"{API_BASE}/bot{token}/getMe")
+        name = (resp.json().get("result") or {}).get("username") or ""
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return ""  # never echo the URL: it carries the token
+    if name:
+        _BOT_NAME[token] = name
+    return name

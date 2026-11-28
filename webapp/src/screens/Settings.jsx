@@ -210,6 +210,8 @@ function TelegramChat({ initial, onSaved }) {
   const [chat, setChat] = React.useState(saved);
   const [testMsg, setTestMsg] = React.useState(null);
   const [testing, setTesting] = React.useState(false);
+  const [bot, setBot] = React.useState("");
+  React.useEffect(() => { api.telegramBot().then((b) => setBot((b && b.username) || "")).catch(() => {}); }, []);
   const s = useSave(onSaved);
   const dirty = chat.trim() !== saved;
   function submit(e) {
@@ -239,12 +241,12 @@ function TelegramChat({ initial, onSaved }) {
       <div className="muted hint">
         <p>Как подключить группу:</p>
         <ol>
-          <li>Создайте группу в Telegram и добавьте в неё бота робота (того, что уже присылает уведомления).</li>
+          <li>Создайте группу в Telegram и добавьте в неё бота {bot ? <b>@{bot}</b> : "робота (того, что присылает уведомления)"}. Для канала сделайте бота администратором.</li>
           <li>Напишите в группе любое сообщение.</li>
           <li>Узнайте ID группы: откройте группу в web.telegram.org, число в адресе после «#» и есть ID (у групп оно начинается с -100), или перешлите сообщение из группы боту @getidsbot.</li>
           <li>Вставьте ID сюда, нажмите «Сохранить», затем «Отправить тестовое сообщение».</li>
         </ol>
-        <p>Пустое поле - бот пишет в чат из настроек сервера.</p>
+        <p>Если Telegram превратит группу в супергруппу, её ID сменится: введите новый и проверьте снова. Пустое поле - бот пишет в чат из настроек сервера.</p>
       </div>
       <div className="actions">
         <button type="button" className="btn" onClick={sendTest} disabled={testing || dirty}>Отправить тестовое сообщение</button>

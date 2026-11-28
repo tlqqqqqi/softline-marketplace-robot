@@ -336,6 +336,14 @@ async def put_settings(body: S.SettingsIn, request: Request,
 MAIL_TEST_INTERVAL = 30.0  # seconds between two test e-mails (per app process)
 
 
+@private.get("/telegram/bot", response_model=S.TelegramBotOut)
+async def telegram_bot(request: Request) -> S.TelegramBotOut:
+    """Which bot to add to the group: its @username (getMe, cached)."""
+    from mprobot.notify import telegram
+
+    return S.TelegramBotOut(username=await telegram.bot_username(request.app.state.settings))
+
+
 @private.post("/telegram/test", response_model=S.TelegramTestOut)
 async def telegram_test(request: Request, session: AsyncSession = Depends(get_session)) -> S.TelegramTestOut:
     """Send one test message to the effective chat (the id saved in Settings, else env TELEGRAM_CHAT_ID)."""

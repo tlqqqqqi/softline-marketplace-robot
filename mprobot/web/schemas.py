@@ -466,6 +466,10 @@ class TelegramTestOut(_Model):
     chat_id: str
 
 
+class TelegramBotOut(_Model):
+    username: str  # the bot's @username without "@", "" when the bot is not configured or unreachable
+
+
 class LoginIn(_Model):
     login: str
     password: str

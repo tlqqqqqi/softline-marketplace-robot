@@ -134,3 +134,14 @@ async def test_long_caption_goes_as_a_message_before_the_album():
         [_File("a.pdf", b"1", "application/pdf"), _File("b.pdf", b"2", "application/pdf")]) == 1
     assert msg.call_count == 1 and grp.call_count == 1
     assert b"caption" not in grp.calls.last.request.content
+
+
+@respx.mock
+async def test_bot_username_from_getme_is_cached():
+    telegram._BOT_NAME.clear()
+    route = respx.get("https://api.telegram.org/bot123:abc/getMe").mock(
+        return_value=httpx.Response(200, json={"ok": True, "result": {"username": "softline_notify_bot"}}))
+    assert await telegram.bot_username(_settings()) == "softline_notify_bot"
+    assert await telegram.bot_username(_settings()) == "softline_notify_bot"
+    assert route.call_count == 1
+    assert await telegram.bot_username(_settings(telegram_bot_token="")) == ""

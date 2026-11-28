@@ -47,6 +47,7 @@ export const api = {
   saveSettings: (s) => request("PUT", "/api/settings", { body: s }),
   testMail: () => request("POST", "/api/mail/test"),
   testTelegram: () => request("POST", "/api/telegram/test"),
+  telegramBot: () => request("GET", "/api/telegram/bot"),
   me: () => request("GET", "/api/me"),
   logout: () => request("POST", "/api/logout"),
 };

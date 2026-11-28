@@ -338,8 +338,10 @@ describe("Чат Telegram", () => {
   const tg = { ...body, telegram_chat_id: "", telegram_configured: true, notify: {} };
   it("saves the chat id and sends a test message", async () => {
     const { calls } = mockFetch({ "GET /api/settings": { body: tg }, "PUT /api/settings": echo(tg),
-      "POST /api/telegram/test": { body: { chat_id: "-1001234567890" } } });
+      "POST /api/telegram/test": { body: { chat_id: "-1001234567890" } },
+      "GET /api/telegram/bot": { body: { username: "softline_notify_bot" } } });
     at("/settings/telegram");
+    expect(await screen.findByText("@softline_notify_bot")).toBeInTheDocument();
     const input = await screen.findByLabelText("ID чата или канала");
     const user = userEvent.setup();
     await user.type(input, "-1001234567890");
