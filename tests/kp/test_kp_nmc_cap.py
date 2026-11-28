@@ -7,7 +7,7 @@ import pytest
 
 from mprobot.config import Settings
 from mprobot.core.score import FLAG_NMC_CAPPED
-from mprobot.db.models import CatalogSku, Deal, Lot, LotItem, Match, Platform
+from mprobot.db.models import CatalogSku, Deal, Lot, LotItem, Match, Platform, Setting
 from mprobot.kp.quote import QuoteError, create_quote, edit_prices, quote_out
 from mprobot.kp.readiness import kp_notes
 from mprobot.kp.render import issue_quote
@@ -36,6 +36,12 @@ async def _seed(session, *, flags, nmc=NMC, nmc_with_vat=True, cost=D("345658.88
     session.add(deal)
     await session.flush()
     return deal.id
+
+
+async def _discount(session, pct: str) -> None:
+    """The vendor discount our cost is computed with (the current cost, not the one stored at scoring)."""
+    await session.merge(Setting(key="default_discount_pct", value=pct))
+    await session.flush()
 
 
 @pytest.fixture
@@ -90,8 +96,9 @@ async def test_no_representable_price_fits_the_nmc_goes_to_review(db_session, se
 
 
 async def test_rounding_below_our_cost_goes_to_review(db_session, settings):
-    """Scoring accepted cost == НМЦ ex VAT; the rounded capped revenue lands a kopeck under the cost."""
-    deal_id = await _seed(db_session, flags=[FLAG_NMC_CAPPED], cost=D("402596.31"))  # 491167.50 / 1.22
+    """The current cost (list 406657.50 ex VAT less a 0.99% discount) is above the capped revenue 402596.31."""
+    deal_id = await _seed(db_session, flags=[FLAG_NMC_CAPPED])
+    await _discount(db_session, "0.99")
     with pytest.raises(QuoteError, match="себестоимост"):
         await create_quote(db_session, deal_id, settings, today=TODAY)
 
@@ -99,9 +106,7 @@ async def test_rounding_below_our_cost_goes_to_review(db_session, settings):
 async def test_an_auto_capped_quote_is_rechecked_against_both_limits_at_issue(db_session, settings):
     deal_id = await _seed(db_session, flags=[FLAG_NMC_CAPPED])
     quote = await create_quote(db_session, deal_id, settings, today=TODAY)
-    deal = await db_session.get(Deal, deal_id)
-    deal.cost_ex_vat = quote.total_ex_vat + D("0.01")  # rescored since: the cost no longer fits
-    await db_session.flush()
+    await _discount(db_session, "0.5")  # the vendor discount fell since: the cost no longer fits
     with pytest.raises(QuoteError, match="себестоимост"):
         await issue_quote(db_session, quote, settings, pdf=False)
 
@@ -123,9 +128,10 @@ async def test_unflagged_auto_build_with_no_representable_cap_is_refused(db_sess
 
 
 async def test_unflagged_auto_build_below_cost_is_refused(db_session, settings):
-    deal_id = await _seed(db_session, flags=[], nmc=D("10000000.00"), cost=D("500000.00"))
-    with pytest.raises(QuoteError, match="себестоимост"):
-        await create_quote(db_session, deal_id, settings, today=TODAY)
+    deal_id = await _seed(db_session, flags=[], nmc=D("10000000.00"))
+    await _discount(db_session, "1")
+    with pytest.raises(QuoteError, match="себестоимост"):  # a 5% price discount against our 1% vendor discount
+        await create_quote(db_session, deal_id, settings, discount_pct=D("5"), today=TODAY)
 
 
 async def test_unflagged_auto_quote_rechecked_at_issue(db_session, settings):
@@ -148,8 +154,9 @@ async def test_flagged_but_already_affordable_builds_at_list_price(db_session, s
 
 
 async def test_manager_revision_below_cost_needs_a_price_edit(db_session, settings):
-    """The capped price rounds a kopeck below cost: a manager build is not issued until a price is set by hand."""
-    deal_id = await _seed(db_session, flags=[FLAG_NMC_CAPPED], cost=D("402596.31"))
+    """The capped price is below the current cost: a manager build is not issued until a price is set by hand."""
+    deal_id = await _seed(db_session, flags=[FLAG_NMC_CAPPED])
+    await _discount(db_session, "0.99")
     draft = await create_quote(db_session, deal_id, settings, source="manager", today=TODAY)
     assert "ниже себестоимости" in (draft.note or "")
     with pytest.raises(QuoteError, match="ниже себестоимости"):
