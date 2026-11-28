@@ -353,25 +353,45 @@ def _nmc_capped_by_scoring(deal: Deal) -> bool:
 NMC_UNFIT = "цена не укладывается в НМЦ"
 
 
+BELOW_COST = "ниже себестоимости"
+
+
+def _rub(lot: Lot) -> bool:
+    return (lot.currency or "RUB").upper() in ("RUB", "RUR")
+
+
 def nmc_cap_problems(deal: Deal, lot: Lot, total_ex_vat: Decimal | None,
                      total_with_vat: Decimal | None) -> list[str]:
-    """Why a КП priced down to the НМЦ (scoring's `FLAG_NMC_CAPPED`) may not go out automatically: its rounded
-    total must be within the НМЦ (on the НМЦ's VAT basis) and its revenue ex VAT not below our cost
-    (`deal.cost_ex_vat`). Either limit unknown counts as not met. Not flagged: no problems."""
-    if not _nmc_capped_by_scoring(deal):
-        return []
+    """Why an automatic КП may not go out (build and issue): its rounded total must be within the НМЦ (on the
+    НМЦ's VAT basis) and its revenue ex VAT not below our cost (`deal.cost_ex_vat`), whatever scoring decided (the
+    catalog price may have changed since). Priced down to the НМЦ by scoring (`FLAG_NMC_CAPPED`): either limit
+    unknown counts as not met. Otherwise an unknown limit is not checked, except that a total ex VAT above a
+    RUB НМЦ of unknown VAT basis exceeds it on any basis."""
+    strict = _nmc_capped_by_scoring(deal)
     problems = []
-    if (lot.currency or "RUB").upper() not in ("RUB", "RUR") or lot.nmc is None or lot.nmc_with_vat is None:
-        problems.append(f"{NMC_UNFIT}: НМЦ или её НДС не определены")
+    if not _rub(lot) or lot.nmc is None or lot.nmc_with_vat is None:
+        if strict:
+            problems.append(f"{NMC_UNFIT}: НМЦ или её НДС не определены")
+        elif _rub(lot) and lot.nmc is not None and total_ex_vat is not None and total_ex_vat > lot.nmc:
+            problems.append(f"{NMC_UNFIT}: итог КП выше НМЦ {lot.nmc}")
     else:
         total = total_with_vat if lot.nmc_with_vat else total_ex_vat
         if total is None or total > lot.nmc:
             problems.append(f"{NMC_UNFIT}: итог КП выше НМЦ {lot.nmc}")
     if deal.cost_ex_vat is None or total_ex_vat is None:
-        problems.append("себестоимость не определена: сверить цену КП с ней нельзя")
+        if strict:
+            problems.append("себестоимость не определена: сверить цену КП с ней нельзя")
     elif total_ex_vat < deal.cost_ex_vat:
-        problems.append(f"цена по НМЦ ниже себестоимости {deal.cost_ex_vat} без НДС")
+        problems.append(f"цена КП {BELOW_COST} {deal.cost_ex_vat} без НДС")
     return problems
+
+
+def below_cost_problem(deal: Deal, total_ex_vat: Decimal | None, overridden: bool) -> str | None:
+    """A manager revision whose revenue ex VAT is below our cost goes out only after an explicit price edit
+    (a manager price on some line); else the blocking reason."""
+    if overridden or deal.cost_ex_vat is None or total_ex_vat is None or total_ex_vat >= deal.cost_ex_vat:
+        return None
+    return f"цена КП {BELOW_COST} {deal.cost_ex_vat} без НДС: укажите цену вручную"
 
 
 async def create_quote(
@@ -388,7 +408,7 @@ async def create_quote(
         auto_gate(deal)
     rows, lines = await item_lines(session, lot.id, discount_pct)
     capped = None
-    if _nmc_capped_by_scoring(deal) and (lot.currency or "RUB").upper() in ("RUB", "RUR"):
+    if _rub(lot) and (source == "auto" or _nmc_capped_by_scoring(deal)):
         capped = cap_to_nmc(lines, lot.nmc, lot.nmc_with_vat)
     lines = capped or lines
     if source == "auto":
@@ -401,19 +421,21 @@ async def create_quote(
         problems = unverified + tiered + _problems(lines) + ([] if lines else ["нет позиций"])
         if problems:
             raise QuoteError("автоматическое КП не построено: " + "; ".join(problems))
-    if source == "auto" and capped is None and _nmc_capped_by_scoring(deal):
-        raise QuoteError("автоматическое КП не построено: " + NMC_UNFIT)  # never at the over-budget list prices
-    if source == "auto" and capped:
-        amounts = [price_line(ln) for ln in lines]
+        amounts = [price_line(ln) for ln in lines]  # never at over-budget or below-cost prices
         cap_problems = nmc_cap_problems(deal, lot, sum((a.line_ex_vat for a in amounts), ZERO),
                                         sum((a.line_total for a in amounts), ZERO))
         if cap_problems:
             raise QuoteError("автоматическое КП не построено: " + "; ".join(cap_problems))
     quote = await _write_revision(session, deal, lot, lines, settings, source=source, created_by=created_by,
                                   today=today)
-    unfit = capped is None and bool(nmc_cap_problems(deal, lot, quote.total_ex_vat, quote.total_with_vat))
-    if capped or unfit:
-        quote.note = "; ".join(p for p in (quote.note, FLAG_NMC_CAPPED if capped else NMC_UNFIT) if p)
+    unfit = (capped is None and _nmc_capped_by_scoring(deal)
+             and any(p.startswith(NMC_UNFIT) for p in nmc_cap_problems(deal, lot, quote.total_ex_vat,
+                                                                         quote.total_with_vat)))
+    below = None if source == "auto" else below_cost_problem(
+        deal, quote.total_ex_vat, any(ln.override_price is not None for ln in lines))
+    if capped or unfit or below:
+        quote.note = "; ".join(p for p in (quote.note, FLAG_NMC_CAPPED if capped else None,
+                                           NMC_UNFIT if unfit else None, below) if p)
         await session.flush()
     return quote
 
