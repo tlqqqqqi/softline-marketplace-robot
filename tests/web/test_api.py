@@ -250,6 +250,16 @@ async def test_platforms(ctx):
     assert by["fixture"].lots_total == 2
 
 
+async def test_platform_counts_leave_retro_replays_out(ctx):
+    client, _, _, sf = ctx
+    async with sf() as s:
+        lot = (await s.scalars(select(Lot).where(Lot.platform == "fixture"))).first()
+        lot.raw = {**(lot.raw or {}), "retro": True}
+        await s.commit()
+    by = {p["name"]: p for p in (await client.get("/api/platforms")).json()}
+    assert by["fixture"]["lots_total"] == 1 and by["fixture"]["lots_24h"] <= 1
+
+
 async def test_settings_roundtrip_and_threshold_refilters(ctx):
     client, *_ = ctx
     s = SettingsOut.model_validate((await client.get("/api/settings")).json())

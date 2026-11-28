@@ -254,8 +254,11 @@ function Notify({ initial, onSaved }) {
       cohort = { ...cohort, times: [...new Set(times)].sort() };
     }
     const next = { ...value, cohort };
-    // only the edited fields are sent
-    const patch = Object.fromEntries(Object.keys(next).filter((k) => JSON.stringify(next[k]) !== JSON.stringify(saved[k])).map((k) => [k, next[k]]));
+    // only the edited fields are sent; of the channel matrix, only the edited cells (merged per cell on the server)
+    const changed = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
+    const cells = (k) => Object.fromEntries(Object.keys(next[k]).filter((c) => next[k][c] !== saved[k][c]).map((c) => [c, next[k][c]]));
+    const patch = Object.fromEntries(Object.keys(next).filter((k) => changed(next[k], saved[k]))
+      .map((k) => [k, k === "instant" || k === "report" ? cells(k) : next[k]]));
     return s.run(Object.keys(patch).length ? { notify: patch } : null, (out) => {
       const stored = withDefaults((out && out.notify) || next);
       setSaved(stored); setValue(stored); setHours(String(stored.cohort.every_hours));

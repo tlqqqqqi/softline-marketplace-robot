@@ -65,7 +65,7 @@ export function Deals() {
           <td data-label="Площадка">{d.platform_title}</td>
           <td data-label="Маржа" className="num">{money(d.margin)}</td>
           <td data-label="" className="row-action">
-            <DismissDeal dealId={d.id} onDone={() => state.setData({ ...data, items: data.items.filter((x) => x.id !== d.id), total: data.total - 1 })} />
+            <DismissDeal dealId={d.id} onDone={() => state.setData((cur) => ({ ...cur, items: cur.items.filter((x) => x.id !== d.id), total: cur.total - 1 }))} />
           </td>
         </tr>)}</tbody>
       </table>;

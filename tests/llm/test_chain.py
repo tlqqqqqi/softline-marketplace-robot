@@ -164,6 +164,24 @@ async def test_anymodel_primary_openrouter_fallback():
     assert json.loads(orr.calls[0].request.content)["model"] == "google/gemini-4-carbon"
 
 
+@respx.mock
+async def test_fallback_with_the_same_model_spec_still_goes_to_the_fallback_provider():
+    am = respx.post(ANYMODEL_URL).respond(402, json={"error": {"code": "insufficient_balance"}})
+    orr = respx.post(OPENROUTER_URL).mock(return_value=_ok({"is_software": True}, model="glm/glm-5.3"))
+
+    async def no_sleep(_):
+        return None
+
+    spec = ModelSpec("glm/glm-5.3", None)  # both big-model ids configured alike, no effort: equal specs
+    chain = LlmChain(AnyModelProvider(httpx.AsyncClient(), api_key="am"),
+                     fallback_provider=OpenRouterProvider(httpx.AsyncClient(), api_key="k"),
+                     primary=spec, fallback=ModelSpec("glm/glm-5.3", None),
+                     call_log=MemoryCallLog(), attempts_per_model=1, timeout=5, max_tokens=500, sleep=no_sleep)
+    value, meta = await _run(chain)
+    assert value is True and meta.is_fallback
+    assert am.call_count == 1 and orr.call_count == 1
+
+
 def test_sanitize_strips_controls_and_caps():
     assert sanitize_text("a‮b\x00c   d", max_chars=100) == "abc d"
     assert sanitize_text("x" * 10, max_chars=5) == "xxxx…"

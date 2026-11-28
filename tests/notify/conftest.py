@@ -114,7 +114,7 @@ async def seed_deal(session_factory, *, ext="L-1", met=5, deadline_in=timedelta(
         s.add(deal)
         await s.flush()
         if kp_files:
-            quote = Quote(deal_id=deal.id, revision=1, lot_hash=lot.content_hash)
+            quote = Quote(deal_id=deal.id, revision=1, lot_hash=lot.content_hash, status="issued")
             s.add(quote)
             await s.flush()
             for kind, content in kp_files.items():

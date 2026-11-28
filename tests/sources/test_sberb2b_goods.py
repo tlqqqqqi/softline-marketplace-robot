@@ -132,3 +132,17 @@ async def test_a_goods_fetch_error_marks_the_summary_line_incomplete():
     assert len(lot.items) == 1  # the need's own summary line stands in for the goods
     assert lot.raw["goods_error"] and lot.raw["goods_incomplete"] is True
     assert _c5_from_card(lot) != PASS
+
+
+@pytest.mark.asyncio
+async def test_a_null_entry_on_a_full_page_is_not_taken_for_the_short_final_page():
+    rows = [_good(i) for i in range(30)]
+
+    def answer(request):
+        page = int(request.url.params["page"])
+        chunk = [*rows[:19], None] if page == 1 else rows[20:30]  # no total: page 1 is full (20 entries)
+        return httpx.Response(200, json={"success": True, "data": {"page": page, "limit": 20, "goods": chunk}})
+    lot, route = await _card(answer)
+    assert route.call_count == 2 and len(lot.items) == 29  # page 2 was read
+    assert lot.raw["goods_incomplete"] is True  # the null entry is a line never read
+    assert _c5_from_card(lot) != PASS

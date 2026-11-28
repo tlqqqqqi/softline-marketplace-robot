@@ -58,6 +58,32 @@ async def test_a_patch_changes_only_the_fields_sent_and_null_clears_a_bound(sess
     assert set(raw) == {"quiet_start", "quiet_end", "days_off", "email"}  # only what was ever sent is stored
 
 
+async def test_channel_matrix_cells_merge_one_by_one(session_factory):
+    async with session_factory() as s, s.begin():
+        s.add(Setting(key=prefs.KEY, value={"instant": {"telegram": True, "email": False},
+                                            "report": {"telegram": False, "email": True}}))
+    # one tab turns instant Telegram off; a stale tab then turns instant e-mail on, sending only that cell
+    async with session_factory() as s, s.begin():
+        await runtime_settings.save(s, SettingsIn.model_validate({"notify": {"instant": {"telegram": False}}}))
+    async with session_factory() as s, s.begin():
+        await runtime_settings.save(s, SettingsIn.model_validate({"notify": {"instant": {"email": True},
+                                                                             "report": {"telegram": True}}}))
+    async with session_factory() as s:
+        got = await prefs.stored(s)
+    assert (got.instant.telegram, got.instant.email) == (False, True)
+    assert (got.report.telegram, got.report.email) == (True, True)
+
+
+async def test_a_cell_patch_over_a_corrupt_nested_value_still_lands(session_factory):
+    async with session_factory() as s, s.begin():
+        s.add(Setting(key=prefs.KEY, value={"instant": "junk", "min_fit": 5}))
+    async with session_factory() as s, s.begin():
+        await runtime_settings.save(s, SettingsIn.model_validate({"notify": {"instant": {"email": True}}}))
+    async with session_factory() as s:
+        raw = await s.scalar(text("select value from settings where key = 'notify'"))
+    assert raw == {"instant": {"email": True}, "min_fit": 5}
+
+
 async def test_a_corrupt_stored_row_is_replaced_by_the_patch(session_factory):
     async with session_factory() as s, s.begin():
         s.add(Setting(key=prefs.KEY, value=["not", "an", "object"]))

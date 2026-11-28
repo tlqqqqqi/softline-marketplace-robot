@@ -320,7 +320,7 @@ async def platforms(session: AsyncSession) -> list[S.PlatformOut]:
     day_ago = datetime.now(UTC) - timedelta(hours=24)
     totals = {name: (total, recent) for name, total, recent in (await session.execute(
         select(Lot.platform, func.count(Lot.id), func.count(Lot.id).filter(Lot.first_seen_at >= day_ago))
-        .group_by(Lot.platform))).all()}
+        .where(NOT_RETRO).group_by(Lot.platform))).all()}  # retro replays are not lots the robot found
     last = {}
     newest = select(Run.platform, func.max(Run.started_at).label("at")).group_by(Run.platform).subquery()
     for r in (await session.scalars(select(Run).join(

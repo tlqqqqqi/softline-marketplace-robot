@@ -67,13 +67,19 @@ def need_from_html(payload: bytes) -> dict:
     raise ParseDriftError("sberb2b: card has no embedded need JSON")
 
 
-def goods_from_json(payload: Any) -> list[dict]:
-    """Goods rows of one goods API answer ({"success": true, "data": {"goods": [...]}})."""
+def goods_page(payload: Any) -> tuple[list[dict], int]:
+    """(goods rows, page length) of one goods API answer ({"success": true, "data": {"goods": [...]}}). The page
+    length counts every entry, non-objects (null) included, so a page with a null is never taken for a short page."""
     data = payload.get("data") if isinstance(payload, dict) else None
     goods = data.get("goods") if isinstance(data, dict) else None
     if not isinstance(goods, list):
         raise ParseDriftError("sberb2b: goods answer has no data.goods list")
-    return [g for g in goods if isinstance(g, dict)]
+    return [g for g in goods if isinstance(g, dict)], len(goods)
+
+
+def goods_from_json(payload: Any) -> list[dict]:
+    """Goods rows of one goods API answer (non-object entries dropped)."""
+    return goods_page(payload)[0]
 
 
 def goods_total(payload: Any) -> int | None:
