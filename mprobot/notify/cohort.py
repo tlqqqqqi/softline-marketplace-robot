@@ -9,7 +9,8 @@ Excel + КП attachments as the digest. A recipient with nothing new gets no mai
 Idempotency: the window handled last is kept in the `settings` row `notify_cohort_state` ({"window", "at"}), written
 only when every recipient is settled (sent, nothing new, or out of attempts); each mail is also claimed under
 `email:<recipient>:cohort:<window>` in `notifications`, so a crash between the two never sends twice.
-Email toggle off sends nothing. Quiet hours and days off defer a recipient's mail (the window stays open, so it goes
+E-mail off (master or `report.email`) sends no mail; `report.telegram` also sends each report (daily or cohort) to
+Telegram (`notify.tg_report`). Quiet hours and days off defer a recipient's mail (the window stays open, so it goes
 out on the first allowed tick in that window, else its deals wait for the next one) unless urgent_always is on and a
 new deal's КП deadline is less than 24 h away.
 """
@@ -25,7 +26,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from mprobot.config import Settings
 from mprobot.db.models import Setting
-from mprobot.notify import daily, deliver, prefs
+from mprobot.notify import daily, deliver, prefs, tg_report
 from mprobot.notify.daily import EVENT_COHORT, MSK, ExcelBuilder
 from mprobot.notify.mail import mail_enabled, transport_ready
 from mprobot.notify.recipients import effective_recipients
@@ -66,16 +67,33 @@ async def _record_window(sf: async_sessionmaker, window: str, now: datetime) -> 
 
 async def run_mail(sf: async_sessionmaker, settings: Settings, now: datetime | None = None,
                    excel_builder: ExcelBuilder | None = None) -> list[str]:
-    """This tick's scheduled e-mail (digest or cohort, per `notify.cohort.mode`); returns the recipients sent to."""
-    if not transport_ready(settings):
-        return []
+    """This tick's scheduled report (digest or cohort, per `notify.cohort.mode`) on every report channel
+    (`notify.report`): e-mail, then Telegram (`notify.tg_report`). Returns the e-mail recipients sent to, plus
+    "telegram:<chat>" when the Telegram report went out on this call."""
     now = (now or datetime.now(UTC)).astimezone(MSK)
     async with sf() as session:
-        recipients = await effective_recipients(session, settings)
         p = await prefs.notify_settings(session, settings)
+    sent = []
+    try:
+        sent = await _run_email(sf, settings, now, excel_builder, p)
+    finally:  # an e-mail problem never blocks the Telegram report
+        try:
+            if await tg_report.run(sf, settings, p, now, excel_builder or daily.default_excel_builder()):
+                sent.append(f"telegram:{settings.telegram_chat_id}")
+        except Exception:  # noqa: BLE001
+            logger.exception("telegram report failed")
+    return sent
+
+
+async def _run_email(sf: async_sessionmaker, settings: Settings, now: datetime, excel_builder: ExcelBuilder | None,
+                     p: prefs.NotifySettings) -> list[str]:
+    if not transport_ready(settings) or not prefs.report_email(p):
+        return []
     if p.cohort.mode == "daily":
         return await daily.run_daily(sf, settings, now=now, excel_builder=excel_builder)
-    if not p.email or not mail_enabled(settings, recipients):
+    async with sf() as session:
+        recipients = await effective_recipients(session, settings)
+    if not mail_enabled(settings, recipients):
         return []
     window = current_window(p.cohort, now)
     if window is None or window == await _last_window(sf):

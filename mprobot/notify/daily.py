@@ -5,9 +5,9 @@ the first successful one a no-op for that date. "New deals" are deals eligible n
 dismissed, deadline not passed) whose id is not in `payload.deal_ids` of any digest already sent to that recipient
 (tracked on the existing notifications rows, no extra table). КП files are read only from relative paths that
 resolve under DATA_DIR. The claim commits before the send (see `deliver`).
-Notification settings (`prefs`): `email: false` sends nothing; on a day off the digest is skipped before the claim
-(nothing recorded, its deals stay new for the next digest) unless urgent_always is on and a new deal's КП deadline is
-less than 24 h away, then the whole digest goes out.
+Notification settings (`prefs`): `email: false` or `report.email: false` sends nothing; on a day off the digest is
+skipped before the claim (nothing recorded, its deals stay new for the next digest) unless urgent_always is on and a
+new deal's КП deadline is less than 24 h away, then the whole digest goes out.
 Attached: the Excel export (injectable `excel_builder(session, settings) -> bytes`) and the КП files (docx, pdf) of
 the latest quote revision of each new deal, within ATTACH_BUDGET bytes.
 Retro lots (`raw.retro`, past purchases replayed by `mprobot.retro`) never reach any e-mail: not the list, not the
@@ -91,19 +91,25 @@ def default_excel_builder() -> ExcelBuilder:
     return _lane_export
 
 
-async def included_deal_ids(session: AsyncSession, recipient: str) -> set[int]:
-    """Deal ids already listed in a sent digest or cohort mail to this recipient (`notifications.payload.deal_ids`)."""
+def norm(recipient: str) -> str:
+    return recipient.strip().lower()
+
+
+async def included_deal_ids(session: AsyncSession, recipient: str, *, channel: str = "email",
+                            events: tuple[str, ...] = MAIL_EVENTS) -> set[int]:
+    """Deal ids already listed in a sent report to this recipient (`notifications.payload.deal_ids`): by default a
+    digest or cohort mail. Addresses compare trimmed and lower-cased, so a re-typed address never resends old deals."""
     payloads = (await session.execute(
         select(Notification.payload).where(
-            Notification.channel == "email", Notification.event.in_(MAIL_EVENTS),
-            Notification.recipient == recipient, Notification.status == "sent",
+            Notification.channel == channel, Notification.event.in_(events),
+            func.lower(func.trim(Notification.recipient)) == norm(recipient), Notification.status == "sent",
         )
     )).scalars().all()
     return {int(i) for p in payloads for i in (p or {}).get("deal_ids", [])}
 
 
 async def new_deals(session: AsyncSession, settings: Settings, recipient: str, now: datetime,
-                    min_fit: int | None = None):
+                    min_fit: int | None = None, *, channel: str = "email", events: tuple[str, ...] = MAIL_EVENTS):
     """Eligible now (met >= min_fit, default notify.min_fit; not dismissed, not retro, deadline not passed), not yet
     sent.
 
@@ -111,7 +117,7 @@ async def new_deals(session: AsyncSession, settings: Settings, recipient: str, n
     """
     if min_fit is None:
         min_fit = (await prefs.notify_settings(session, settings)).min_fit
-    seen = await included_deal_ids(session, recipient)
+    seen = await included_deal_ids(session, recipient, channel=channel, events=events)
     query = (
         select(Lot, Deal).join(Deal, Deal.lot_id == Lot.id)
         .where(Deal.met >= min_fit, Deal.status != "dismissed", NOT_RETRO,
@@ -176,13 +182,19 @@ def render_body(settings: Settings, day, pairs, skipped: list[str]) -> str:
     else:
         lines.append(f"Новых подходящих сделок: {len(pairs)}. КП и Excel во вложении.")
         for lot, deal in pairs:
-            name, number = platform_label(lot)
-            lines += ["", f"{deal.met}/5  {lot.title}", f"{name}, № {number}"]
-            lines += [f"{k}: {v}" for k, v, _ in deal_facts(lot, deal)]
-            lines += [f"{t}: {u}" for t, u in deal_links(lot, deal, settings)]
+            lines += ["", *deal_text(settings, lot, deal)]
     if skipped:
         lines += ["", "Не приложены:"] + [f"- {s}" for s in skipped]
     return "\n".join(lines)
+
+
+def deal_text(settings: Settings, lot, deal) -> list[str]:
+    """Plain-text block of one deal (the same facts as the Telegram message)."""
+    name, number = platform_label(lot)
+    lines = [f"{deal.met}/5  {lot.title}", f"{name}, № {number}"]
+    lines += [f"{k}: {v}" for k, v, _ in deal_facts(lot, deal)]
+    lines += [f"{t}: {u}" for t, u in deal_links(lot, deal, settings)]
+    return lines
 
 
 def _no_link(text: str) -> str:
@@ -195,20 +207,23 @@ _FONT = "font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;"
 
 def render_html(settings: Settings, day, pairs, skipped: list[str]) -> str:
     """HTML part: inline styles and tables only (mail clients drop <style> and modern CSS)."""
-    e = html_lib.escape
     head = (f"Новых подходящих сделок: <b>{len(pairs)}</b>. КП и Excel во вложении." if pairs
             else "Новых подходящих сделок нет. Полный список - во вложенном Excel.")
-    blocks = []
-    for lot, deal in pairs:
-        name, number = platform_label(lot)
-        rows = "".join(
-            f'<tr><td style="padding:2px 12px 2px 0;color:#667;white-space:nowrap;vertical-align:top">{e(k)}</td>'
-            f'<td style="padding:2px 0">{"<b>" + e(v) + "</b>" if bold else e(v)}</td></tr>'
-            for k, v, bold in deal_facts(lot, deal))
-        links = " &middot; ".join(f'<a href="{e(u, quote=True)}" style="color:#9b1b30">{t}</a>'
-                                  for t, u in deal_links(lot, deal, settings))
-        blocks.append(
-            '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+    return html_page(f"Сводка робота за {day:%d.%m.%Y}", head,
+                     "".join(deal_card_html(settings, lot, deal) for lot, deal in pairs), skipped)
+
+
+def deal_card_html(settings: Settings, lot, deal) -> str:
+    """HTML card of one deal (shared by the digest and the instant e-mail); links only with an http(s) URL."""
+    e = html_lib.escape
+    name, number = platform_label(lot)
+    rows = "".join(
+        f'<tr><td style="padding:2px 12px 2px 0;color:#667;white-space:nowrap;vertical-align:top">{e(k)}</td>'
+        f'<td style="padding:2px 0">{"<b>" + e(v) + "</b>" if bold else e(v)}</td></tr>'
+        for k, v, bold in deal_facts(lot, deal))
+    links = " &middot; ".join(f'<a href="{e(u, quote=True)}" style="color:#9b1b30">{t}</a>'
+                              for t, u in deal_links(lot, deal, settings))
+    return ('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
             'style="border:1px solid #e3e5ea;border-radius:8px;margin:0 0 14px">'
             f'<tr><td style="padding:14px 16px;{_FONT}font-size:14px;color:#1d2330">'
             f'<span style="display:inline-block;background:#9b1b30;color:#fff;border-radius:4px;padding:2px 8px;'
@@ -217,13 +232,18 @@ def render_html(settings: Settings, day, pairs, skipped: list[str]) -> str:
             f'<div style="color:#667;margin:0 0 10px">{e(name)}, № {_no_link(e(number))}</div>'
             f'<table role="presentation" cellpadding="0" cellspacing="0" style="{_FONT}font-size:14px">{rows}</table>'
             f'<div style="margin-top:10px">{links}</div></td></tr></table>')
+
+
+def html_page(title: str, head_html: str, blocks_html: str, skipped: list[str]) -> str:
+    """The mail's HTML frame: `title` is plain text (escaped here), `head_html` and `blocks_html` are built HTML."""
+    e = html_lib.escape
     tail = ""
     if skipped:
         tail = ('<p style="color:#667">Не приложены:<br>' + "<br>".join(e(x) for x in skipped) + "</p>")
     return ('<meta name="format-detection" content="telephone=no,date=no,address=no">'
             f'<div style="{_FONT}font-size:14px;color:#1d2330;max-width:640px">'
-            f'<h2 style="font-size:20px;margin:0 0 6px">Сводка робота за {day:%d.%m.%Y}</h2>'
-            f'<p style="margin:0 0 16px">{head}</p>{"".join(blocks)}{tail}'
+            f'<h2 style="font-size:20px;margin:0 0 6px">{e(title)}</h2>'
+            f'<p style="margin:0 0 16px">{head_html}</p>{blocks_html}{tail}'
             '<p style="color:#99a;font-size:12px;margin-top:18px">Робот маркетплейсов ПО. Получателей и расписание '
             'меняют в Настройках.</p></div>')
 
@@ -291,7 +311,7 @@ async def run_daily(sf: async_sessionmaker, settings: Settings, now: datetime | 
     async with sf() as session:
         recipients = await effective_recipients(session, settings)
         p = await prefs.notify_settings(session, settings)
-    if not p.email or not mail_enabled(settings, recipients):
+    if not prefs.report_email(p) or not mail_enabled(settings, recipients):
         return []
     builder = excel_builder or default_excel_builder()
     sent = []

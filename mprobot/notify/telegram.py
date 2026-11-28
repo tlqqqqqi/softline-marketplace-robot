@@ -7,7 +7,9 @@ error code, and the worker silences httpx/httpcore request logging (`mprobot.wor
 
 from __future__ import annotations
 
+import html as html_lib
 import json
+import re
 from collections.abc import Sequence
 from typing import Protocol
 
@@ -38,8 +40,14 @@ def enabled(settings: Settings) -> bool:
     return settings.telegram_enabled
 
 
-def clip(text: str) -> str:
-    return text if len(text) <= MAX_TEXT else text[: MAX_TEXT - 1] + "…"
+def clip(text: str, limit: int = MAX_TEXT) -> str:
+    """Plain text only: an HTML string is never cut (callers build HTML to fit, see `stage.render`)."""
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def plain(html_text: str) -> str:
+    """Telegram HTML -> the visible text (tags dropped, entities decoded)."""
+    return html_lib.unescape(re.sub(r"<[^>]*>", "", html_text))
 
 
 def _url(settings: Settings, method: str) -> str:
@@ -53,6 +61,8 @@ async def send_message(settings: Settings, text: str, *, html: bool = False,
     """Send `text` to TELEGRAM_CHAT_ID (`html`: Telegram HTML markup, the caller escapes the data); returns the
     message id. Raises TelegramError on any failure."""
     url = _url(settings, "sendMessage")
+    if html and len(text) > MAX_TEXT:  # never cut serialized HTML: send the visible text instead
+        text, html = plain(text), False
     payload = {"chat_id": settings.telegram_chat_id, "text": clip(text), "disable_web_page_preview": True}
     if html:
         payload["parse_mode"] = "HTML"
@@ -61,8 +71,9 @@ async def send_message(settings: Settings, text: str, *, html: bool = False,
 
 async def send_with_files(settings: Settings, html_text: str, files: Sequence[FileLike], *,
                           client: httpx.AsyncClient | None = None) -> int:
-    """One block in the chat: the files as a document album with `html_text` as the caption of the last one.
-    No files -> a plain HTML message; a caption over the Telegram limit -> the message, then the album.
+    """One block in the chat: the files as a document album with `html_text` as the caption of the last one (one file
+    -> sendDocument, an album needs 2..10). No files -> a plain HTML message; a caption over the Telegram limit -> the
+    message, then the files.
     Returns the id of the first message sent."""
     files = list(files)[:MAX_GROUP]
     if not files:
@@ -72,6 +83,14 @@ async def send_with_files(settings: Settings, html_text: str, files: Sequence[Fi
     if len(html_text) > MAX_CAPTION:
         first = await send_message(settings, html_text, html=True, client=client)
         caption = ""
+    if len(files) == 1:
+        f = files[0]
+        data = {"chat_id": settings.telegram_chat_id}
+        if caption:
+            data |= {"caption": caption, "parse_mode": "HTML"}
+        mid = await _post(settings, _url(settings, "sendDocument"), client, data=data,
+                          files={"document": (f.filename, f.content, f.mime)}, timeout=FILES_TIMEOUT_SECONDS)
+        return first if first is not None else mid
     url = _url(settings, "sendMediaGroup")
     media = []
     for i in range(len(files)):

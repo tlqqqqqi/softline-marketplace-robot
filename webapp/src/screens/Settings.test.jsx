@@ -163,7 +163,10 @@ describe("Настройки", () => {
 
   describe("Уведомления", () => {
     const notify = { min_fit: 4, telegram: true, email: true, quiet_start: null, quiet_end: null, days_off: [], urgent_always: true,
-      cohort: { mode: "daily", every_hours: 4, times: ["09:00"] } };
+      cohort: { mode: "daily", every_hours: 4, times: ["09:00"] },
+      instant: { telegram: true, email: false }, report: { telegram: false, email: true } };
+    const INSTANT = "Новая сделка сразу (с КП)";
+    const REPORT = "Сводка по расписанию (Excel и КП)";
     const nBody = { ...body, notify, telegram_configured: true };
 
     it("saves only the edited notification fields", async () => {
@@ -173,7 +176,7 @@ describe("Настройки", () => {
       const group = await screen.findByRole("radiogroup", { name: "Порог уведомлений" });
       expect(within(group).getByLabelText("4/5 и выше")).toBeChecked();
       await user.click(within(group).getByLabelText("5/5"));
-      await user.click(screen.getByLabelText("Ежедневное письмо"));
+      await user.click(screen.getByLabelText(`${REPORT}: Почта`));
       await user.type(screen.getByLabelText("Тихие часы с"), "22:00");
       await user.type(screen.getByLabelText("Тихие часы до"), "08:00");
       const days = screen.getByRole("group", { name: "Выходные дни" });
@@ -182,7 +185,41 @@ describe("Настройки", () => {
       expect(within(days).getByRole("button", { name: "Сб" })).toHaveAttribute("aria-pressed", "true");
       await user.click(screen.getByLabelText("Срочные (КП < 24 ч) присылать всегда"));
       await user.click(screen.getByRole("button", { name: "Сохранить" }));
-      expect(puts(calls)).toEqual([{ notify: { min_fit: 5, email: false, quiet_start: "22:00", quiet_end: "08:00", days_off: [5, 6], urgent_always: false } }]);
+      // the e-mail column is now empty: its master switch goes off with it
+      expect(puts(calls)).toEqual([{ notify: { min_fit: 5, email: false, report: { telegram: false, email: false }, quiet_start: "22:00", quiet_end: "08:00", days_off: [5, 6], urgent_always: false } }]);
+    });
+
+    it("shows the channel matrix with today's routing and sends instant / report whole", async () => {
+      const { calls } = mockFetch({ "GET /api/settings": { body: nBody }, "PUT /api/settings": echo(nBody) });
+      const user = userEvent.setup();
+      at("/settings/notify");
+      expect(await screen.findByLabelText(`${INSTANT}: Telegram`)).toBeChecked();
+      expect(screen.getByLabelText(`${INSTANT}: Почта`)).not.toBeChecked();
+      expect(screen.getByLabelText(`${REPORT}: Telegram`)).not.toBeChecked();
+      expect(screen.getByLabelText(`${REPORT}: Почта`)).toBeChecked();
+      await user.click(screen.getByLabelText(`${INSTANT}: Почта`));
+      await user.click(screen.getByLabelText(`${REPORT}: Telegram`));
+      await user.click(screen.getByRole("button", { name: "Сохранить" }));
+      expect(puts(calls)).toEqual([{ notify: { instant: { telegram: true, email: true }, report: { telegram: true, email: true } } }]);
+    });
+
+    it("turns a channel's master switch off when both its boxes are cleared, and on again", async () => {
+      const { calls } = mockFetch({ "GET /api/settings": { body: nBody }, "PUT /api/settings": echo(nBody) });
+      const user = userEvent.setup();
+      at("/settings/notify");
+      await user.click(await screen.findByLabelText(`${INSTANT}: Telegram`));
+      await user.click(screen.getByRole("button", { name: "Сохранить" }));
+      expect(puts(calls)).toEqual([{ notify: { telegram: false, instant: { telegram: false, email: false } } }]);
+    });
+
+    it("shows a box unchecked when the stored master switch is off", async () => {
+      const { calls } = mockFetch({ "GET /api/settings": { body: { ...nBody, notify: { ...notify, email: false } } }, "PUT /api/settings": echo(nBody) });
+      const user = userEvent.setup();
+      at("/settings/notify");
+      expect(await screen.findByLabelText(`${REPORT}: Почта`)).not.toBeChecked();
+      await user.click(screen.getByLabelText(`${REPORT}: Почта`));
+      await user.click(screen.getByRole("button", { name: "Сохранить" }));
+      expect(puts(calls)).toEqual([{ notify: { email: true, report: { telegram: false, email: true } } }]);
     });
 
     it("sends nothing when nothing was edited", async () => {
@@ -198,7 +235,7 @@ describe("Настройки", () => {
       const { calls } = mockFetch({ "GET /api/settings": { body: nBody }, "PUT /api/settings": echo(nBody) });
       const user = userEvent.setup();
       at("/settings/notify");
-      const group = await screen.findByRole("radiogroup", { name: "Рассылка" });
+      const group = await screen.findByRole("radiogroup", { name: "Расписание сводки" });
       expect(within(group).getByLabelText("Раз в день в 09:00")).toBeChecked();
       await user.click(within(group).getByLabelText("Каждые N часов"));
       const n = screen.getByLabelText("Интервал, часов");
@@ -212,7 +249,7 @@ describe("Настройки", () => {
       const { calls } = mockFetch({ "GET /api/settings": { body: nBody } });
       const user = userEvent.setup();
       at("/settings/notify");
-      await user.click(within(await screen.findByRole("radiogroup", { name: "Рассылка" })).getByLabelText("Каждые N часов"));
+      await user.click(within(await screen.findByRole("radiogroup", { name: "Расписание сводки" })).getByLabelText("Каждые N часов"));
       const n = screen.getByLabelText("Интервал, часов");
       await user.clear(n);
       await user.type(n, "30");
@@ -225,7 +262,7 @@ describe("Настройки", () => {
       const { calls } = mockFetch({ "GET /api/settings": { body: nBody }, "PUT /api/settings": echo(nBody) });
       const user = userEvent.setup();
       at("/settings/notify");
-      await user.click(within(await screen.findByRole("radiogroup", { name: "Рассылка" })).getByLabelText("В заданное время"));
+      await user.click(within(await screen.findByRole("radiogroup", { name: "Расписание сводки" })).getByLabelText("В заданное время"));
       const add = screen.getByRole("button", { name: "Добавить время" });
       await user.click(add);
       await user.type(screen.getByLabelText("Время рассылки 2"), "14:30");
@@ -241,7 +278,9 @@ describe("Настройки", () => {
       mockFetch({ "GET /api/settings": { body: { ...nBody, telegram_configured: false } } });
       at("/settings/notify");
       expect(await screen.findByText("не настроен")).toBeInTheDocument();
-      expect(screen.getByLabelText("Telegram")).toBeDisabled();
+      expect(screen.getByLabelText(`${INSTANT}: Telegram`)).toBeDisabled();
+      expect(screen.getByLabelText(`${REPORT}: Telegram`)).toBeDisabled();
+      expect(screen.getByLabelText(`${INSTANT}: Почта`)).toBeEnabled();
     });
 
     it("asks for both ends of the quiet hours before sending", async () => {
