@@ -1,11 +1,11 @@
 import React from "react";
-import { Link, useLocation, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { api, ApiError } from "../app/api.js";
 import { UNKNOWN, countdown, money, mskTime, pct, prettyQuote, qty, sameText, urgency } from "../app/format.js";
 import { Chip, ExtLink, FitBadge, Loadable, Section, StateChip, useLoad } from "../app/ui.jsx";
 import { DealConditions } from "./DealConditions.jsx";
 import { DealDocs } from "./DealDocs.jsx";
-import { DismissDeal, RestoreDeal } from "./DismissDeal.jsx";
+import { DismissDeal } from "./DismissDeal.jsx";
 import { Kp } from "./DealKp.jsx";
 
 // the external-link icon of «Открыть на площадке»
@@ -293,6 +293,9 @@ export function Deal({ pollMs = 3000, pollLimit = 40, readOnly = false, load = a
   });
   const location = useLocation();
   const backTo = back[0] === "/deals" && location.state?.from ? "/deals" + location.state.from : back[0];
+  const navigate = useNavigate();
+  // an archived deal has no detail page (the API answers 404): back to the list, its filters kept, with a note
+  const dismissed = () => navigate(backTo, { state: { flash: "«" + (state.data?.title || "Сделка") + "» убрана в архив. Вернуть её можно из «Исключённых»." } });
   const build = () => act(async () => {
     const res = await api.buildKp(id);
     setProgress(null);
@@ -312,9 +315,7 @@ export function Deal({ pollMs = 3000, pollLimit = 40, readOnly = false, load = a
       {d.retro && <Chip kind="retro">ретро: прошедшая закупка, оценка на момент публикации</Chip>}
       {d.review_required && <Chip>нужна проверка менеджера</Chip>}
     </p>
-    {!readOnly && (d.stage === "excluded"
-      ? <RestoreDeal lotId={d.lot_id} onDone={state.reload} />
-      : <DismissDeal dealId={d.id} onDone={state.reload} />)}
+    {!readOnly && <DismissDeal dealId={d.id} onDone={dismissed} />}
     {err && <div role="alert" className="error">{err}</div>}
     <Items d={d} drafts={drafts} setDrafts={editDrafts} onSave={save} canSave={!busy && edits.length > 0} readOnly={readOnly} />
     <div className="grid">

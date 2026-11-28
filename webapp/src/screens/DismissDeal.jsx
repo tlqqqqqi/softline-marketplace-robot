@@ -49,25 +49,3 @@ export function DismissDeal({ dealId, onDone }) {
     {error && <p role="alert" className="error">Не удалось убрать: {error}</p>}
   </form>;
 }
-
-// On the page of an archived deal: «Вернуть в сделки» through the same restore the archive uses.
-export function RestoreDeal({ lotId, onDone }) {
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState(null);
-  const restore = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      onDone(await api.restoreLot(lotId));
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return <div className="restore">
-    <span className="muted">Сделка в архиве (Исключённые).</span>
-    <button type="button" className="btn btn-s" disabled={busy} onClick={restore}>Вернуть в сделки</button>
-    {error && <p role="alert" className="error">Не удалось вернуть: {error}</p>}
-  </div>;
-}

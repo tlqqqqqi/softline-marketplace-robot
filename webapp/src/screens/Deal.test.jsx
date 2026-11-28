@@ -4,7 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { mockFetch } from "../test/fetchMock.js";
 import { renderAt } from "../test/render.jsx";
 import detail from "../fixtures/deal_detail.json";
+import { Route } from "react-router";
 import { Deal } from "./Deal.jsx";
+import { Deals } from "./Deals.jsx";
 
 const mount = () => renderAt("/deals/1", "/deals/:id", <Deal />);
 const mountFast = () => renderAt("/deals/1", "/deals/:id", <Deal pollMs={5} />);
@@ -251,22 +253,22 @@ describe("Сделка", () => {
     expect(screen.queryByText(/не раскрыто \(не раскрыто\)/)).not.toBeInTheDocument();
   });
 
-  it("archives a live deal by hand and offers to bring it back", async () => {
-    let archived = false;
+  it("archives a live deal by hand and goes back to the list, filters kept, with a confirmation", async () => {
     const { calls } = mockFetch({
-      "GET /api/deals/1": () => ({ body: archived ? { ...detail, stage: "excluded", reason: "исключено: Убрано вручную: Не успеваем" } : detail }),
-      "POST /api/deals/1/dismiss": () => { archived = true; return { body: { lot_id: detail.lot_id, deal_id: 1, dismissed: true } }; },
-      ["POST /api/lots/" + detail.lot_id + "/restore"]: () => { archived = false; return { body: { lot_id: detail.lot_id, stage: "matched", deal_id: 1, restored: true } }; },
+      "GET /api/deals/1": { body: detail },
+      "POST /api/deals/1/dismiss": { body: { lot_id: detail.lot_id, deal_id: 1, dismissed: true } },
+      "GET /api/deals": { body: { items: [], total: 0, min_fit: 0 } },
     });
     const user = userEvent.setup();
-    mount();
+    renderAt({ pathname: "/deals/1", state: { from: "?fit=5" } }, "/deals/:id", <Deal />,
+      <Route path="/deals" element={<Deals />} />);
     await user.click(await screen.findByRole("button", { name: "Убрать в архив" }));
     await user.selectOptions(screen.getByRole("combobox", { name: "Причина" }), "Не успеваем");
     await user.click(screen.getByRole("button", { name: "Убрать" }));
-    expect(await screen.findByText(/Сделка в архиве/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Вернуть в сделки" }));
-    expect(await screen.findByRole("button", { name: "Убрать в архив" })).toBeInTheDocument();
-    expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual(["/api/deals/1/dismiss", "/api/lots/" + detail.lot_id + "/restore"]);
+    expect(await screen.findByRole("heading", { level: 1, name: "Сделки" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/убрана в архив/);
+    expect(screen.getByRole("button", { name: "5/5" })).toHaveAttribute("aria-pressed", "true");
+    expect(calls.filter((c) => c.path === "/api/deals/1").length).toBe(1); // no reload of a 404 detail
   });
 
   it("puts Критерии under Маржа in the right column, without source lines", async () => {
