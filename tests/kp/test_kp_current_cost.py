@@ -95,3 +95,14 @@ async def test_issue_refuses_a_manager_quote_below_current_cost(db_session, sett
     assert quote.total_ex_vat == D("105.00")
     with pytest.raises(QuoteError, match=BELOW_COST):
         await issue_quote(db_session, quote, settings, pdf=False)
+
+
+async def test_issue_uses_the_catalog_price_now_not_the_draft_snapshot(db_session, settings):
+    # drafted at 100 (cost 85 after the 15% vendor discount); the store price rises to 140: cost 119 > 100
+    deal_id = await _seed(db_session, price=D("100"), vat=D("0"), includes=True, nmc=D("200"),
+                          nmc_with_vat=True, cost=D("85"))
+    quote = await create_quote(db_session, deal_id, settings, source="manager", today=TODAY)
+    assert quote.total_ex_vat == D("100.00")
+    await _set_price(db_session, D("140"))
+    with pytest.raises(QuoteError, match=f"{BELOW_COST} 119"):
+        await issue_quote(db_session, quote, settings, pdf=False)
