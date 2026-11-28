@@ -43,6 +43,7 @@ from mprobot.kp.quote import (
     auto_gate,
     auto_line_problems,
     below_cost_problem,
+    current_cost,
     current_quote,
     delivery_terms_text,
     display_price,
@@ -243,7 +244,7 @@ def _with_refusal(note: str | None, reason: str) -> str:
     return "; ".join([*kept, REFUSED + reason])
 
 
-async def _check_issuable(session: AsyncSession, quote: Quote, deal: Deal, lot: Lot) -> None:
+async def _check_issuable(session: AsyncSession, quote: Quote, deal: Deal, lot: Lot, settings: Settings) -> None:
     await session.refresh(quote)
     if quote.status == "superseded":
         raise QuoteError(f"ревизия {quote.revision} заменена более новой")
@@ -254,15 +255,17 @@ async def _check_issuable(session: AsyncSession, quote: Quote, deal: Deal, lot: 
         raise QuoteError(f"ревизия {quote.revision} заменена более новой")
     if quote.lot_hash != lot.content_hash:
         raise QuoteError(f"закупка изменилась после расчёта ревизии {quote.revision}: пересчитайте КП")
+    lines = await quote_lines(session, quote.id)
+    cost = await current_cost(session, settings, [line_input(ln) for ln in lines])
     if quote.source == "auto":
         auto_gate(deal)
         problems = await auto_line_problems(session, quote)
-        problems += nmc_cap_problems(deal, lot, quote.total_ex_vat, quote.total_with_vat)
+        problems += nmc_cap_problems(deal, lot, quote.total_ex_vat, quote.total_with_vat, cost)
         if problems:
             raise QuoteError("автоматическое КП не выпущено: " + "; ".join(problems))
     else:
-        overridden = any(ln.override_price is not None for ln in await quote_lines(session, quote.id))
-        below = below_cost_problem(deal, quote.total_ex_vat, overridden)
+        overridden = any(ln.override_price is not None for ln in lines)
+        below = below_cost_problem(cost, quote.total_ex_vat, overridden)
         if below:
             raise QuoteError(below)
 
@@ -306,7 +309,7 @@ async def _issue(
 ) -> list[KpFile]:
     deal = await session.get(Deal, quote.deal_id, populate_existing=True)
     lot = await session.get(Lot, deal.lot_id, populate_existing=True)
-    await _check_issuable(session, quote, deal, lot)
+    await _check_issuable(session, quote, deal, lot, settings)
     _check_deadline(lot, clock())
     doc = await build_document(session, quote)
     data_dir = Path(settings.data_dir)
@@ -327,7 +330,7 @@ async def _issue(
                 log.warning("КП %s r%s: PDF skipped: %s", deal.id, quote.revision, exc)
 
         deal, lot = await lock_deal(session, quote.deal_id)  # Lot -> Deal -> Quote
-        await _check_issuable(session, quote, deal, lot)
+        await _check_issuable(session, quote, deal, lot, settings)
         existing = {f.kind: f for f in (await session.execute(
             select(KpFile).where(KpFile.quote_id == quote.id))).scalars()}
         now = clock()  # after the last query: nothing awaited on the DB between this and publication
