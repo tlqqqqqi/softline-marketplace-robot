@@ -12,6 +12,7 @@ x-app-env: &app-env
   DATABASE_URL: postgresql+asyncpg://mprobot:${POSTGRES_PASSWORD:-mprobot}@postgres:5432/mprobot
   DATA_DIR: /data
   OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+  ANYMODEL_API_KEY: ${ANYMODEL_API_KEY:-}
   GOV_PROXY_URL: ${GOV_PROXY_URL:-}
   RU_PROXY_URL: ${RU_PROXY_URL:-}
   EGRESS_PROXY_URL: ${EGRESS_PROXY_URL:-}
