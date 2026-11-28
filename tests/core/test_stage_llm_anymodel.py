@@ -38,12 +38,13 @@ async def test_worker_chains_send_the_big_role_to_anymodel(db_session):
 async def test_worker_chains_fall_back_to_openrouter_when_anymodel_fails(db_session):
     am = respx.post(ANYMODEL_URL).respond(402, json={"error": {"code": "insufficient_balance"}})
     orr = respx.post(OPENROUTER_URL).mock(return_value=ok({"offer_id": "OF-2", "confidence": 0.95, "reason": "да"},
-                                                          model="google/gemini-4-carbon"))
+                                                          model="z-ai/glm-5.3-flash"))
     lot = await _lot(db_session, stage=stages.DOCS_READ)
     await _catalog(db_session)
     await match_stage(db_session, lot, AM_SETTINGS, shortlist=_shortlist_fn([]), validate=_passes)
     assert am.call_count == 1 and orr.call_count == 1
-    assert json.loads(orr.calls[0].request.content)["model"] == "google/gemini-4-carbon"
+    # the same GLM through OpenRouter, not the general fallback model
+    assert json.loads(orr.calls[0].request.content)["model"] == "z-ai/glm-5.3-flash"
     assert (await db_session.execute(select(Match))).scalar_one().offer_id == "OF-2"
 
 

@@ -439,6 +439,10 @@ async def collect_platform(
             values: dict = {"last_run_at": finished}
             if failure is None:
                 values["last_ok_at"] = finished
+                if stats.status == "ok":
+                    values["last_error"] = None  # a clean run clears the previous run's error
+                elif stats.error:
+                    values.update(last_error=stats.error, last_error_at=finished)
             else:
                 values.update(last_error=stats.error, last_error_at=finished)
             await session.execute(update(Platform).where(Platform.name == descriptor.id).values(**values))

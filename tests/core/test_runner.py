@@ -110,6 +110,14 @@ async def test_failure_after_a_good_page_keeps_it_and_its_cursor(session_factory
     assert await _count(session_factory, Lot) == 3
 
 
+async def test_a_clean_run_clears_the_previous_error(session_factory):
+    await collect_platform(session_factory, _TwoPages(TransportError("proxy down")), DESCRIPTOR)
+    stats = await collect_platform(session_factory, FixtureSource(), DESCRIPTOR)
+    assert stats.status == "ok"
+    async with session_factory() as s:
+        assert (await s.execute(select(Platform))).scalar_one().last_error is None
+
+
 async def test_row_parse_errors_are_counted(session_factory, tmp_path):
     def break_one(data):
         data["lots"].append({"id": "FX-BAD"})  # no url/title -> row error, 1 of 4 is under the drift ratio
