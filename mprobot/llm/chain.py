@@ -200,7 +200,8 @@ def make_chain(
     client: httpx.AsyncClient | None = None,
     anymodel_client: httpx.AsyncClient | None = None,
 ) -> LlmChain:
-    """small = Gemma (classify, justify); big = GLM Flash (read_docs, pick_sku). Fallback = Opus, low effort.
+    """small = Gemma (classify, justify); big = GLM Flash (read_docs, pick_sku). Fallback = the fallback model on
+    OpenRouter; for big on AnyModel it is the same GLM on OpenRouter.
 
     `client` is an OpenRouter client, `anymodel_client` an AnyModel one: each client's host allowlist admits
     only its own provider, so the two are never shared."""
@@ -212,15 +213,19 @@ def make_chain(
         client or make_openrouter_client(settings), api_key=settings.openrouter_api_key.get_secret_value()
     )
     provider = openrouter
+    fallback = ModelSpec(settings.llm_model_fallback, settings.llm_fallback_effort)
     anymodel_key = settings.anymodel_api_key.get_secret_value()
     if role == "big" and anymodel_key:
+        # GLM through AnyModel; if AnyModel does not answer, the same GLM through OpenRouter (same model and answers,
+        # ~13x cheaper than the general fallback model)
+        fallback = ModelSpec(settings.llm_model_big, settings.llm_big_effort)
         primary = ModelSpec(settings.llm_model_big_anymodel, None)
         provider = AnyModelProvider(anymodel_client or make_anymodel_client(settings), api_key=anymodel_key)
     return LlmChain(
         provider,
         fallback_provider=openrouter,
         primary=primary,
-        fallback=ModelSpec(settings.llm_model_fallback, settings.llm_fallback_effort),
+        fallback=fallback,
         call_log=call_log,
         attempts_per_model=settings.llm_attempts_per_model,
         timeout=settings.llm_timeout_seconds,

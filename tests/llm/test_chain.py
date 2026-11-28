@@ -138,7 +138,9 @@ def test_big_role_goes_to_anymodel_when_its_key_is_set():
     small = make_chain(s, MemoryCallLog(), role="small")
     assert isinstance(big.provider, AnyModelProvider) and big.primary == ModelSpec("glm/glm-5.3-flash", None)
     assert type(big.fallback_provider) is OpenRouterProvider
+    assert big.fallback == ModelSpec("z-ai/glm-5.3-flash", "low")  # same GLM, other provider
     assert type(small.provider) is OpenRouterProvider
+    assert small.fallback == ModelSpec("google/gemini-4-carbon", "low")
 
 
 @respx.mock
