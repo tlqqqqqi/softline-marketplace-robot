@@ -21,4 +21,14 @@ describe("Статистика", () => {
     expect(within(value).getByText("4 200 000 ₽")).toBeInTheDocument();
     expect(within(value).getByText("$1.37")).toBeInTheDocument();
   });
+  it("draws no bar for an empty funnel step and says a platform never succeeded", async () => {
+    mockFetch({ "GET /api/stats": { body: { ...body, funnel: { ...body.funnel, five_of_five: 0 },
+      per_platform: [{ ...body.per_platform[0], last_ok_at: null }] } } });
+    renderAt("/stats", "/stats", <Stats />);
+    const funnel = await screen.findByRole("region", { name: "Воронка" });
+    const step = within(funnel).getByText("5/5").closest("li");
+    expect(step.querySelector(".funnel-bar > span").style.width).toBe("0%");
+    const row = screen.getByText("Тестовая площадка").closest("tr");
+    expect(within(row).getByText("ещё не было")).toBeInTheDocument();
+  });
 });

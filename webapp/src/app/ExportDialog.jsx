@@ -21,25 +21,28 @@ export function ExportDialog({ onClose }) {
   const [fit, setFit] = React.useState([5, 4, 3]);
   const [sheets, setSheets] = React.useState(SHEETS.map(([k]) => k));
   const ready = fit.length > 0 && sheets.length > 0;
-  return <div role="dialog" aria-label="Выгрузка в Excel" className="export-dialog"
-    style={{ position: "absolute", right: 0, top: "calc(100% + 8px)", zIndex: 20, background: "var(--surface, #fff)",
-      border: "1px solid var(--border, #ccc)", borderRadius: 8, padding: 16, minWidth: 240,
-      boxShadow: "0 4px 16px rgba(0,0,0,.15)" }}>
-    <fieldset style={{ border: 0, padding: 0, margin: "0 0 12px" }}>
-      <legend><b>Соответствие</b></legend>
-      {SCORES.map((s) => <label key={s} style={{ display: "inline-block", marginRight: 10 }}>
+  React.useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return <div role="dialog" aria-label="Выгрузка в Excel" className="export-dialog">
+    <fieldset>
+      <legend>Соответствие</legend>
+      <div className="export-scores">{SCORES.map((s) => <label key={s} className="check">
         <input type="checkbox" checked={fit.includes(s)} onChange={() => setFit(toggle(fit, s))} />{s}/5
-      </label>)}
+      </label>)}</div>
     </fieldset>
-    <fieldset style={{ border: 0, padding: 0, margin: "0 0 12px" }}>
-      <legend><b>Листы</b></legend>
-      {SHEETS.map(([k, label]) => <label key={k} style={{ display: "block" }}>
+    <fieldset>
+      <legend>Листы</legend>
+      {SHEETS.map(([k, label]) => <label key={k} className="check">
         <input type="checkbox" checked={sheets.includes(k)} onChange={() => setSheets(toggle(sheets, k))} />{label}
       </label>)}
     </fieldset>
-    <div style={{ display: "flex", gap: 8 }}>
+    {!ready && <p className="muted">Отметьте хотя бы одну оценку и один лист.</p>}
+    <div className="actions">
       {ready
-        ? <a className="btn btn-s" href={exportUrl(fit, sheets)} onClick={onClose}>Скачать</a>
+        ? <a className="btn btn-s btn-primary" href={exportUrl(fit, sheets)} onClick={onClose}>Скачать</a>
         : <span className="btn btn-s" aria-disabled="true">Скачать</span>}
       <button type="button" className="btn btn-s" onClick={onClose}>Отмена</button>
     </div>

@@ -20,4 +20,11 @@ describe("ExportDialog", () => {
     expect(screen.getByRole("link", { name: "Скачать" }).getAttribute("href"))
       .toBe("/api/export.xlsx?fit=5%2C4&sheets=top%2Call%2Cexcluded");
   });
+  it("closes on Escape and is labelled as a dialog", () => {
+    let closed = 0;
+    render(<ExportDialog onClose={() => { closed += 1; }} />);
+    expect(screen.getByRole("dialog", { name: "Выгрузка в Excel" })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(closed).toBe(1);
+  });
 });

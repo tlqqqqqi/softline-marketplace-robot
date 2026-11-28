@@ -24,13 +24,14 @@ wordmark «Робот маркетплейсов ПО».
 ```css
 :root {
   --c-brand: #a50f2d;  --c-brand-hover: #be042f;  --c-brand-soft: #f9e8ec;
-  --c-ink: #212424;    --c-ink-2: #40454e;        --c-muted: #697279;
+  --c-ink: #212424;    --c-ink-2: #40454e;        --c-muted: #5f676e;
   --c-line: #d2dce5;   --c-line-soft: #e5e9f1;
   --c-bg: #f2f5f8;     --c-surface: #ffffff;      --c-surface-2: #f7f9fb;
   --c-ok: #1f7a4d;     --c-ok-soft: #e3f3ea;
   --c-warn: #9a6300;   --c-warn-soft: #fdf1d8;
   --c-bad: #b3261e;    --c-bad-soft: #fbe5e3;
-  --c-unknown: #697279; --c-unknown-soft: #eceff3;
+  --c-unknown: #5f676e; --c-unknown-soft: #eceff3;
+  --c-brand-fill: #a50f2d; --c-brand-fill-hover: #be042f; --c-on-brand: #ffffff; /* filled surfaces under white text */
   --font: Manrope, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --fs-xs: 11px; --fs-s: 12px; --fs-m: 14px; --fs-l: 16px; --fs-xl: 20px; --fs-xxl: 26px;
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
@@ -40,7 +41,7 @@ wordmark «Робот маркетплейсов ПО».
 ```
 
 Dark theme: same names redefined under `prefers-color-scheme: dark` (canvas `#15181b`, surface `#1e2226`,
-ink `#e8ecef`, brand lifted to `#e0445f` for contrast). Optional; light is the reference.
+ink `#e8ecef`, brand text lifted to `#f06a82` and brand fill `#c4304d` so both pass WCAG AA 4.5:1). Optional; light is the reference.
 
 ## Type and density
 

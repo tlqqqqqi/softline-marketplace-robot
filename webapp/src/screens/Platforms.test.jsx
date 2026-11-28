@@ -23,4 +23,12 @@ describe("Площадки", () => {
     expect(within(off).getByText("выключена")).toBeInTheDocument();
     expect(within(off).getByText("Нет доступа через прокси")).toBeInTheDocument();
   });
+  it("says a platform has not run yet instead of «не раскрыто», and names both lot counts", async () => {
+    mockFetch({ "GET /api/platforms": { body } });
+    renderAt("/platforms", "/platforms", <Platforms />);
+    const off = (await screen.findByText("Госплощадка")).closest("tr");
+    expect(within(off).getByText("ещё не запускалась")).toBeInTheDocument();
+    expect(within(off).queryByText("не раскрыто")).toBeNull();
+    expect(screen.getByRole("columnheader", { name: "Лотов всего / за 24 ч" })).toBeInTheDocument();
+  });
 });

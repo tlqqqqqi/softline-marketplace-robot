@@ -17,7 +17,7 @@ export function Stats() {
         <Section title="Воронка">
           <ol className="funnel">{steps.map(([label, v]) => <li key={label}>
             <span className="funnel-label">{label}</span>
-            <span className="funnel-bar"><span style={{ width: Math.max(2, (v / max) * 100) + "%" }} /></span>
+            <span className="funnel-bar"><span style={{ width: (v > 0 ? Math.max(2, (v / max) * 100) : 0) + "%" }} /></span>
             <span className="num">{n(v)}</span>
           </li>)}</ol>
         </Section>
@@ -30,7 +30,7 @@ export function Stats() {
               <td data-label="Найдено" className="num">{n(p.found)}</td>
               <td data-label="Новых" className="num">{n(p.new)}</td>
               <td data-label="Сделок" className="num">{n(p.deals)}</td>
-              <td data-label="Последний успех">{mskTime(p.last_ok_at)}</td>
+              <td data-label="Последний успех">{p.last_ok_at ? mskTime(p.last_ok_at) : "ещё не было"}</td>
             </tr>)}</tbody>
           </table>
         </Section>
