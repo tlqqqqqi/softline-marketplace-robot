@@ -1,11 +1,12 @@
 """Report and instant delivery: albums over the Telegram limit, the size budget, stale КП, partial retries."""
 
 import httpx
+import pytest
 import respx
 from sqlalchemy import select, update
 
 from mprobot.core import stages
-from mprobot.db.models import Deal, Lot, Quote
+from mprobot.db.models import Deal, KpFile, Lot, Quote
 from mprobot.notify import cohort, daily, telegram, tg_report
 from tests.notify.test_channels import (
     OK,
@@ -145,6 +146,22 @@ async def test_instant_retry_after_a_failed_upload_does_not_resend_the_long_text
     assert await _stage(session_factory, lot_id) == stages.NOTIFIED
     [row] = [r for r in await _rows(session_factory) if r.channel == "telegram"]
     assert row.status == "sent" and row.payload["message_id"] == 3
+
+
+@respx.mock
+@pytest.mark.parametrize("channel", ["telegram", "email"])
+async def test_an_unreadable_kp_file_holds_the_deal_back(session_factory, smtp_server, tmp_path, seed, channel):
+    respx.post(TG + "sendDocument").mock(return_value=OK)
+    respx.post(TG + "sendMediaGroup").mock(return_value=OK_GROUP)
+    await _store(session_factory, {"report": {"telegram": channel == "telegram", "email": channel == "email"}})
+    await seed(ext="U-1", met=5, kp_files={"pdf": b"%PDF-gone"})
+    s = _settings(smtp_server, tmp_path)
+    async with session_factory() as session:
+        [rel] = (await session.execute(select(KpFile.path).where(KpFile.kind == "pdf"))).scalars().all()
+    daily.stored_file(s, rel).unlink()  # a read failure (OSError): the КП is not delivered
+    assert await cohort.run_mail(session_factory, s, now=_today(10), excel_builder=fake_excel)
+    rows = [r for r in await _rows(session_factory) if r.channel == channel and r.status == "sent"]
+    assert rows and all(r.payload.get("deal_ids") == [] for r in rows), [(r.event, r.payload) for r in rows]
 
 
 def test_report_caption_lists_skipped_files_within_the_limit():
