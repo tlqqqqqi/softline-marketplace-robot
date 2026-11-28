@@ -10,11 +10,6 @@
 ![E-mail](https://img.shields.io/badge/e--mail-Excel_%2B_КП-c98a00?style=flat-square&logo=gmail&logoColor=white)
 ![Telegram](https://img.shields.io/badge/Telegram-новые_сделки-26A5E4?style=flat-square&logo=telegram&logoColor=white)
 
-![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1?style=flat-square&logo=postgresql&logoColor=white)
-![React](https://img.shields.io/badge/React-61DAFB?style=flat-square&logo=react&logoColor=black)
-![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
 
 <a href="https://softline.artsch.dev"><img alt="Открыть стенд" src="https://img.shields.io/badge/Открыть_стенд-softline.artsch.dev-2f8f4e?style=for-the-badge" height="40"></a>
 
