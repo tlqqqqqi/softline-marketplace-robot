@@ -53,30 +53,33 @@ def platform_label(lot: Lot) -> tuple[str, str]:
     return str(name), str(number)
 
 
-def render(lot: Lot, deal: Deal, settings: Settings) -> str:
-    """Telegram HTML: every value from the lot is escaped."""
-    e = html.escape
+def deal_facts(lot: Lot, deal: Deal) -> list[tuple[str, str, bool]]:
+    """(label, plain value, bold) rows shared by the Telegram message and the e-mail."""
     deadline = lot.kp_deadline.astimezone(MSK).strftime("%d.%m.%Y %H:%M МСК") if lot.kp_deadline else "не раскрыт"
-    name, number = platform_label(lot)
-    lines = [
-        f"<b>Новая сделка {deal.met}/5</b>",
-        "",
-        f"<b>{e(lot.title)}</b>",
-        f"{e(name)}, № {e(number)}",
-        "",
-        f"Заказчик: {e(lot.customer_name or 'не раскрыт')}",
-        f"НМЦ: <b>{money(lot.nmc)}</b>",
-        f"Маржа (оценка): {money(deal.margin)}",
-        f"Срок подачи КП: {deadline}",
-    ]
+    rows = [("Заказчик", lot.customer_name or "не раскрыт", False), ("НМЦ", money(lot.nmc), True),
+            ("Маржа (оценка)", money(deal.margin), False), ("Срок подачи КП", deadline, False)]
     if deal.reason:
-        lines.append(f"Почему: {e(deal.reason)}")
+        rows.append(("Почему", deal.reason, False))
+    return rows
+
+
+def deal_links(lot: Lot, deal: Deal, settings: Settings) -> list[tuple[str, str]]:
     links = []
     url = deal_url(settings, deal.id)
     if url:
-        links.append(f'<a href="{e(url, quote=True)}">Открыть сделку</a>')
+        links.append(("Открыть сделку", url))
     if lot.url:
-        links.append(f'<a href="{e(lot.url, quote=True)}">Источник</a>')
+        links.append(("Источник", lot.url))
+    return links
+
+
+def render(lot: Lot, deal: Deal, settings: Settings) -> str:
+    """Telegram HTML: every value from the lot is escaped."""
+    e = html.escape
+    name, number = platform_label(lot)
+    lines = [f"<b>Новая сделка {deal.met}/5</b>", "", f"<b>{e(lot.title)}</b>", f"{e(name)}, № {e(number)}", ""]
+    lines += [f"{k}: <b>{e(v)}</b>" if bold else f"{k}: {e(v)}" for k, v, bold in deal_facts(lot, deal)]
+    links = [f'<a href="{e(u, quote=True)}">{t}</a>' for t, u in deal_links(lot, deal, settings)]
     if links:
         lines += ["", " · ".join(links)]
     return "\n".join(lines)

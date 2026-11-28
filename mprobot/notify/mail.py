@@ -61,7 +61,7 @@ def sender(settings: Settings) -> str:
 
 
 def build_message(settings: Settings, to: Sequence[str], subject: str, body: str,
-                  attachments: Iterable[Attachment]) -> EmailMessage:
+                  attachments: Iterable[Attachment], html: str | None = None) -> EmailMessage:
     msg = EmailMessage()
     msg["From"] = sender(settings)
     msg["To"] = ", ".join(to)
@@ -69,6 +69,8 @@ def build_message(settings: Settings, to: Sequence[str], subject: str, body: str
     msg["Date"] = formatdate(localtime=False)
     msg["Message-ID"] = make_msgid(domain=sender(settings).rpartition("@")[2] or "localhost")
     msg.set_content(body)
+    if html:
+        msg.add_alternative(html, subtype="html")
     for att in attachments:
         maintype, _, subtype = att.mime.partition("/")
         msg.add_attachment(att.content, maintype=maintype, subtype=subtype or "octet-stream", filename=att.filename)
@@ -138,7 +140,7 @@ def _close(smtp: smtplib.SMTP, *, quit_: bool = False) -> None:
 
 
 async def send_mail(settings: Settings, to: Sequence[str] | str, subject: str, body: str,
-                    attachments: Iterable[Attachment] = ()) -> None:
+                    attachments: Iterable[Attachment] = (), html: str | None = None) -> None:
     rcpts = [to] if isinstance(to, str) else list(to)
-    msg = build_message(settings, rcpts, subject, body, list(attachments))
+    msg = build_message(settings, rcpts, subject, body, list(attachments), html)
     await asyncio.to_thread(_send_sync, settings, msg, rcpts)

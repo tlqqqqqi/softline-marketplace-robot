@@ -17,6 +17,7 @@ Deals already listed in a cohort mail (`notify.cohort`) count as sent for the di
 
 from __future__ import annotations
 
+import html as html_lib
 import io
 import logging
 import re
@@ -32,7 +33,7 @@ from mprobot.db.models import Deal, KpFile, Lot, Notification, Quote
 from mprobot.notify import deliver, prefs
 from mprobot.notify.mail import DOCX_MIME, XLSX_MIME, Attachment, MailError, mail_enabled, send_mail, transport_ready
 from mprobot.notify.recipients import effective_recipients
-from mprobot.notify.stage import deal_url, money
+from mprobot.notify.stage import deal_facts, deal_links, platform_label
 
 logger = logging.getLogger("mprobot.notify.daily")
 
@@ -147,7 +148,8 @@ async def kp_attachments(session: AsyncSession, settings: Settings, pairs) -> tu
             .where(Quote.deal_id == deal.id, Quote.revision == rev).order_by(KpFile.kind)
         )).scalars().all()
         for f in files:
-            name = f"KP-{_safe(lot.platform)}-{_safe(lot.external_id)}-r{rev}.{f.kind}"
+            label, number = platform_label(lot)
+            name = f"KP-{re.sub(r'[^\w.-]+', '_', label)}-{_safe(number)}-r{rev}.{f.kind}"
             path = stored_file(settings, f.path)
             if path is None:
                 logger.warning("kp file %s of deal %s is outside the data dir, not attached", f.id, deal.id)
@@ -167,20 +169,57 @@ async def kp_attachments(session: AsyncSession, settings: Settings, pairs) -> tu
 
 
 def render_body(settings: Settings, day, pairs, skipped: list[str]) -> str:
-    lines = [f"Сводка робота за {day:%d.%m.%Y}.", ""]
+    """Plain-text part: one block per deal, the same facts as the Telegram message."""
+    lines = [f"Сводка робота за {day:%d.%m.%Y}", ""]
     if not pairs:
         lines.append("Новых подходящих сделок нет. Полный список - во вложенном Excel.")
     else:
-        lines.append(f"Новых подходящих сделок: {len(pairs)}.")
+        lines.append(f"Новых подходящих сделок: {len(pairs)}. КП и Excel во вложении.")
         for lot, deal in pairs:
-            lines.append("")
-            lines.append(f"- {deal.met}/5 {lot.title} ({lot.platform}, № {lot.external_id})")
-            lines.append(f"  НМЦ: {money(lot.nmc)}; маржа (оценка): {money(deal.margin)}")
-            url = deal_url(settings, deal.id)
-            lines.append(f"  {url or lot.url}")
+            name, number = platform_label(lot)
+            lines += ["", f"{deal.met}/5  {lot.title}", f"{name}, № {number}"]
+            lines += [f"{k}: {v}" for k, v, _ in deal_facts(lot, deal)]
+            lines += [f"{t}: {u}" for t, u in deal_links(lot, deal, settings)]
     if skipped:
         lines += ["", "Не приложены:"] + [f"- {s}" for s in skipped]
     return "\n".join(lines)
+
+
+_FONT = "font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;"
+
+
+def render_html(settings: Settings, day, pairs, skipped: list[str]) -> str:
+    """HTML part: inline styles and tables only (mail clients drop <style> and modern CSS)."""
+    e = html_lib.escape
+    head = (f"Новых подходящих сделок: <b>{len(pairs)}</b>. КП и Excel во вложении." if pairs
+            else "Новых подходящих сделок нет. Полный список - во вложенном Excel.")
+    blocks = []
+    for lot, deal in pairs:
+        name, number = platform_label(lot)
+        rows = "".join(
+            f'<tr><td style="padding:2px 12px 2px 0;color:#667;white-space:nowrap;vertical-align:top">{e(k)}</td>'
+            f'<td style="padding:2px 0">{"<b>" + e(v) + "</b>" if bold else e(v)}</td></tr>'
+            for k, v, bold in deal_facts(lot, deal))
+        links = " &middot; ".join(f'<a href="{e(u, quote=True)}" style="color:#9b1b30">{t}</a>'
+                                  for t, u in deal_links(lot, deal, settings))
+        blocks.append(
+            '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+            'style="border:1px solid #e3e5ea;border-radius:8px;margin:0 0 14px">'
+            f'<tr><td style="padding:14px 16px;{_FONT}font-size:14px;color:#1d2330">'
+            f'<span style="display:inline-block;background:#9b1b30;color:#fff;border-radius:4px;padding:2px 8px;'
+            f'font-weight:600">{deal.met}/5</span>'
+            f'<div style="font-size:16px;font-weight:600;margin:8px 0 2px">{e(lot.title)}</div>'
+            f'<div style="color:#667;margin:0 0 10px">{e(name)}, № {e(number)}</div>'
+            f'<table role="presentation" cellpadding="0" cellspacing="0" style="{_FONT}font-size:14px">{rows}</table>'
+            f'<div style="margin-top:10px">{links}</div></td></tr></table>')
+    tail = ""
+    if skipped:
+        tail = ('<p style="color:#667">Не приложены:<br>' + "<br>".join(e(x) for x in skipped) + "</p>")
+    return (f'<div style="{_FONT}font-size:14px;color:#1d2330;max-width:640px">'
+            f'<h2 style="font-size:20px;margin:0 0 6px">Сводка робота за {day:%d.%m.%Y}</h2>'
+            f'<p style="margin:0 0 16px">{head}</p>{"".join(blocks)}{tail}'
+            '<p style="color:#99a;font-size:12px;margin-top:18px">Робот маркетплейсов ПО. Получателей и расписание '
+            'меняют в Настройках.</p></div>')
 
 
 async def _send_one(sf: async_sessionmaker, settings: Settings, recipient: str, now: datetime,
@@ -217,7 +256,8 @@ async def send_digest(sf: async_sessionmaker, settings: Settings, recipient: str
             kp, skipped = await kp_attachments(session, settings, pairs)
         attachments = [Attachment(f"sdelki-{now:%Y-%m-%d}.xlsx", excel, XLSX_MIME), *kp]
         text = subject.format(now=now, count=len(pairs))
-        await send_mail(settings, [recipient], text, render_body(settings, now, pairs, skipped), attachments)
+        await send_mail(settings, [recipient], text, render_body(settings, now, pairs, skipped), attachments,
+                        html=render_html(settings, now, pairs, skipped))
     except MailError as exc:  # operation + SMTP code only
         await deliver.finish_failed(sf, claim, str(exc))
         logger.warning("%s mail to %s failed (attempt %s): %s", event, recipient, claim.attempt, exc)
