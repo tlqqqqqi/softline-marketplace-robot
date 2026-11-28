@@ -45,7 +45,7 @@ def test_daily_html_has_a_block_per_deal_with_escaped_values_and_no_conditions()
     settings = Settings(_env_file=None, public_base_url="https://stand.test")
     page = render_html(settings, datetime(2026, 11, 28, tzinfo=UTC), [_pair()], [])
     assert "Сводка робота за 28.11.2026" in page and "<b>1</b>" in page
-    assert "5/5</span>" in page and "СберB2B, № 43005583" in page
+    assert "5/5</span>" in page and "СберB2B, № 430\u2060055\u206083" in page
     assert "АО &quot;Янтарь&quot; &amp; Co" in page and "<b>491 167,50 ₽</b>" in page
     assert 'href="https://stand.test/deals/7"' in page and ">Источник</a>" in page
     for text in (DELIVERY, VALIDITY, REQUIREMENTS, CONDITION, SUMMARY):

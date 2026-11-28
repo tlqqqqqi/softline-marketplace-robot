@@ -185,6 +185,11 @@ def render_body(settings: Settings, day, pairs, skipped: list[str]) -> str:
     return "\n".join(lines)
 
 
+def _no_link(text: str) -> str:
+    """Mail apps auto-link long digit runs as phone numbers: a word joiner after every 3 digits stops that."""
+    return re.sub(r"(\d{3})(?=\d)", "\\1\u2060", text)
+
+
 _FONT = "font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;"
 
 
@@ -209,13 +214,14 @@ def render_html(settings: Settings, day, pairs, skipped: list[str]) -> str:
             f'<span style="display:inline-block;background:#9b1b30;color:#fff;border-radius:4px;padding:2px 8px;'
             f'font-weight:600">{deal.met}/5</span>'
             f'<div style="font-size:16px;font-weight:600;margin:8px 0 2px">{e(lot.title)}</div>'
-            f'<div style="color:#667;margin:0 0 10px">{e(name)}, № {e(number)}</div>'
+            f'<div style="color:#667;margin:0 0 10px">{e(name)}, № {_no_link(e(number))}</div>'
             f'<table role="presentation" cellpadding="0" cellspacing="0" style="{_FONT}font-size:14px">{rows}</table>'
             f'<div style="margin-top:10px">{links}</div></td></tr></table>')
     tail = ""
     if skipped:
         tail = ('<p style="color:#667">Не приложены:<br>' + "<br>".join(e(x) for x in skipped) + "</p>")
-    return (f'<div style="{_FONT}font-size:14px;color:#1d2330;max-width:640px">'
+    return ('<meta name="format-detection" content="telephone=no,date=no,address=no">'
+            f'<div style="{_FONT}font-size:14px;color:#1d2330;max-width:640px">'
             f'<h2 style="font-size:20px;margin:0 0 6px">Сводка робота за {day:%d.%m.%Y}</h2>'
             f'<p style="margin:0 0 16px">{head}</p>{"".join(blocks)}{tail}'
             '<p style="color:#99a;font-size:12px;margin-top:18px">Робот маркетплейсов ПО. Получателей и расписание '
