@@ -9,6 +9,10 @@ cohort {mode, every_hours, times}: when the e-mail goes out (see `notify.cohort`
 09:00 digest; "every" mails the deals new since the previous mail every `every_hours` (1..24) hours, windows
 anchored at MSK midnight; "times" mails at each "HH:MM" MSK of `times` (1..6 entries). A PUT replaces cohort as a
 whole (sub-fields left out take their defaults).
+instant {telegram, email} / report {telegram, email}: which channel carries which kind of message. instant = a message
+per new qualifying deal with its КП files (default: Telegram only); report = the scheduled report with Excel + КП
+(default: e-mail only). `telegram` / `email` stay master switches: a channel off carries neither kind. A PUT replaces
+instant / report as a whole.
 """
 
 from __future__ import annotations
@@ -18,7 +22,7 @@ import re
 from datetime import datetime, time, timedelta, timezone
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator, model_validator
 from sqlalchemy import case, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -55,6 +59,24 @@ class CohortSettings(BaseModel):
         return self
 
 
+class InstantChannels(BaseModel):
+    """Where a new qualifying deal goes at once (with its КП files)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    telegram: StrictBool = True
+    email: StrictBool = False
+
+
+class ReportChannels(BaseModel):
+    """Where the scheduled report (daily digest or cohort window: Excel + КП) goes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    telegram: StrictBool = False
+    email: StrictBool = True
+
+
 class NotifySettings(BaseModel):
     """Also the PUT patch: only the fields sent are applied (`exclude_unset`), so an explicit null is validated."""
 
@@ -68,6 +90,8 @@ class NotifySettings(BaseModel):
     days_off: list[int] = Field(default_factory=list, max_length=7)
     urgent_always: bool = True
     cohort: CohortSettings = Field(default_factory=CohortSettings)
+    instant: InstantChannels = Field(default_factory=InstantChannels)
+    report: ReportChannels = Field(default_factory=ReportChannels)
 
     @field_validator("days_off")
     @classmethod
@@ -75,6 +99,22 @@ class NotifySettings(BaseModel):
         if any(d < 0 or d > 6 for d in v):
             raise ValueError("день недели 0..6 (Пн=0)")
         return sorted(set(v))
+
+
+def instant_telegram(p: NotifySettings) -> bool:
+    return p.telegram and p.instant.telegram
+
+
+def instant_email(p: NotifySettings) -> bool:
+    return p.email and p.instant.email
+
+
+def report_telegram(p: NotifySettings) -> bool:
+    return p.telegram and p.report.telegram
+
+
+def report_email(p: NotifySettings) -> bool:
+    return p.email and p.report.email
 
 
 async def stored(session: AsyncSession) -> NotifySettings:

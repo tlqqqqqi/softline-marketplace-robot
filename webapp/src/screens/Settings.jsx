@@ -205,12 +205,25 @@ function Mail({ initial, onSaved }) {
 
 // Notification settings (`notify`): defaults match the server's when the row is absent.
 const COHORT_DEFAULTS = { mode: "daily", every_hours: 4, times: ["09:00"] };
-const NOTIFY_DEFAULTS = { min_fit: 4, telegram: true, email: true, quiet_start: null, quiet_end: null, days_off: [], urgent_always: true, cohort: COHORT_DEFAULTS };
+const INSTANT_DEFAULTS = { telegram: true, email: false };
+const REPORT_DEFAULTS = { telegram: false, email: true };
+const NOTIFY_DEFAULTS = { min_fit: 4, telegram: true, email: true, quiet_start: null, quiet_end: null, days_off: [], urgent_always: true, cohort: COHORT_DEFAULTS,
+  instant: INSTANT_DEFAULTS, report: REPORT_DEFAULTS };
+// Which channel carries which kind: rows = kinds, columns = channels. The master switches (`telegram`, `email`) are
+// not shown: a box shows on only when its channel's master is on too, and on save a channel's master = any of its boxes.
+const KINDS = [["instant", "Новая сделка сразу (с КП)"], ["report", "Сводка по расписанию (Excel и КП)"]];
+const CHANNELS = [["telegram", "Telegram"], ["email", "Почта"]];
 const THRESHOLDS = [[5, "5/5"], [4, "4/5 и выше"], [3, "3/5 и выше"]];
 const DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const MAX_TIMES = 6;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
-const withDefaults = (n) => ({ ...NOTIFY_DEFAULTS, ...(n || {}), cohort: { ...COHORT_DEFAULTS, ...((n && n.cohort) || {}) } });
+function withDefaults(n) {
+  const v = { ...NOTIFY_DEFAULTS, ...(n || {}), cohort: { ...COHORT_DEFAULTS, ...((n && n.cohort) || {}) } };
+  const box = (kind, defaults) => Object.fromEntries(CHANNELS.map(([ch]) => [ch, Boolean(v[ch]) && { ...defaults, ...((n && n[kind]) || {}) }[ch]]));
+  const instant = box("instant", INSTANT_DEFAULTS), report = box("report", REPORT_DEFAULTS);
+  return { ...v, instant, report, ...masters(instant, report) };
+}
+const masters = (instant, report) => Object.fromEntries(CHANNELS.map(([ch]) => [ch, instant[ch] || report[ch]]));
 
 function Notify({ initial, onSaved }) {
   const [saved, setSaved] = React.useState(withDefaults(initial.notify));
@@ -220,6 +233,10 @@ function Notify({ initial, onSaved }) {
   const telegramConfigured = initial.telegram_configured !== false;
   const set = (patch) => setValue({ ...value, ...patch });
   const setCohort = (patch) => set({ cohort: { ...value.cohort, ...patch } });
+  const setBox = (kind, ch, on) => {
+    const next = { ...value, [kind]: { ...value[kind], [ch]: on } };
+    setValue({ ...next, ...masters(next.instant, next.report) });
+  };
   const toggleDay = (d) => set({ days_off: value.days_off.includes(d) ? value.days_off.filter((x) => x !== d) : [...value.days_off, d].sort((a, b) => a - b) });
   function submit(e) {
     e.preventDefault();
@@ -254,17 +271,21 @@ function Notify({ initial, onSaved }) {
         </label>)}
       </div>
       <div className="field">
-        <span>Каналы</span>
-        <label className="check">
-          <input type="checkbox" checked={telegramConfigured && value.telegram} disabled={!telegramConfigured} onChange={(e) => set({ telegram: e.target.checked })} />Telegram
-        </label>
-        {!telegramConfigured && <span><Chip kind="warn">не настроен</Chip> <span className="muted">нужны токен бота и чат в настройках сервера</span></span>}
-        <label className="check">
-          <input type="checkbox" checked={value.email} onChange={(e) => set({ email: e.target.checked })} />Ежедневное письмо
-        </label>
+        <span id="notify-channels">Что и куда присылать</span>
+        <table className="channels" aria-labelledby="notify-channels">
+          <thead><tr><th scope="col"><span className="sr-only">Сообщение</span></th>{CHANNELS.map(([ch, name]) => <th key={ch} scope="col">{name}</th>)}</tr></thead>
+          <tbody>{KINDS.map(([kind, label]) => <tr key={kind}>
+            <th scope="row">{label}</th>
+            {CHANNELS.map(([ch, name]) => {
+              const off = ch === "telegram" && !telegramConfigured;
+              return <td key={ch}><input type="checkbox" aria-label={`${label}: ${name}`} checked={!off && value[kind][ch]} disabled={off} onChange={(e) => setBox(kind, ch, e.target.checked)} /></td>;
+            })}
+          </tr>)}</tbody>
+        </table>
+        {!telegramConfigured && <span><Chip kind="warn">не настроен</Chip> <span className="muted">Telegram: нужны токен бота и чат в настройках сервера</span></span>}
       </div>
       <div className="field" role="radiogroup" aria-labelledby="notify-cohort">
-        <span id="notify-cohort">Рассылка</span>
+        <span id="notify-cohort">Расписание сводки</span>
         <label className="check"><input type="radio" name="notify-cohort" checked={c.mode === "daily"} onChange={() => setCohort({ mode: "daily" })} />Раз в день в 09:00</label>
         <label className="check"><input type="radio" name="notify-cohort" checked={c.mode === "every"} onChange={() => setCohort({ mode: "every" })} />Каждые N часов</label>
         {c.mode === "every" && <label className="field field-row sub">Интервал, часов
@@ -300,7 +321,7 @@ function Notify({ initial, onSaved }) {
       <label className="check">
         <input type="checkbox" checked={value.urgent_always} onChange={(e) => set({ urgent_always: e.target.checked })} />Срочные (КП &lt; 24 ч) присылать всегда
       </label>
-      <p className="muted">В тихие часы и выходные сообщения в Telegram не теряются: они придут, как только время станет рабочим. В выходные дни ежедневное письмо не отправляется.</p>
+      <p className="muted">Сводка уходит по расписанию выше в отмеченные каналы. В тихие часы и выходные сообщения о новых сделках не теряются: они придут, как только время станет рабочим. В выходные дни ежедневная сводка не отправляется.</p>
     </Section>
     <SaveBar s={s} />
   </form>;

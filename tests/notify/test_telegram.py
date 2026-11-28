@@ -130,6 +130,7 @@ async def test_no_files_sends_an_html_message():
 async def test_long_caption_goes_as_a_message_before_the_album():
     msg = respx.post(URL).mock(return_value=httpx.Response(200, json={"ok": True, "result": {"message_id": 1}}))
     grp = respx.post(GROUP_URL).mock(return_value=httpx.Response(200, json={"ok": True, "result": [{"message_id": 2}]}))
-    assert await telegram.send_with_files(_settings(), "x" * 1100, [_File("a.pdf", b"1", "application/pdf")]) == 1
+    assert await telegram.send_with_files(_settings(), "x" * 1100, 
+        [_File("a.pdf", b"1", "application/pdf"), _File("b.pdf", b"2", "application/pdf")]) == 1
     assert msg.call_count == 1 and grp.call_count == 1
     assert b"caption" not in grp.calls.last.request.content

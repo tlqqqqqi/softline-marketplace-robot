@@ -273,7 +273,9 @@ async def test_api_notify_defaults_configured_flag_and_no_token(client_for):
     body = (await (await client_for(_web())).get("/api/settings")).json()
     assert body["notify"] == {"min_fit": 4, "telegram": True, "email": True, "quiet_start": None,
                               "quiet_end": None, "days_off": [], "urgent_always": True,
-                              "cohort": {"mode": "daily", "every_hours": 4, "times": []}}
+                              "cohort": {"mode": "daily", "every_hours": 4, "times": []},
+                              "instant": {"telegram": True, "email": False},
+                              "report": {"telegram": False, "email": True}}
     assert body["telegram_configured"] is True
     assert "1:t" not in str(body)
     body = (await (await client_for(_web(telegram_bot_token=""))).get("/api/settings")).json()
@@ -288,7 +290,9 @@ async def test_api_notify_put_merges_and_validates(client_for):
     assert r.status_code == 200, r.text
     assert r.json()["notify"] == {"min_fit": 5, "telegram": True, "email": True, "quiet_start": "22:00",
                                   "quiet_end": "08:00", "days_off": [5, 6], "urgent_always": True,
-                                  "cohort": {"mode": "daily", "every_hours": 4, "times": []}}
+                                  "cohort": {"mode": "daily", "every_hours": 4, "times": []},
+                                  "instant": {"telegram": True, "email": False},
+                                  "report": {"telegram": False, "email": True}}
     # a partial patch keeps the other fields; null clears the quiet window
     r = await client.put("/api/settings", json={"notify": {"email": False, "quiet_start": None, "quiet_end": None}})
     n = r.json()["notify"]
@@ -299,3 +303,15 @@ async def test_api_notify_put_merges_and_validates(client_for):
                 {"telegram": None}):
         assert (await client.put("/api/settings", json={"notify": bad})).status_code == 422, bad
     assert (await client.put("/api/settings", json={"telegram_configured": True})).status_code == 422
+
+
+async def test_api_notify_put_replaces_instant_and_report_whole_and_keeps_the_rest(client_for):
+    client = await client_for(_web())
+    r = await client.put("/api/settings", json={"notify": {"min_fit": 5, "report": {"telegram": True, "email": True}}})
+    assert r.status_code == 200, r.text
+    r = await client.put("/api/settings", json={"notify": {"instant": {"telegram": False, "email": True}}})
+    n = r.json()["notify"]
+    assert (n["min_fit"], n["instant"], n["report"]) == (5, {"telegram": False, "email": True},
+                                                         {"telegram": True, "email": True})
+    for bad in ({"instant": {"sms": True}}, {"report": {"email": "yes"}}, {"instant": None}):
+        assert (await client.put("/api/settings", json={"notify": bad})).status_code == 422, bad
