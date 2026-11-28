@@ -210,7 +210,8 @@ const REPORT_DEFAULTS = { telegram: false, email: true };
 const NOTIFY_DEFAULTS = { min_fit: 4, telegram: true, email: true, quiet_start: null, quiet_end: null, days_off: [], urgent_always: true, cohort: COHORT_DEFAULTS,
   instant: INSTANT_DEFAULTS, report: REPORT_DEFAULTS };
 // Which channel carries which kind: rows = kinds, columns = channels. The master switches (`telegram`, `email`) are
-// not shown: a box shows on only when its channel's master is on too, and on save a channel's master = any of its boxes.
+// neither shown nor sent: a box shows what is sent (master not false AND the stored cell); the server turns a channel's
+// master on when a cell of it is saved, so with the master off every cell of that channel is sent explicitly.
 const KINDS = [["instant", "Новая сделка сразу (с КП)"], ["report", "Сводка по расписанию (Excel и КП)"]];
 const CHANNELS = [["telegram", "Telegram"], ["email", "Почта"]];
 const THRESHOLDS = [[5, "5/5"], [4, "4/5 и выше"], [3, "3/5 и выше"]];
@@ -219,11 +220,10 @@ const MAX_TIMES = 6;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 function withDefaults(n) {
   const v = { ...NOTIFY_DEFAULTS, ...(n || {}), cohort: { ...COHORT_DEFAULTS, ...((n && n.cohort) || {}) } };
-  const box = (kind, defaults) => Object.fromEntries(CHANNELS.map(([ch]) => [ch, Boolean(v[ch]) && { ...defaults, ...((n && n[kind]) || {}) }[ch]]));
-  const instant = box("instant", INSTANT_DEFAULTS), report = box("report", REPORT_DEFAULTS);
-  return { ...v, instant, report, ...masters(instant, report) };
+  const box = (kind, defaults) => Object.fromEntries(CHANNELS.map(([ch]) => [ch, v[ch] !== false && Boolean({ ...defaults, ...((n && n[kind]) || {}) }[ch])]));
+  return { ...v, instant: box("instant", INSTANT_DEFAULTS), report: box("report", REPORT_DEFAULTS) };
 }
-const masters = (instant, report) => Object.fromEntries(CHANNELS.map(([ch]) => [ch, instant[ch] || report[ch]]));
+const MASTERS = new Set(CHANNELS.map(([ch]) => ch));
 
 function Notify({ initial, onSaved }) {
   const [saved, setSaved] = React.useState(withDefaults(initial.notify));
@@ -233,10 +233,7 @@ function Notify({ initial, onSaved }) {
   const telegramConfigured = initial.telegram_configured !== false;
   const set = (patch) => setValue({ ...value, ...patch });
   const setCohort = (patch) => set({ cohort: { ...value.cohort, ...patch } });
-  const setBox = (kind, ch, on) => {
-    const next = { ...value, [kind]: { ...value[kind], [ch]: on } };
-    setValue({ ...next, ...masters(next.instant, next.report) });
-  };
+  const setBox = (kind, ch, on) => setValue({ ...value, [kind]: { ...value[kind], [ch]: on } });
   const toggleDay = (d) => set({ days_off: value.days_off.includes(d) ? value.days_off.filter((x) => x !== d) : [...value.days_off, d].sort((a, b) => a - b) });
   function submit(e) {
     e.preventDefault();
@@ -256,9 +253,13 @@ function Notify({ initial, onSaved }) {
     const next = { ...value, cohort };
     // only the edited fields are sent; of the channel matrix, only the edited cells (merged per cell on the server)
     const changed = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
-    const cells = (k) => Object.fromEntries(Object.keys(next[k]).filter((c) => next[k][c] !== saved[k][c]).map((c) => [c, next[k][c]]));
-    const patch = Object.fromEntries(Object.keys(next).filter((k) => changed(next[k], saved[k]))
-      .map((k) => [k, k === "instant" || k === "report" ? cells(k) : next[k]]));
+    // a channel whose master is off gets all its cells sent: saving a cell turns the master on server-side
+    const touched = new Set(KINDS.flatMap(([k]) => CHANNELS.map(([c]) => c).filter((c) => next[k][c] !== saved[k][c])));
+    const sendCell = (k, c) => next[k][c] !== saved[k][c] || (touched.has(c) && saved[c] === false);
+    const cells = (k) => Object.fromEntries(CHANNELS.map(([c]) => c).filter((c) => sendCell(k, c)).map((c) => [c, next[k][c]]));
+    const patch = Object.fromEntries(Object.keys(next).filter((k) => !MASTERS.has(k))
+      .map((k) => [k, k === "instant" || k === "report" ? cells(k) : next[k]])
+      .filter(([k, v]) => (k === "instant" || k === "report" ? Object.keys(v).length > 0 : changed(v, saved[k]))));
     return s.run(Object.keys(patch).length ? { notify: patch } : null, (out) => {
       const stored = withDefaults((out && out.notify) || next);
       setSaved(stored); setValue(stored); setHours(String(stored.cohort.every_hours));

@@ -11,8 +11,10 @@ anchored at MSK midnight; "times" mails at each "HH:MM" MSK of `times` (1..6 ent
 whole (sub-fields left out take their defaults).
 instant {telegram, email} / report {telegram, email}: which channel carries which kind of message. instant = a message
 per new qualifying deal with its КП files (default: Telegram only); report = the scheduled report with Excel + КП
-(default: e-mail only). `telegram` / `email` stay master switches: a channel off carries neither kind. A PUT merges
-instant / report cell by cell (only the cells sent change).
+(default: e-mail only). A channel sends a kind iff its master switch (`telegram` / `email`) is not false AND the cell is
+on. A PUT merges instant / report cell by cell (only the cells sent change) and turns the master of every channel
+whose cell it sends on, so the web app edits only cells (it sends a channel's other cells explicitly when the master
+was off, so a cell default never silently starts sending).
 """
 
 from __future__ import annotations
@@ -143,6 +145,9 @@ async def merge(session: AsyncSession, patch: NotifySettings) -> None:
     with jsonb `||` on the row as committed (the upsert locks it), so concurrent edits of different fields all land.
     A missing or non-object row is replaced by the patch."""
     fields = patch.model_dump(mode="json", exclude_unset=True)
+    for box in MATRIX:  # saving a cell turns its channel's master on: the matrix cells alone then decide
+        for channel in fields.get(box) or {}:
+            fields[channel] = True
     stmt = insert(Setting).values(key=KEY, value=fields)
     merged = Setting.value.op("||")(stmt.excluded.value)
     for box in MATRIX:  # the channel matrix merges cell by cell: a stale tab never rewrites a cell it did not send

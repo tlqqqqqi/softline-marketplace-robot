@@ -199,8 +199,8 @@ describe("Настройки", () => {
       expect(within(days).getByRole("button", { name: "Сб" })).toHaveAttribute("aria-pressed", "true");
       await user.click(screen.getByLabelText("Срочные (КП < 24 ч) присылать всегда"));
       await user.click(screen.getByRole("button", { name: "Сохранить" }));
-      // the e-mail column is now empty: its master switch goes off with it
-      expect(puts(calls)).toEqual([{ notify: { min_fit: 5, email: false, report: { email: false }, quiet_start: "22:00", quiet_end: "08:00", days_off: [5, 6], urgent_always: false } }]);
+      // only the cell is sent: the master switches are never derived from the matrix
+      expect(puts(calls)).toEqual([{ notify: { min_fit: 5, report: { email: false }, quiet_start: "22:00", quiet_end: "08:00", days_off: [5, 6], urgent_always: false } }]);
     });
 
     it("shows the channel matrix with today's routing and sends only the changed cells (a stale tab never rewrites a cell it did not touch)", async () => {
@@ -217,23 +217,38 @@ describe("Настройки", () => {
       expect(puts(calls)).toEqual([{ notify: { instant: { email: true }, report: { telegram: true } } }]);
     });
 
-    it("turns a channel's master switch off when both its boxes are cleared, and on again", async () => {
+    it("clearing a channel's boxes sends only the cells, never the master switch", async () => {
       const { calls } = mockFetch({ "GET /api/settings": { body: nBody }, "PUT /api/settings": echo(nBody) });
       const user = userEvent.setup();
       at("/settings/notify");
       await user.click(await screen.findByLabelText(`${INSTANT}: Telegram`));
       await user.click(screen.getByRole("button", { name: "Сохранить" }));
-      expect(puts(calls)).toEqual([{ notify: { telegram: false, instant: { telegram: false } } }]);
+      expect(puts(calls)).toEqual([{ notify: { instant: { telegram: false } } }]);
     });
 
-    it("shows a box unchecked when the stored master switch is off", async () => {
-      const { calls } = mockFetch({ "GET /api/settings": { body: { ...nBody, notify: { ...notify, email: false } } }, "PUT /api/settings": echo(nBody) });
+    it("e-mail master off: ticking one cell sends it on and the channel's other cell explicitly off", async () => {
+      const off = { ...notify, email: false, instant: { telegram: true, email: true } };
+      const { calls } = mockFetch({ "GET /api/settings": { body: { ...nBody, notify: off } }, "PUT /api/settings": echo(nBody) });
       const user = userEvent.setup();
       at("/settings/notify");
       expect(await screen.findByLabelText(`${REPORT}: Почта`)).not.toBeChecked();
+      expect(screen.getByLabelText(`${INSTANT}: Почта`)).not.toBeChecked();
       await user.click(screen.getByLabelText(`${REPORT}: Почта`));
       await user.click(screen.getByRole("button", { name: "Сохранить" }));
-      expect(puts(calls)).toEqual([{ notify: { email: true, report: { email: true } } }]);
+      expect(puts(calls)).toEqual([{ notify: { report: { email: true }, instant: { email: false } } }]);
+    });
+
+    it("Telegram master off with no stored matrix: ticking only reports keeps instant Telegram explicitly off", async () => {
+      const old = { ...notify, telegram: false };
+      delete old.instant;
+      delete old.report;
+      const { calls } = mockFetch({ "GET /api/settings": { body: { ...nBody, notify: old } }, "PUT /api/settings": echo(nBody) });
+      const user = userEvent.setup();
+      at("/settings/notify");
+      expect(await screen.findByLabelText(`${INSTANT}: Telegram`)).not.toBeChecked();
+      await user.click(screen.getByLabelText(`${REPORT}: Telegram`));
+      await user.click(screen.getByRole("button", { name: "Сохранить" }));
+      expect(puts(calls)).toEqual([{ notify: { report: { telegram: true }, instant: { telegram: false } } }]);
     });
 
     it("sends nothing when nothing was edited", async () => {
