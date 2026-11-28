@@ -21,7 +21,7 @@
 
 </div>
 
-<p align="center"><a href="media/demo.mp4"><img src="media/demo.gif" alt="Робот: площадки, оценка сделки, КП, уведомления в Telegram и на почту" width="900"></a></p>
+<p align="center"><a href="media/demo.mp4"><img src="media/demo.gif" alt="Робот: площадки, оценка сделки, КП, уведомления в Telegram и на почту" width="100%"></a></p>
 
 
 Менеджеры маркетплейсов ищут запросы на ПО вручную. На каждую площадку уходит 2-4 часа в неделю, и до 70 %
