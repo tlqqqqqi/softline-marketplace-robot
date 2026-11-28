@@ -176,6 +176,29 @@ def test_card_conditions_absent_flags_stay_unknown():
     assert sb.lot_from_need(need, None, platform="utp_sbast").raw["card_conditions"] == {}
 
 
+def test_a_goods_row_without_a_name_marks_the_list_incomplete():
+    need = _need("need-43005583.html")
+    goods = sb.goods_from_json(json.loads((FIX / "goods-a47d53e2.json").read_bytes()))
+    complete = sb.lot_from_need(need, goods, platform="utp_sbast")
+    assert complete.raw.get("goods_incomplete") is not True
+    blank = {k: v for k, v in goods[0].items() if k not in ("c_description", "c_comment")}
+    lot = sb.lot_from_need(need, [*goods, blank], platform="utp_sbast")
+    assert lot.raw["goods_incomplete"] is True and "goods_incomplete" in lot.evidence
+    assert len(lot.items) == len(complete.items)
+
+
+def test_goods_completeness_changes_the_material_hash():
+    from dataclasses import replace
+
+    from mprobot.core.models import content_hash
+
+    lot = sb.lot_from_need(_need("need-43005583.html"), None, platform="utp_sbast")
+    short = replace(lot, raw={**lot.raw, "goods_incomplete": True})
+    noisy = replace(lot, raw={**lot.raw, "captured_at": "x"})
+    assert content_hash(short) != content_hash(lot)
+    assert content_hash(noisy) == content_hash(lot)
+
+
 def test_descriptor_allows_sberb2b_over_ru_transport():
     assert DESCRIPTOR.transport == "ru" and "sberb2b.ru" in DESCRIPTOR.allowlist
     assert UtpSbastSource.supports_card is True

@@ -156,7 +156,7 @@ class LotCandidate:
 
 # Fields whose change means "the lot changed": re-run the affected stages, mark the КП stale.
 # raw and evidence are excluded on purpose (capture times and markup noise change every run),
-# url too (some platforms rotate tracking parameters).
+# url too (some platforms rotate tracking parameters); only raw["goods_incomplete"] counts (see content_hash).
 MATERIAL_FIELDS = (
     "title", "customer_name", "customer_inn", "region", "nmc", "nmc_with_vat", "currency",
     "published_at", "kp_deadline", "procedure_type", "msp_only", "items", "payment_text",
@@ -182,6 +182,8 @@ def _canon(value: Any) -> Any:
 def content_hash(lot: LotCandidate) -> str:
     """sha256 over the material fields, stable across runs and Decimal spellings."""
     payload = {name: _canon(getattr(lot, name)) for name in MATERIAL_FIELDS}
+    if isinstance(lot.raw, dict) and lot.raw.get("goods_incomplete") is True:
+        payload["goods_incomplete"] = True  # decides C5: a change rescores; a complete lot keeps its hash
     blob = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
