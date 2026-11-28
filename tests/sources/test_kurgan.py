@@ -11,7 +11,7 @@ import pytest
 import respx
 
 from mprobot.core.models import SourcePage
-from mprobot.sources.base import TransportError
+from mprobot.sources.base import RateLimitError, TransportError
 from mprobot.sources.http import RateLimiter
 from mprobot.sources.platforms.kurgan import DESCRIPTOR, KurganSource
 
@@ -91,3 +91,36 @@ async def test_missing_token_is_a_transport_error():
 
 def test_descriptor():
     assert DESCRIPTOR.transport == "ru" and DESCRIPTOR.allowlist == frozenset({"zakupki.45fin.ru"})
+
+
+@pytest.mark.asyncio
+async def test_429_backs_off_then_continues_and_gives_up_after_the_last_step():
+    waits, calls = [], []
+
+    async def fake_sleep(s):
+        waits.append(s)
+
+    async with respx.mock() as router, httpx.AsyncClient() as client:
+        router.get(f"{BASE}/NoticesGrid").mock(return_value=httpx.Response(
+            200, content=(FIX / "grid.html").read_bytes()))
+        data = json.loads((FIX / "listing-newest.json").read_bytes())
+        data["totalRows"] = 30
+
+        def reply(request):
+            calls.append(1)  # word 1: two 429s then ok; word 2: 429 every time
+            if len(calls) in (1, 2) or len(calls) >= 4:
+                return httpx.Response(429)
+            return httpx.Response(200, json=data)
+        router.post(f"{BASE}/NoticesJson").mock(side_effect=reply)
+        source = KurganSource(client, words=("лиценз", "ViPNet"), limiter=RateLimiter(1000), sleep=fake_sleep)
+        pages = []
+        with pytest.raises(RateLimitError):
+            async for p in source.iter_pages({}):
+                pages.append(p)
+    assert len(pages) == 1 and pages[0].next_cursor == {"i": 1, "page": 1}  # kept: the run stays partial
+    assert waits == [10.0, 30.0, 10.0, 30.0, 60.0]
+    assert len(calls) == 7
+
+
+def test_default_pacing_is_polite():
+    assert KurganSource(None).limiter._rate <= 0.34

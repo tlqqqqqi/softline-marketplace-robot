@@ -11,13 +11,14 @@ the collecting phase are skipped here. Times are local (UTC+5); a date-only dead
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from collections.abc import AsyncIterator
 from decimal import Decimal
 
 from mprobot.core.models import LotCandidate, SourceCursor, SourcePage
-from mprobot.sources.base import BaseSource, ParsedLots, TransportError
+from mprobot.sources.base import BaseSource, ParsedLots, RateLimitError, TransportError
 from mprobot.sources.http import RateLimiter, retrying_get_capped, retrying_request_capped
 from mprobot.sources.platforms._parsing import BROWSER_UA, YEKT, clean, ru_datetime
 from mprobot.sources.platforms._shared import MAX_PAGES_PER_WORD, next_word, start_of
@@ -28,6 +29,10 @@ WORDS = (
 )
 ACTIVE_STATUSES = frozenset({"Подача заявок", "Опубликовано"})
 MAX_BYTES = 10_000_000
+# both portals answer 429 to a brisk scan: one request per 3 s, and a 429 waits 10/30/60 s before
+# the next try; a fourth 429 ends the run (pages already yielded are kept, the run is partial)
+REQUEST_RATE = 1 / 3
+BACKOFF_429 = (10.0, 30.0, 60.0)
 _TOKEN_RE = re.compile(r'name="__RequestVerificationToken"[^>]*value="([^"]+)"')
 
 
@@ -72,11 +77,24 @@ class KeysystemsGridSource(BaseSource):
     NEEDS_TOKEN: bool = False
 
     def __init__(self, client, words: tuple[str, ...] = WORDS, limiter: RateLimiter | None = None,
-                 max_pages: int = MAX_PAGES_PER_WORD) -> None:
+                 max_pages: int = MAX_PAGES_PER_WORD, backoff: tuple[float, ...] = BACKOFF_429,
+                 sleep=asyncio.sleep) -> None:
         self.client = client
         self.words = words
-        self.limiter = limiter or RateLimiter(0.4)
+        self.limiter = limiter or RateLimiter(REQUEST_RATE)
         self.max_pages = max_pages
+        self.backoff = backoff
+        self._sleep = sleep
+
+    async def _polite(self, call):
+        """Run `call()`; on 429 wait out each BACKOFF step and retry, re-raising after the last."""
+        for delay in (*self.backoff, None):
+            try:
+                return await call()
+            except RateLimitError:
+                if delay is None:
+                    raise
+                await self._sleep(delay)
 
     @property
     def notices_url(self) -> str:
@@ -90,8 +108,9 @@ class KeysystemsGridSource(BaseSource):
         headers = {"User-Agent": BROWSER_UA, "Content-Type": "application/json"}
         if self.NEEDS_TOKEN:
             # the GET sets the antiforgery cookie in the client's jar and the page carries the token
-            page = await retrying_get_capped(self.client, self.grid_url, max_bytes=MAX_BYTES, limiter=self.limiter,
-                                             headers={"User-Agent": BROWSER_UA})
+            page = await self._polite(lambda: retrying_get_capped(
+                self.client, self.grid_url, max_bytes=MAX_BYTES, limiter=self.limiter,
+                headers={"User-Agent": BROWSER_UA}))
             headers["RequestVerificationToken"] = extract_token(page.decode("utf-8", "replace"))
         return headers
 
@@ -101,11 +120,11 @@ class KeysystemsGridSource(BaseSource):
         number = 0
         for index in range(start, len(self.words)):
             while True:
-                body = await retrying_request_capped(
+                request = notices_body(self.words[index], self.ROWS, page - 1)
+                body = await self._polite(lambda: retrying_request_capped(
                     self.client, "POST", self.notices_url, max_bytes=MAX_BYTES, limiter=self.limiter,
-                    json=notices_body(self.words[index], self.ROWS, page - 1), headers=headers,
-                    retry_statuses=frozenset(),
-                )
+                    json=request, headers=headers, retry_statuses=frozenset(),  # noqa: B023 - awaited at once
+                ))
                 number += 1
                 more = page < self.max_pages and has_more(body, page - 1, self.ROWS)
                 nxt = {"i": index, "page": page + 1} if more else next_word(index, len(self.words))
