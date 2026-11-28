@@ -233,7 +233,11 @@ async def request_docs_read(deal_id: int, user: str = Depends(auth.require_user)
         raise HTTPException(status_code=404, detail="сделка не найдена")
     if not chain.lot.docs:
         raise HTTPException(status_code=422, detail="у лота нет документов")
-    await docs_read.request_read(session, chain.lot, by=user)
+    try:
+        await docs_read.request_read(session, chain.lot, by=user)
+    except docs_read.ReadRefused as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from None
     await session.commit()
     return await docs_views.docs_read_out(session, chain.lot)
 

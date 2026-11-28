@@ -29,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from mprobot.core import stages
 from mprobot.core.clock import lot_clock
-from mprobot.core.exclusion import waived_codes
+from mprobot.core.exclusion import DISMISS_KEY, waived_codes
 from mprobot.core.score import (
     CRITERIA_CODES,
     FAIL,
@@ -126,9 +126,16 @@ def _set(row: Analysis, **changes: Any) -> None:
     row.result = {**(row.result or {}), **changes}  # a new dict: JSONB change tracking
 
 
+class ReadRefused(Exception):
+    """The read may not be queued (the message is for the manager, HTTP 409)."""
+
+
 async def request_read(session: AsyncSession, lot: Lot, *, by: str | None, now: datetime | None = None
                        ) -> tuple[Analysis, bool]:
-    """Queue a read for `lot` (the caller holds the lot row lock and commits). (request, created)."""
+    """Queue a read for `lot` (the caller holds the lot row lock and commits). (request, created).
+    A lot the manager removed by hand stays removed: ReadRefused (only «Вернуть в сделки» brings it back)."""
+    if lot.stage == stages.EXCLUDED and DISMISS_KEY in (lot.raw or {}):
+        raise ReadRefused("сделка убрана в архив: сначала верните её в сделки")
     now = now or datetime.now(UTC)
     current = await latest_request(session, lot.id)
     if is_open(current, now):
@@ -210,6 +217,6 @@ async def set_lock_timeout(session: AsyncSession, seconds: int = 5) -> None:
     await session.execute(text(f"SET LOCAL lock_timeout = '{int(seconds)}s'"))
 
 
-__all__ = ["OPEN", "REQUEST_TASK", "SKIPPED_NOT_PROMISING", "finish_request", "is_open", "is_promising",
+__all__ = ["OPEN", "REQUEST_TASK", "SKIPPED_NOT_PROMISING", "ReadRefused", "finish_request", "is_open", "is_promising",
            "latest_request", "lot_is_promising", "mark_running", "open_request", "request_read", "run_requested",
            "set_lock_timeout"]

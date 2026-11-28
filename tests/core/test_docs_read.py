@@ -96,6 +96,18 @@ async def test_manager_request_reads_an_unpromising_lot_and_is_finished(db_sessi
     assert created_third and third.id != request.id
 
 
+async def test_a_reread_never_resurrects_a_manually_dismissed_lot(db_session):
+    lot = await _lot(db_session, stage=stages.SCORED, docs=DOCS)
+    lot.raw = {**(lot.raw or {}), "manual_dismiss": {"by": "jury", "reason": "not ours"}}
+    lot.excluded_reason = "убрано вручную"
+    lot.stage = stages.EXCLUDED
+    await db_session.flush()
+    with pytest.raises(docs_read.ReadRefused):
+        await docs_read.request_read(db_session, lot, by="jury")
+    assert lot.stage == stages.EXCLUDED
+    assert await docs_read.latest_request(db_session, lot.id) is None
+
+
 async def test_a_stale_running_read_does_not_block_a_new_one(db_session):
     lot = await _lot(db_session, stage=stages.SCORED, docs=DOCS)
     long_ago = datetime.now(UTC) - docs_read.STALE_AFTER - timedelta(minutes=1)
