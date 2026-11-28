@@ -76,9 +76,12 @@ async def send_with_files(settings: Settings, html_text: str, files: Sequence[Fi
     -> sendDocument, an album needs 2..10). No files -> a plain HTML message; a caption over the Telegram limit -> the
     message, then the files.
     A retry after the separate text went out but the upload failed: pass `text_sent` (that message id) and the text is
-    not sent again; `on_text(message_id)` is awaited right after the text is sent, so the caller can record it.
+    not sent again (no files now on such a retry -> TelegramError, a failed attempt); `on_text(message_id)` is
+    awaited right after the text is sent, so the caller can record it.
     Returns the id of the first message sent."""
     files = list(files)[:MAX_GROUP]
+    if not files and text_sent is not None:  # the text is out, its files are gone now: never resend, retry later
+        raise TelegramError("files unavailable for the retry")
     if not files:
         return await send_message(settings, html_text, html=True, client=client)
     first = None

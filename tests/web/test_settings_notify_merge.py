@@ -81,7 +81,7 @@ async def test_a_cell_patch_over_a_corrupt_nested_value_still_lands(session_fact
         await runtime_settings.save(s, SettingsIn.model_validate({"notify": {"instant": {"email": True}}}))
     async with session_factory() as s:
         raw = await s.scalar(text("select value from settings where key = 'notify'"))
-    assert raw == {"instant": {"email": True}, "min_fit": 5}
+    assert raw == {"instant": {"email": True}, "email": True, "min_fit": 5}
 
 
 async def test_a_corrupt_stored_row_is_replaced_by_the_patch(session_factory):
@@ -91,3 +91,18 @@ async def test_a_corrupt_stored_row_is_replaced_by_the_patch(session_factory):
         await runtime_settings.save(s, SettingsIn(notify=NotifySettings(min_fit=3)))
     async with session_factory() as s:
         assert (await prefs.stored(s)).min_fit == 3
+
+
+async def test_a_cell_save_turns_its_channel_master_on_and_only_the_cells_sent_decide(session_factory):
+    # an old row: Telegram off, no matrix (instant.telegram defaults to true); the UI ticks only Telegram reports and
+    # sends the other Telegram cell explicitly false
+    async with session_factory() as s, s.begin():
+        s.add(Setting(key=prefs.KEY, value={"telegram": False, "email": True}))
+    async with session_factory() as s, s.begin():
+        await runtime_settings.save(s, SettingsIn.model_validate({"notify": {"report": {"telegram": True},
+                                                                             "instant": {"telegram": False}}}))
+    async with session_factory() as s:
+        got = await prefs.stored(s)
+    assert got.telegram is True
+    assert (prefs.report_telegram(got), prefs.instant_telegram(got)) == (True, False)
+    assert (prefs.report_email(got), prefs.instant_email(got)) == (True, False)  # e-mail untouched

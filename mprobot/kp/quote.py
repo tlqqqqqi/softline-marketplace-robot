@@ -361,25 +361,35 @@ def _rub(lot: Lot) -> bool:
 
 
 async def current_cost(session: AsyncSession, settings: Settings, lines: list[LineInput]) -> Decimal | None:
-    """Our cost ex VAT for these lines now: each line's catalog price snapshot (not the manager price) minus
-    the vendor's discount, by `core.margin.price_line`; None when some line lacks a price, qty or VAT basis."""
+    """Our cost ex VAT for these lines now: each line's CURRENT catalog price (the store SKU as it is now, not
+    the price saved on the line, nor the manager price) minus the vendor's discount, by `core.margin.price_line`;
+    a line without an offer keeps its saved snapshot. None when some line lacks a price, qty or VAT basis, or its
+    offer has left the catalog."""
     from mprobot.core.margin import Offer
     from mprobot.core.margin import price_line as cost_line
     from mprobot.core.rule_config import load_rule_config
 
-    if not lines or any(ln.catalog_price is None or ln.catalog_price <= 0 or ln.qty is None or ln.qty <= 0
-                        or ln.vat is None or (ln.vat != 0 and ln.price_includes_vat is None) for ln in lines):
+    if not lines:
         return None
     ids = {ln.offer_id for ln in lines if ln.offer_id}
-    vendors = dict((await session.execute(
-        select(CatalogSku.offer_id, CatalogSku.vendor).where(CatalogSku.offer_id.in_(ids))
-    )).all()) if ids else {}
+    skus = {row[0]: row for row in (await session.execute(
+        select(CatalogSku.offer_id, CatalogSku.vendor, CatalogSku.price, CatalogSku.vat,
+               CatalogSku.price_includes_vat).where(CatalogSku.offer_id.in_(ids))
+    )).all()} if ids else {}
     cfg = await load_rule_config(session, settings)
     total = ZERO
     for ln in lines:
-        vendor = vendors.get(ln.offer_id)
-        offer = Offer(offer_id=ln.offer_id or "", vendor=vendor, price=ln.catalog_price, vat=ln.vat,
-                      price_includes_vat=True if ln.vat == 0 else ln.price_includes_vat)
+        if ln.offer_id:
+            if ln.offer_id not in skus:
+                return None
+            _, vendor, price, vat, includes = skus[ln.offer_id]
+        else:
+            vendor, price, vat, includes = None, ln.catalog_price, ln.vat, ln.price_includes_vat
+        if price is None or price <= 0 or ln.qty is None or ln.qty <= 0 or vat is None or (
+                vat != 0 and includes is None):
+            return None
+        offer = Offer(offer_id=ln.offer_id or "", vendor=vendor, price=price, vat=vat,
+                      price_includes_vat=True if vat == 0 else includes)
         total += cost_line(ln.qty, offer, cfg.discount_for(vendor)).cost_ex_vat
     return total
 

@@ -158,7 +158,8 @@ async def kp_bundle(session: AsyncSession, settings: Settings,
 
     Only the deal's newest ISSUED quote built from the lot's current version (`lot_hash == content_hash`) is
     attached; a stale, draft or superseded КП never is: the deal gets the note «КП обновляется» instead. A deal held
-    back (КП updating, or a file over the size budget) should not count as delivered by a report."""
+    back (КП updating, a file that cannot be read, or one over the size budget) should not count as delivered by a
+    report."""
     out, skipped, held, used = [], [], set(), 0
     for lot, deal in pairs:
         label, number = platform_label(lot)
@@ -184,8 +185,9 @@ async def kp_bundle(session: AsyncSession, settings: Settings,
                 continue
             try:
                 content = path.read_bytes()
-            except OSError:
+            except OSError:  # maybe temporary: the deal stays new, its КП goes in a later report
                 skipped.append(f"{name} (файл не найден)")
+                held.add(deal.id)
                 continue
             if used + len(content) > ATTACH_BUDGET:
                 skipped.append(f"{name} (превышен размер письма)")
