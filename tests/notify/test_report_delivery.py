@@ -164,6 +164,27 @@ async def test_an_unreadable_kp_file_holds_the_deal_back(session_factory, smtp_s
     assert rows and all(r.payload.get("deal_ids") == [] for r in rows), [(r.event, r.payload) for r in rows]
 
 
+@respx.mock
+async def test_instant_retry_with_the_kp_gone_does_not_resend_the_text(session_factory, smtp_server, tmp_path, seed):
+    msg = respx.post(TG + "sendMessage").mock(return_value=httpx.Response(
+        200, json={"ok": True, "result": {"message_id": 3}}))
+    doc = respx.post(TG + "sendDocument").mock(return_value=httpx.Response(502, json={"ok": False}))
+    await _store(session_factory, {"instant": {"telegram": True, "email": False}})
+    lot_id, deal_id = await seed(ext="G-1", met=5, kp_files={"pdf": b"%PDF-g1"})
+    async with session_factory() as session, session.begin():  # a text over the caption limit
+        await session.execute(update(Deal).where(Deal.id == deal_id).values(reason="причина " * 200))
+    s = _settings(smtp_server, tmp_path)
+    await _notify(session_factory, s)
+    assert msg.call_count == 1 and doc.call_count == 1
+    (tmp_path / "kp" / "G-1.pdf").unlink()  # the КП is unavailable on the retry
+    doc.mock(return_value=OK)
+    await _notify(session_factory, s)
+    assert msg.call_count == 1 and doc.call_count == 1  # the text is not sent again
+    assert await _stage(session_factory, lot_id) == stages.KP_READY  # a failed attempt: retried later
+    [row] = [r for r in await _rows(session_factory) if r.channel == "telegram"]
+    assert row.status != "sent"
+
+
 def test_report_caption_lists_skipped_files_within_the_limit():
     from mprobot.config import Settings
     from tests.notify.test_channels import _lot
