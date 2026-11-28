@@ -10,6 +10,7 @@ Conventions:
 
 Endpoints: GET /api/deals?min_fit= -> DealList; GET /api/deals/{id} -> DealDetail;
 GET /api/excluded?category= -> ExcludedList; POST /api/lots/{id}/restore -> RestoreOut;
+POST /api/deals/{id}/dismiss (DismissIn) -> DismissOut;
 GET /api/stats -> Stats; GET /api/platforms -> list[PlatformOut];
 PATCH /api/deals/{id}/prices (PriceEdit) and PATCH /api/deals/{id}/lines/{line_id} (LinePriceEdit) -> QuoteOut;
 POST /api/deals/{id}/kp -> KpRequestOut; GET/POST /api/deals/{id}/read-docs -> DocsReadOut;
@@ -31,7 +32,7 @@ from mprobot.notify.prefs import NotifySettings
 CheckState = Literal["pass", "fail", "unknown"]
 KpStatus = Literal["none", "pending", "ready", "stale", "failed"]
 DealStatus = Literal["new", "viewed", "submitted", "dismissed"]
-ExclusionCategory = Literal["nmc", "deadline", "not_software", "tender", "msp", "other"]
+ExclusionCategory = Literal["nmc", "deadline", "not_software", "tender", "msp", "manual", "other"]
 
 
 class _Model(BaseModel):
@@ -262,6 +263,22 @@ class RestoreOut(_Model):
     stage: str
     deal_id: int | None  # the existing deal, if the lot had one
     restored: bool  # False = it was already restored (idempotent repeat)
+
+
+class DismissIn(_Model):
+    """POST /api/deals/{id}/dismiss («Убрать в архив»): the reason (`mprobot.core.exclusion.DISMISS_REASONS`)
+    and an optional short note."""
+
+    reason: Literal["not_ours", "no_time", "unprofitable", "other"]
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
+
+
+class DismissOut(_Model):
+    """The lot is in the archive under «Убрано вручную»; POST /api/lots/{lot_id}/restore brings it back."""
+
+    lot_id: int
+    deal_id: int
+    dismissed: bool  # False = it was already in the archive (repeat or excluded before)
 
 
 class FunnelOut(_Model):
@@ -512,9 +529,24 @@ class DocSummaryOut(_Model):
     summary: str
 
 
+class ConditionFlagOut(_Model):
+    """One chip of «Дополнительные условия» (`mprobot.core.deal_flags`): the lot card says it (`source` card),
+    a read document says it in a verbatim quote (`source` docs), or nobody does (`state` unknown, «не раскрыто»)."""
+
+    key: Literal["delivery_included", "no_counter_terms", "extra_requirements"]
+    label: str  # «Доставка включена», «Без встречных условий», «Дополнительные требования»
+    hint: str  # tooltip: what «да» means
+    state: Literal["yes", "no", "unknown"]
+    source: Literal["card", "docs"] | None = None
+    quote: str | None = None
+    source_name: str | None = None
+    source_url: str | None = None
+
+
 class ExtraConditionsOut(_Model):
     """DealDetail.extra_conditions: the deal page «Дополнительные условия» block. Not part of the daily mail."""
 
+    flags: list[ConditionFlagOut] = Field(default_factory=list)  # always the three chips once built
     conditions: list[ConditionOut] = Field(default_factory=list)
     doc_summaries: list[DocSummaryOut] = Field(default_factory=list)
 

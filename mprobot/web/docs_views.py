@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from mprobot.core import docs_read
+from mprobot.core import deal_flags, docs_read
 from mprobot.core.docs_text import doc_error_label
 from mprobot.core.text_parts import dedupe_parts
 from mprobot.db.models import Analysis, Lot
@@ -164,4 +164,7 @@ async def extra_conditions_out(session: AsyncSession, lot: Lot) -> S.ExtraCondit
     summaries = [S.DocSummaryOut(name=_str(x.get("name")) or "документ", url=_str(x.get("url")), summary=summary)
                  for x in result.get("doc_summaries") or []
                  if isinstance(x, dict) and (summary := _str(x.get("summary")))]
-    return S.ExtraConditionsOut(conditions=conditions, doc_summaries=summaries)
+    flags = [S.ConditionFlagOut(key=f.key, label=f.label, hint=f.hint, state=f.state, source=f.source,
+                                quote=f.quote, source_name=f.source_name, source_url=f.source_url)
+             for f in deal_flags.derive(lot.raw, result)]
+    return S.ExtraConditionsOut(flags=flags, conditions=conditions, doc_summaries=summaries)

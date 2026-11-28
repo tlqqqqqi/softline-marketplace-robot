@@ -151,6 +151,31 @@ def test_attachments_become_doc_refs_on_trusted_hosts_only():
     assert lot.raw["card_facts"]["tz_complexity"] is None  # a ТЗ file exists: the documents decide
 
 
+def test_card_conditions_from_the_need_flags():
+    lot = sb.lot_from_need(_need("need-43005583.html"), None, platform="utp_sbast")
+    cc = lot.raw["card_conditions"]
+    assert cc["delivery_included"]["value"] is True  # delivery_type «delivery»: the supplier delivers
+    assert cc["no_counter_terms"]["value"] is False  # allowed_customer_condition_only false
+    assert cc["extra_requirements"]["value"] is False  # has_additional_requirements false
+    assert all(v["quote"] for v in cc.values())
+
+
+def test_card_conditions_pickup_customer_terms_only_and_extra_requirements_text():
+    need = _need("need-43005583.html")
+    need["need_condition"].update(delivery_type="pickup", allowed_customer_condition_only=True,
+                                  has_additional_requirements=True,
+                                  additional_requirements="Нужна установка у заказчика")
+    cc = sb.lot_from_need(need, None, platform="utp_sbast").raw["card_conditions"]
+    assert cc["delivery_included"]["value"] is False
+    assert cc["no_counter_terms"]["value"] is True
+    assert cc["extra_requirements"] == {"value": True, "quote": "Нужна установка у заказчика"}
+
+
+def test_card_conditions_absent_flags_stay_unknown():
+    need = {"id": NEED_43, "name": "Лицензии", "need_condition": {}}
+    assert sb.lot_from_need(need, None, platform="utp_sbast").raw["card_conditions"] == {}
+
+
 def test_descriptor_allows_sberb2b_over_ru_transport():
     assert DESCRIPTOR.transport == "ru" and "sberb2b.ru" in DESCRIPTOR.allowlist
     assert UtpSbastSource.supports_card is True

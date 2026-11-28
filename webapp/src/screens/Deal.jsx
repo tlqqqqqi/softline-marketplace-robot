@@ -5,6 +5,7 @@ import { UNKNOWN, countdown, money, mskTime, pct, prettyQuote, qty, sameText, ur
 import { Chip, ExtLink, FitBadge, Loadable, Section, StateChip, useLoad } from "../app/ui.jsx";
 import { DealConditions } from "./DealConditions.jsx";
 import { DealDocs } from "./DealDocs.jsx";
+import { DismissDeal, RestoreDeal } from "./DismissDeal.jsx";
 import { Kp } from "./DealKp.jsx";
 
 // a price-on-request family has a placeholder article, not one to show
@@ -265,6 +266,9 @@ export function Deal({ pollMs = 3000, pollLimit = 40, readOnly = false, load = a
       {d.review_required && <Chip>нужна проверка менеджера</Chip>}
     </p>
     {d.reason && <p className="reason">{d.reason}</p>}
+    {!readOnly && (d.stage === "excluded"
+      ? <RestoreDeal lotId={d.lot_id} onDone={state.reload} />
+      : <DismissDeal dealId={d.id} onDone={state.reload} />)}
     {err && <div role="alert" className="error">{err}</div>}
     <div className="grid">
       <div className="col">

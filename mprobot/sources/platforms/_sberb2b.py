@@ -227,6 +227,27 @@ def _items(goods: list[dict] | None, need: dict) -> tuple[list[LotItem], list[di
     return items, notes
 
 
+def card_conditions(nc: dict) -> dict[str, dict]:
+    """The «Дополнительные условия» chips the need card states (`mprobot.core.deal_flags`): delivery by the supplier
+    (delivery_type delivery / pickup), customer terms only (allowed_customer_condition_only) and additional
+    requirements (has_additional_requirements + its text). A flag the card does not carry is left out."""
+    out: dict[str, dict] = {}
+    kind = _s(nc.get("delivery_type"))
+    if kind in ("delivery", "pickup"):
+        out["delivery_included"] = {"value": kind == "delivery", "quote": "способ получения: " + (
+            "доставка поставщиком" if kind == "delivery" else "самовывоз")}
+    only = nc.get("allowed_customer_condition_only")
+    if isinstance(only, bool):
+        out["no_counter_terms"] = {"value": only, "quote": "только условия заказчика" if only
+                                   else "встречные условия поставщика допускаются"}
+    extra = nc.get("has_additional_requirements")
+    if isinstance(extra, bool):
+        text = _s(nc.get("additional_requirements"))
+        out["extra_requirements"] = {"value": extra, "quote": (text[:500] if text else "дополнительные требования")
+                                     if extra else "дополнительных требований нет"}
+    return out
+
+
 MSP_KEYS = ("is_smp", "isSmp", "is_msp", "msp_only", "only_smp", "smp_only")
 
 
@@ -298,7 +319,7 @@ def lot_from_need(need: dict, goods: list[dict] | None, *, platform: str) -> Lot
         "feed": "sberb2b", "feed_title": "СберB2B", "number": need.get("number"), "card_status": need.get("status"),
         "public_status": need.get("public_request_status"), "state": need.get("state"), "law": law,
         "need_condition_id": nc.get("id"), "categories": categories, "goods": goods_notes,
-        "card_facts": facts,
+        "card_facts": facts, "card_conditions": card_conditions(nc),
     }
     msp_only = card_msp_only(need)
     if msp_only is not None:

@@ -41,7 +41,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from mprobot.catalog.tier import is_tier_match
 from mprobot.core import stages
 from mprobot.core.clock import lot_clock
-from mprobot.core.exclusion import waived_codes
+from mprobot.core.exclusion import dismissed_reason, waived_codes
 from mprobot.core.margin import Offer, vendor_vat_from_rows
 from mprobot.core.prefilter import prefilter
 from mprobot.core.rule_config import load_rule_config
@@ -66,6 +66,9 @@ def _clocks(lot: Lot, now: datetime | None) -> tuple[datetime, datetime]:
 
 async def prefilter_stage(session: AsyncSession, lot: Lot, settings, now: datetime | None = None) -> None:
     now, stamp = _clocks(lot, now)
+    if (manual := dismissed_reason(lot.raw)) is not None:  # removed by hand: a new card version keeps it out
+        await _exclude(session, lot, manual, stamp)
+        return
     cfg = await load_rule_config(session, settings)
     result = prefilter(LotView.from_row(lot, await _items(session, lot)), now, cfg, waived=waived_codes(lot.raw))
     lot.hard_checks = result.hard_checks

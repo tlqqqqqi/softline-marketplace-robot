@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route } from "react-router";
 import { mockFetch } from "../test/fetchMock.js";
@@ -125,6 +125,20 @@ describe("Сделки", () => {
     await user.click(more);
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText(/Dr.Web/)).toBeInTheDocument();
+  });
+
+  it("removes a deal from the list with «Убрать в архив»", async () => {
+    const { calls } = mockFetch({ "GET /api/deals": { body: deals },
+      "POST /api/deals/1/dismiss": { body: { lot_id: 1, deal_id: 1, dismissed: true } } });
+    const user = userEvent.setup();
+    mount();
+    const row = (await screen.findByText(/Kaspersky Endpoint Security/)).closest("tr");
+    await user.click(within(row).getByRole("button", { name: "Убрать в архив" }));
+    await user.selectOptions(within(row).getByRole("combobox", { name: "Причина" }), "Не наш профиль");
+    await user.click(within(row).getByRole("button", { name: "Убрать" }));
+    expect(calls.filter((c) => c.method === "POST").map((c) => [c.path, c.body])).toEqual([["/api/deals/1/dismiss", { reason: "not_ours" }]]);
+    await waitFor(() => expect(screen.queryByText(/Kaspersky Endpoint Security/)).toBeNull());
     expect(screen.getByText(/Dr.Web/)).toBeInTheDocument();
   });
 

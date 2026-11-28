@@ -29,6 +29,23 @@ describe("Дополнительные условия", () => {
     expect(within(block).getByText(/особых условий не найдено/)).toBeInTheDocument();
   });
 
+  it("shows the three chips with да / нет / ? and a tooltip with the evidence", () => {
+    const flags = [
+      { key: "delivery_included", label: "Доставка включена", hint: "Цена КП должна включать доставку.", state: "yes", source: "docs", quote: "Цена включает стоимость доставки", source_name: "Договор.docx", source_url: null },
+      { key: "no_counter_terms", label: "Без встречных условий", hint: "Только условия заказчика.", state: "no", source: "card", quote: "встречные условия поставщика допускаются", source_name: null, source_url: null },
+      { key: "extra_requirements", label: "Дополнительные требования", hint: "Требования сверх позиций.", state: "unknown", source: null, quote: null, source_name: null, source_url: null },
+    ];
+    render(<DealConditions extra={{ flags, conditions: [], doc_summaries: [] }} />);
+    const row = screen.getByRole("list", { name: "Ключевые условия" });
+    const items = within(row).getAllByRole("listitem");
+    expect(items.map((li) => li.textContent)).toEqual(["Доставка включена: да", "Без встречных условий: нет", "Дополнительные требования: ?"]);
+    expect(items[0]).toHaveAttribute("title", expect.stringContaining("Цена включает стоимость доставки"));
+    expect(items[0]).toHaveAttribute("title", expect.stringContaining("Договор.docx"));
+    expect(items[1]).toHaveAttribute("title", expect.stringContaining("карточка лота"));
+    expect(items[2]).toHaveAttribute("title", expect.stringContaining("не раскрыто"));
+    expect(within(items[2]).getByText("?")).toHaveAttribute("aria-label", "не раскрыто");
+  });
+
   it("renders for an older API answer without the field", () => {
     render(<DealConditions extra={undefined} />);
     expect(screen.getByRole("region", { name: "Дополнительные условия" })).toBeInTheDocument();

@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router";
 import { api } from "../app/api.js";
 import { countdown, money, urgency } from "../app/format.js";
 import { Chip, Loadable, useLoad } from "../app/ui.jsx";
+import { DismissDeal } from "./DismissDeal.jsx";
 import { FitPopover, HowWeScore } from "./FitExplain.jsx";
 
 const SCORES = [5, 4, 3, 2, 1, 0];
@@ -55,6 +56,7 @@ export function Deals() {
             <div className="muted"><span>{d.customer_name ?? "не раскрыто"}</span>{d.region && <span> · {d.region}</span>}</div>
             {d.retro && <Chip kind="retro">ретро</Chip>}
             {d.review_required && <Chip>проверить</Chip>}
+            <DismissDeal dealId={d.id} onDone={() => state.setData({ ...data, items: data.items.filter((x) => x.id !== d.id), total: data.total - 1 })} />
           </td>
           <td data-label="НМЦ" className="num">{money(d.nmc, d.currency)}</td>
           <td data-label="До дедлайна" className={"t-" + urgency(d.hours_left)}>{countdown(d.hours_left)}</td>

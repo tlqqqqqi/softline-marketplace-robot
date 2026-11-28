@@ -275,10 +275,12 @@ async def enrich_cards(
 
 
 def _keep_manual(old: dict | None, new: dict | None) -> dict:
-    """A fresh raw keeps the manager's «вернуть в сделки» override (`exclusion.RESTORE_KEY`)."""
+    """A fresh raw keeps the manager's «вернуть в сделки» override and «убрать в архив» removal
+    (`exclusion.RESTORE_KEY`, `exclusion.DISMISS_KEY`)."""
     out = dict(new or {})
-    if isinstance(old, dict) and "manual_restore" in old:
-        out["manual_restore"] = old["manual_restore"]
+    for key in ("manual_restore", "manual_dismiss"):
+        if isinstance(old, dict) and key in old:
+            out[key] = old[key]
     return out
 
 

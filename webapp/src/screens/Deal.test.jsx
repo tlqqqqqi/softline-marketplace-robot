@@ -245,4 +245,22 @@ describe("Сделка", () => {
     expect(screen.queryByText(/ON-REQUEST-/)).not.toBeInTheDocument();
     expect(screen.queryByText(/не раскрыто \(не раскрыто\)/)).not.toBeInTheDocument();
   });
+
+  it("archives a live deal by hand and offers to bring it back", async () => {
+    let archived = false;
+    const { calls } = mockFetch({
+      "GET /api/deals/1": () => ({ body: archived ? { ...detail, stage: "excluded", reason: "исключено: Убрано вручную: Не успеваем" } : detail }),
+      "POST /api/deals/1/dismiss": () => { archived = true; return { body: { lot_id: detail.lot_id, deal_id: 1, dismissed: true } }; },
+      ["POST /api/lots/" + detail.lot_id + "/restore"]: () => { archived = false; return { body: { lot_id: detail.lot_id, stage: "matched", deal_id: 1, restored: true } }; },
+    });
+    const user = userEvent.setup();
+    mount();
+    await user.click(await screen.findByRole("button", { name: "Убрать в архив" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Причина" }), "Не успеваем");
+    await user.click(screen.getByRole("button", { name: "Убрать" }));
+    expect(await screen.findByText(/Сделка в архиве/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Вернуть в сделки" }));
+    expect(await screen.findByRole("button", { name: "Убрать в архив" })).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual(["/api/deals/1/dismiss", "/api/lots/" + detail.lot_id + "/restore"]);
+  });
 });

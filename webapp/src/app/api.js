@@ -39,6 +39,8 @@ export const api = {
   buildKp: (id) => request("POST", "/api/deals/" + id + "/kp"),
   excluded: (category) => request("GET", "/api/excluded" + (category ? "?category=" + encodeURIComponent(category) : "")),
   restoreLot: (lotId) => request("POST", "/api/lots/" + lotId + "/restore"),
+  // body: { reason: "not_ours" | "no_time" | "unprofitable" | "other", note? } -> «Убрано вручную» in the archive
+  dismissDeal: (id, body) => request("POST", "/api/deals/" + id + "/dismiss", { body }),
   stats: () => request("GET", "/api/stats"),
   platforms: () => request("GET", "/api/platforms"),
   settings: () => request("GET", "/api/settings"),

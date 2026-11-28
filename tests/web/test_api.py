@@ -176,7 +176,7 @@ async def test_excluded(ctx):
     assert body.total == 1 and body.items[0].lot_id == sd.excluded_lot and body.items[0].reason == "H1: не ПО"
     assert body.items[0].category == "not_software" and body.items[0].category_label == "Не ПО"
     counts = {c.key: c.count for c in body.categories}
-    assert list(counts) == ["nmc", "deadline", "not_software", "tender", "msp", "other"]
+    assert list(counts) == ["nmc", "deadline", "not_software", "tender", "msp", "manual", "other"]
     assert counts["not_software"] == 1 and sum(counts.values()) == 1
 
 

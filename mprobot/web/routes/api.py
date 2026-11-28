@@ -288,6 +288,24 @@ async def restore_lot(lot_id: int, user: str = Depends(auth.require_user),
                         restored=restored)
 
 
+@private.post("/deals/{deal_id}/dismiss", response_model=S.DismissOut)
+async def dismiss_deal(deal_id: int, body: S.DismissIn, user: str = Depends(auth.require_user),
+                       session: AsyncSession = Depends(get_session)) -> S.DismissOut:
+    """«Убрать в архив»: the deal's lot goes to the archive under «Убрано вручную» with the reason, who and when
+    (`exclusion.dismiss_lot`); «Вернуть в сделки» (restore) undoes it. A repeat answers dismissed=False."""
+    await docs_read.set_lock_timeout(session)
+    try:
+        chain = await lock_lot_chain(session, deal_id=deal_id)  # the worker may hold the lot in a stage
+    except DBAPIError:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail="лот сейчас обрабатывается, повторите через минуту") from None
+    if chain is None:
+        raise HTTPException(status_code=404, detail="сделка не найдена")
+    dismissed = await exclusion.dismiss_lot(session, chain.lot, by=user, reason=body.reason, note=body.note)
+    await session.commit()
+    return S.DismissOut(lot_id=chain.lot.id, deal_id=deal_id, dismissed=dismissed)
+
+
 @private.get("/stats", response_model=S.Stats)
 async def stats(request: Request, session: AsyncSession = Depends(get_session)) -> S.Stats:
     return await views.stats(session, await _threshold(session, request))

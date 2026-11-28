@@ -63,3 +63,25 @@ async def test_read_documents_add_quoted_conditions_and_summaries(ctx):  # noqa:
         ("docs", "Пени 0,1% в день за просрочку", "пени 0,1%", "Договор.docx")]
     assert [(s.name, s.summary) for s in x.doc_summaries] == [
         ("Договор.docx", "Проект договора поставки: пени за просрочку.")]
+
+
+async def test_condition_flags_from_the_card_and_the_documents(ctx):  # noqa: F811
+    client, _, sd, sf = ctx
+    x = (await _detail(client, sd.top_deal)).extra_conditions
+    assert [(f.key, f.state) for f in x.flags] == [
+        ("delivery_included", "unknown"), ("no_counter_terms", "unknown"), ("extra_requirements", "unknown")]
+    async with sf() as s, s.begin():
+        lot = await s.get(Lot, sd.top_lot)
+        lot.raw = {**(lot.raw or {}), "card_conditions": {"no_counter_terms": {"value": True,
+                                                                               "quote": "только условия заказчика"}}}
+        s.add(Analysis(lot_id=lot.id, task="read_docs", prompt_version="read_docs_v2", lot_hash=lot.content_hash,
+                       result={"status": "ok", "facts": {}, "docs": [],
+                               "conditions": [{"text": "Доставка за счёт поставщика",
+                                               "quote": "Цена включает стоимость доставки",
+                                               "name": "Договор.docx", "url": "https://fixture.example/d"}]}))
+    flags = {f.key: f for f in (await _detail(client, sd.top_deal)).extra_conditions.flags}
+    assert (flags["delivery_included"].state, flags["delivery_included"].source) == ("yes", "docs")
+    assert flags["delivery_included"].quote == "Цена включает стоимость доставки"
+    assert flags["delivery_included"].source_name == "Договор.docx"
+    assert (flags["no_counter_terms"].state, flags["no_counter_terms"].source) == ("yes", "card")
+    assert flags["extra_requirements"].state == "unknown" and flags["extra_requirements"].hint

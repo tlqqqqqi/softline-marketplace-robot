@@ -43,7 +43,8 @@ def test_category_from_real_reasons(reason, hard, expected):
 
 def test_categories_have_the_archive_labels_in_order():
     assert [c.label for c in CATEGORIES] == [
-        "НМЦ больше лимита", "Дедлайн / не успеваем", "Не ПО", "Конкурс, не КП", "Только МСП", "Другое"]
+        "НМЦ больше лимита", "Дедлайн / не успеваем", "Не ПО", "Конкурс, не КП", "Только МСП", "Убрано вручную",
+        "Другое"]
 
 
 def _view(**kw) -> LotView:
@@ -135,6 +136,38 @@ async def test_restore_goes_to_score_when_the_lot_was_matched(db_session):
     await db_session.flush()
     await restore_lot(db_session, lot, by="jury", now=NOW)
     assert lot.stage == stages.MATCHED and lot.raw["manual_restore"]["codes"] == ["H4"]
+
+
+def test_manual_removal_category_wins_over_old_hard_fails():
+    assert category("Убрано вручную: Не наш профиль - только МСП", {"H2": "fail"}) == "manual"
+
+
+async def test_dismiss_then_restore_keeps_earlier_waivers_and_adds_none(db_session):
+    from mprobot.core.exclusion import dismiss_lot
+
+    lot = await _lot(db_session)
+    lot.stage, lot.hard_checks = stages.SCORED, {"H2": "fail", "H4": "fail", "_manual": ["H2"]}
+    lot.raw = {**lot.raw, "manual_restore": {"by": "jury", "at": NOW.isoformat(), "reason": "x", "codes": ["H2"]}}
+    await db_session.flush()
+    assert await dismiss_lot(db_session, lot, by="jury", reason="not_ours", note=None, now=NOW) is True
+    assert lot.stage == stages.EXCLUDED and lot.excluded_reason == "Убрано вручную: Не наш профиль"
+    assert category(lot.excluded_reason, lot.hard_checks) == "manual"
+    assert await dismiss_lot(db_session, lot, by="jury", reason="other", note=None, now=NOW) is False
+    assert await restore_lot(db_session, lot, by="jury", now=NOW) is True
+    assert lot.raw["manual_restore"]["codes"] == ["H2"] and "manual_dismiss" not in lot.raw
+
+
+async def test_a_dismissed_lot_stays_dismissed_when_its_card_changes(db_session):
+    from mprobot.core.exclusion import dismiss_lot
+    from mprobot.core.stage_rules import prefilter_stage
+
+    lot = await _lot(db_session)
+    lot.nmc = D("100000.00")
+    lot.stage = stages.SCORED
+    await dismiss_lot(db_session, lot, by="jury", reason="no_time", note="горит", now=NOW)
+    lot.stage, lot.excluded_reason = stages.COLLECTED, None  # the collector saw a new card version
+    await prefilter_stage(db_session, lot, Settings(_env_file=None), now=NOW)
+    assert lot.stage == stages.EXCLUDED and lot.excluded_reason == "Убрано вручную: Не успеваем - горит"
 
 
 async def test_restore_without_hard_checks_uses_the_reason_category(db_session):
