@@ -10,6 +10,12 @@
 ![E-mail](https://img.shields.io/badge/e--mail-Excel_%2B_КП-c98a00?style=flat-square&logo=gmail&logoColor=white)
 ![Telegram](https://img.shields.io/badge/Telegram-новые_сделки-26A5E4?style=flat-square&logo=telegram&logoColor=white)
 
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1?style=flat-square&logo=postgresql&logoColor=white)
+![React](https://img.shields.io/badge/React-61DAFB?style=flat-square&logo=react&logoColor=black)
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
+
 <a href="https://softline.artsch.dev"><img alt="Открыть стенд" src="https://img.shields.io/badge/Открыть_стенд-softline.artsch.dev-2f8f4e?style=for-the-badge" height="40"></a>
 
 [Пример КП (PDF)](examples/kp-sberb2b-43005583.pdf) · [Пример КП (DOCX)](examples/kp-sberb2b-43005583.docx) ·
@@ -20,12 +26,12 @@
 
 </div>
 
-Менеджеры маркетплейсов ищут запросы на ПО вручную: по 2-4 часа в неделю на каждую площадку, и до 70 %
+Менеджеры маркетплейсов ищут запросы на ПО вручную. На каждую площадку уходит 2-4 часа в неделю, и до 70 %
 подходящих сделок проходит мимо. Робот делает эту работу сам. Он собирает новые закупки, отбрасывает
 неподходящие, оценивает остальные, подбирает позиции из каталога магазина и готовит КП по шаблону компании.
 Менеджеру остаётся проверить и подать.
 
-Вход на стенд по логину и паролю из формы заявки.
+Логин и пароль для входа на стенд указаны в форме заявки.
 
 ## Было и стало
 
@@ -74,8 +80,11 @@ flowchart LR
 в карточке написано «не раскрыто», и оценка его не засчитывает.
 
 В настройках менеджер задаёт порог оценки для списка и уведомлений, скидки вендоров, получателей писем,
-расписание рассылки, тихие часы и выходные. Неподходящие закупки лежат в архиве с причиной, любую можно
-вернуть в работу.
+расписание рассылки, тихие часы и выходные. Письмо приходит раз в день, каждые несколько часов или в заданное
+время. Неподходящие закупки лежат в архиве с причиной. Любую из них можно вернуть в работу, а лишнюю сделку
+убрать в архив одной кнопкой.
+
+Робот не входит на площадки под учётной записью и не обходит капчу: он читает только открытые данные.
 
 ## Площадки
 
