@@ -63,6 +63,20 @@ describe("Настройки", () => {
       expect(await screen.findByLabelText("Скидка Astra, %")).toHaveValue("12.5");
     });
 
+    it("adding an existing vendor updates its shown value, so «Сохранить» never writes the old one back", async () => {
+      const { calls } = mockFetch({ "GET /api/settings": { body }, "PUT /api/settings": echo(body) });
+      const user = userEvent.setup();
+      at("/settings/vendors");
+      await user.type(await screen.findByLabelText("Новый вендор"), "Kaspersky");
+      await user.type(screen.getByLabelText("Скидка нового вендора, %"), "20");
+      await user.click(screen.getByRole("button", { name: "Добавить" }));
+      expect(await screen.findByLabelText("Скидка Kaspersky, %")).toHaveValue("20");
+      await user.clear(screen.getByLabelText("Скидка Dr.Web, %"));
+      await user.type(screen.getByLabelText("Скидка Dr.Web, %"), "11");
+      await user.click(screen.getByRole("button", { name: "Сохранить" }));
+      expect(puts(calls).at(-1)).toEqual({ vendor_discounts: { Kaspersky: "20", "Dr.Web": "11" } });
+    });
+
     it("removes a vendor and saves at once", async () => {
       const { calls } = mockFetch({ "GET /api/settings": { body }, "PUT /api/settings": echo(body) });
       const user = userEvent.setup();
