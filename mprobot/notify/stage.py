@@ -20,7 +20,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from urllib.parse import urlsplit
 
-from sqlalchemy import or_, select
+from sqlalchemy import String, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.config import Settings
@@ -216,8 +216,9 @@ async def sweep(sf, settings: Settings, *, now: datetime | None = None, limit: i
     `handle` (min_fit, retro / dismissed / passed deadline never, quiet hours); a deal with a sent or exhausted
     qualification row on any channel is skipped, and the per-channel claim keys are the same, so nothing goes out
     twice. Returns the ids of the deals handled this tick."""
-    from mprobot.notify import instant_mail
+    from mprobot.notify import daily, instant_mail
 
+    now_given = now
     now = now or datetime.now(UTC)
     async with sf() as session:
         settings = await prefs.with_chat(session, settings)
@@ -226,23 +227,39 @@ async def sweep(sf, settings: Settings, *, now: datetime | None = None, limit: i
         rcpts = await instant_mail.recipients(session, settings) if prefs.instant_email(p) else []
         if not (tg or rcpts):
             return []
-        settled = select(Notification.id).where(
-            Notification.deal_id == Deal.id, Notification.event.in_((EVENT_QUALIFIED, instant_mail.EVENT)),
-            or_(Notification.status == "sent", Notification.attempts >= MAX_ATTEMPTS),
-        ).exists()
+        def settled(key) -> object:  # this target already sent, or out of attempts
+            return select(Notification.id).where(
+                Notification.idempotency_key == key,
+                or_(Notification.status == "sent", Notification.attempts >= MAX_ATTEMPTS),
+            ).exists()
+
+        deal_id = func.cast(Deal.id, String)
+        targets = []  # per channel target, so one settled channel never hides another's retry
+        if tg:
+            targets.append(f"telegram:{settings.telegram_chat_id}:deal:" + deal_id + f":{EVENT_QUALIFIED}")
+        targets += [f"email:{daily.norm(r)}:deal:" + deal_id + ":qualified" for r in rcpts]
+        pending = or_(*[~settled(k) for k in targets])
+        live = or_(Lot.kp_deadline.is_(None), Lot.kp_deadline > now)
+        if not prefs.may_send(p, now, urgent=False):  # quiet time / day off: only urgent deals may go
+            if not p.urgent_always:
+                return []
+            live = Lot.kp_deadline.between(now, now + prefs.URGENT)
+        not_retro = func.coalesce(Lot.raw["retro"].astext, "") != "true"
         rows = (await session.execute(
             select(Lot, Deal).join(Deal, Deal.lot_id == Lot.id)
-            .where(Lot.stage.in_(SWEEP_STAGES), Deal.met >= p.min_fit, Deal.status != "dismissed",
-                   or_(Lot.kp_deadline.is_(None), Lot.kp_deadline > now), ~settled)
-            .order_by(Deal.id).limit(limit * 5)
+            .where(Lot.stage.in_(SWEEP_STAGES), Deal.met >= p.min_fit, Deal.status != "dismissed", live,
+                   not_retro, pending)
+            .order_by(Deal.id).limit(limit)
         )).all()
         done: list[int] = []
         for lot, deal in rows:
             if len(done) >= limit:
                 break
-            if not should_announce(lot, deal, now, p.min_fit):
-                continue  # retro lots are filtered here (raw is JSON)
-            if not prefs.may_send(p, now, urgent=prefs.is_urgent(lot.kp_deadline, now)):
+            await session.refresh(deal)  # a manager may have dismissed it during earlier sends
+            moment = datetime.now(UTC) if now_given is None else now
+            if not should_announce(lot, deal, moment, p.min_fit):
+                continue
+            if not prefs.may_send(p, moment, urgent=prefs.is_urgent(lot.kp_deadline, moment)):
                 continue
             cache: list = []
 

@@ -13,6 +13,7 @@ from mprobot.notify import deliver, prefs
 from mprobot.notify import stage as notify_stage
 
 URL = "https://api.telegram.org/bot1:t/sendMessage"
+TG_EVENT = notify_stage.EVENT_QUALIFIED
 OK = httpx.Response(200, json={"ok": True, "result": {"message_id": 9}})
 
 
@@ -48,8 +49,8 @@ async def test_sweep_skips_announced_low_retro_dismissed_expired_and_kp_ready(se
     route = respx.post(URL).mock(return_value=OK)
     _, announced = await seed(ext="S-1", met=5, stage=stages.NOTIFIED)
     async with session_factory() as s, s.begin():
-        s.add(Notification(channel="telegram", idempotency_key="x", recipient="-42", event=notify_stage.EVENT_QUALIFIED,
-                           deal_id=announced, status="sent", attempts=1, payload={}))
+        s.add(Notification(channel="telegram", idempotency_key=deliver.telegram_key("-42", announced, TG_EVENT),
+                           recipient="-42", event=TG_EVENT, deal_id=announced, status="sent", attempts=1, payload={}))
     await seed(ext="S-2", met=3, stage=stages.REVIEW)
     await seed(ext="S-3", met=5, stage=stages.REVIEW, raw={"retro": True})
     await seed(ext="S-4", met=5, stage=stages.REVIEW, deadline_in=timedelta(hours=-1))
@@ -85,3 +86,26 @@ async def test_sweep_does_nothing_when_instant_channels_are_off(session_factory,
     await seed(ext="O-1", met=5, stage=stages.REVIEW)
     assert await notify_stage.sweep(session_factory, _settings(telegram_bot_token="")) == []
     assert route.call_count == 0
+
+
+@respx.mock
+async def test_old_retro_lots_never_starve_a_newer_deal(session_factory, seed):
+    route = respx.post(URL).mock(return_value=OK)
+    for i in range(12):
+        await seed(ext=f"R-{i}", met=5, stage=stages.REVIEW, raw={"retro": True})
+    _, fresh = await seed(ext="R-new", met=5, stage=stages.REVIEW)
+    assert await notify_stage.sweep(session_factory, _settings(), limit=2) == [fresh]
+    assert route.call_count == 1
+
+
+@respx.mock
+async def test_a_sent_telegram_row_does_not_hide_a_pending_other_channel(session_factory, seed):
+    """The settled check is per target key: another chat (or a recipient) still pending keeps the deal in the sweep."""
+    route = respx.post(URL).mock(return_value=OK)
+    _, deal = await seed(ext="P-1", met=5, stage=stages.REVIEW)
+    async with session_factory() as s, s.begin():
+        s.add(Notification(channel="telegram", idempotency_key=deliver.telegram_key("-1", deal, TG_EVENT),
+                           recipient="-1", event=TG_EVENT, deal_id=deal, status="sent", attempts=1, payload={}))
+    assert await notify_stage.sweep(session_factory, _settings()) == [deal]  # chat -42 never got it
+    assert await notify_stage.sweep(session_factory, _settings()) == []
+    assert route.call_count == 1
