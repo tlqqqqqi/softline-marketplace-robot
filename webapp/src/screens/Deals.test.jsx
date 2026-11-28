@@ -154,6 +154,26 @@ describe("Сделки", () => {
     expect(screen.getByText(/Dr.Web/)).toBeInTheDocument();
   });
 
+  it("two dismissals in flight at once both stay removed", async () => {
+    let release;
+    const first = new Promise((r) => { release = r; });
+    mockFetch({ "GET /api/deals": { body: deals },
+      "POST /api/deals/1/dismiss": async () => { await first; return { body: { lot_id: 1, deal_id: 1, dismissed: true } }; },
+      "POST /api/deals/2/dismiss": { body: { lot_id: 2, deal_id: 2, dismissed: true } } });
+    const user = userEvent.setup();
+    mount();
+    const row1 = (await screen.findByText(/Kaspersky Endpoint Security/)).closest("tr");
+    const row2 = screen.getByText(/Dr.Web/).closest("tr");
+    await user.click(within(row1).getByRole("button", { name: "Убрать в архив" }));
+    await user.click(within(row2).getByRole("button", { name: "Убрать в архив" }));
+    await user.click(within(row1).getByRole("button", { name: "Убрать" }));  // stays in flight
+    await user.click(within(row2).getByRole("button", { name: "Убрать" }));
+    await waitFor(() => expect(screen.queryByText(/Dr.Web/)).toBeNull());
+    release();
+    await waitFor(() => expect(screen.queryByText(/Kaspersky Endpoint Security/)).toBeNull());
+    expect(screen.queryByText(/Dr.Web/)).toBeNull();  // the first callback did not bring it back
+  });
+
   it("sends a 401 to the login page", async () => {
     mockFetch({ "GET /api/deals": { status: 401, body: { detail: "unauthorized" } } });
     const { App } = await import("../app/App.jsx");

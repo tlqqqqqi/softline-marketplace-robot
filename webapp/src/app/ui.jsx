@@ -12,7 +12,7 @@ export function useLoad(fn, deps) {
     return () => { live = false; };
   }, deps); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(run, [run]);
-  return { ...st, reload: run, setData: (data) => setSt((s) => ({ ...s, data })) };
+  return { ...st, reload: run, setData: (data) => setSt((s) => ({ ...s, data: typeof data === "function" ? data(s.data) : data })) };
 }
 
 export function Loadable({ state, children, notFound }) {

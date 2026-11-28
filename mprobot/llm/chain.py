@@ -126,7 +126,10 @@ class LlmChain:
                 rec = LlmCallRecord(stage=stage, task=task, lot_id=lot_id, model=spec.model, effort=spec.effort,
                                     attempt=attempt, is_fallback=is_fallback, ok=False)
                 try:
-                    provider = self.provider if spec == self.primary else self.fallback_provider
+                    # by position in the default order (a fallback spec equal to the primary still goes to the
+                    # fallback provider); an explicit `models` list picks by spec
+                    first = index == 0 if models is None else spec == self.primary
+                    provider = self.provider if first else self.fallback_provider
                     result = await provider.complete(
                         model=spec.model, messages=messages, schema=schema, schema_name=schema_name,
                         timeout=self.timeout, effort=spec.effort, max_tokens=self.max_tokens,
