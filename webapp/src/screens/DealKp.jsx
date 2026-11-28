@@ -77,6 +77,7 @@ export function KpDataDialog({ d, missing, onSubmit, onClose, returnTo }) {
   const box = React.useRef(null);
   const [drafts, setDrafts] = React.useState({});
   const [busy, setBusy] = React.useState(false);
+  const [failed, setFailed] = React.useState(null);
   const need = missing.filter(fillable);
   const edits = checklistEdits(need, drafts);
   const complete = edits !== null && need.every((m) => (drafts[key(m)] ?? "") !== "");
@@ -102,8 +103,9 @@ export function KpDataDialog({ d, missing, onSubmit, onClose, returnTo }) {
     : <td className="num">{shown}</td>;
   const others = missing.filter((m) => !fillable(m));
   const submit = async () => {
-    setBusy(true);
-    try { await onSubmit(edits); } finally { setBusy(false); }
+    setBusy(true); setFailed(null);
+    // a failure keeps the dialog open with the typed values
+    try { setFailed((await onSubmit(edits)) || null); } finally { setBusy(false); }
   };
   return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
     <div className="modal" role="dialog" aria-modal="true" aria-labelledby="kp-data-title" ref={box}>
@@ -128,6 +130,7 @@ export function KpDataDialog({ d, missing, onSubmit, onClose, returnTo }) {
       </dl>
       {others.length > 0 && <ul style={{ paddingLeft: "1.2em" }}>{others.map((m, i) => <li key={i}>{m.label}</li>)}</ul>}
       {edits === null && <p className="error" role="alert">Введите число</p>}
+      {failed && <p className="error" role="alert">{failed}</p>}
       <div className="actions">
         <button type="button" className="btn btn-primary" disabled={busy || !complete || others.length > 0} onClick={submit}>Сформировать КП</button>
         <button type="button" className="btn" disabled={busy} onClick={onClose}>Отмена</button>
@@ -225,7 +228,7 @@ export function Kp({ d, progress, busy, onBuild, onSaveAndBuild, readOnly = fals
     {!pending && quote?.refusal && <p role="alert" className="error">КП не выпущено. Причина: {quote.refusal}.</p>}
     {!pending && !readOnly && <KpChecklist missing={missing} onOpen={canFill ? open : null} />}
     {dialog && <KpDataDialog d={d} missing={missing} onClose={close} returnTo={opener}
-      onSubmit={async (lines) => { await onSaveAndBuild(lines); setDialog(false); }} />}
+      onSubmit={async (lines) => { const fail = await onSaveAndBuild(lines); if (!fail) setDialog(false); return fail; }} />}
     {!pending && !readOnly && <KpNotes notes={d.kp_notes || []} />}
     {!quote ? !pending && <p className="muted">КП ещё не сформировано.</p> : <>
       <p>Ревизия {quote.revision} · {QSTATUS[quote.status]} · {quote.source === "auto" ? "автоматически" : "менеджер"} · {mskTime(quote.created_at)}</p>

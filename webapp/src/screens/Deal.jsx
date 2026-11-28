@@ -267,13 +267,16 @@ export function Deal({ pollMs = 3000, pollLimit = 40, readOnly = false, load = a
   const [progress, setProgress] = React.useState(null); // the latest poll's build progress
   usePollWhilePending(id, readOnly ? {} : state, pollMs, pollLimit, setErr, setProgress);
 
+  // null on success, else the error text (also shown on the page)
   async function act(fn) {
     setBusy(true); setErr(null);
-    try { await fn(); }
+    try { await fn(); return null; }
     catch (e) {
-      setErr(e instanceof ApiError && e.status === 409
+      const msg = e instanceof ApiError && e.status === 409
         ? (e.body?.detail ? e.message + ". " : "КП уже изменено. ") + "Обновите страницу и проверьте цены заново"
-        : "Не удалось выполнить. Попробуйте ещё раз");
+        : "Не удалось выполнить. Попробуйте ещё раз";
+      setErr(msg);
+      return msg;
     }
     finally { setBusy(false); }
   }
@@ -284,12 +287,18 @@ export function Deal({ pollMs = 3000, pollLimit = 40, readOnly = false, load = a
     setDrafts({});
     setBase(null);
   });
-  // «Данные для КП»: save the missing values on the draft, then request the build
+  // «Данные для КП»: save the missing values on the draft (the PATCH itself queues the build), or with nothing to
+  // save request the build; the poll then refreshes the deal. Resolves to null or the error text for the dialog.
   const saveAndBuild = (lines) => act(async () => {
-    const quote = lines.length ? await api.editPrices(id, lines, state.data?.quote?.revision) : state.data?.quote;
+    if (lines.length) {
+      const quote = await api.editPrices(id, lines, state.data?.quote?.revision);
+      setProgress(null);
+      state.setData({ ...state.data, quote, kp_status: "pending" });
+      return;
+    }
     const res = await api.buildKp(id);
     setProgress(null);
-    state.setData({ ...state.data, quote, kp_status: res?.kp_status || "pending" });
+    state.setData({ ...state.data, kp_status: res?.kp_status || "pending" });
   });
   const location = useLocation();
   const backTo = back[0] === "/deals" && location.state?.from ? "/deals" + location.state.from : back[0];
