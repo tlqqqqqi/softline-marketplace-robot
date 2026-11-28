@@ -152,7 +152,7 @@ function Items({ d, drafts, setDrafts, onSave, canSave, readOnly = false }) {
             {m.reason && <div className="muted">{m.reason}</div>}
             {m.needs_check && <Chip>проверить</Chip>}
             {m.price_tier_out_of_band && <Chip>проверьте цену</Chip>}
-          </> : <Chip kind="bad">не найдено в магазине</Chip>}</td>
+          </> : <span className="not-found">не найдено в магазине</span>}</td>
           <td data-label="Уверенность" className="num">{m ? Math.round(m.confidence * 100) + "%" : UNKNOWN}</td>
           <td data-label="Цена за ед. без НДС" className="num">{f ? f.price : money(m && m.price)}</td>
           <td data-label="НДС">{f ? f.vat : UNKNOWN}</td>
@@ -163,7 +163,7 @@ function Items({ d, drafts, setDrafts, onSave, canSave, readOnly = false }) {
           <td data-label="#">{line.position + 1}</td>
           <td data-label="Запрошено">{line.name}<div className="muted">из названия закупки</div></td>
           <td data-label="Кол-во" className="num">{f.qty} {line.unit ?? ""}</td>
-          <td data-label="Предложение магазина">{line.sku ? <span>{shownSku(line.sku) ?? "цена по запросу"}</span> : <Chip kind="bad">не найдено в магазине</Chip>}</td>
+          <td data-label="Предложение магазина">{line.sku ? <span>{shownSku(line.sku) ?? "цена по запросу"}</span> : <span className="not-found">не найдено в магазине</span>}</td>
           <td data-label="Уверенность" className="num">{UNKNOWN}</td>
           <td data-label="Цена за ед. без НДС" className="num">{f.price}</td>
           <td data-label="НДС">{f.vat}</td>
@@ -316,14 +316,14 @@ export function Deal({ pollMs = 3000, pollLimit = 40, readOnly = false, load = a
       <FitBadge met={d.met} />
       <h1>{d.title}</h1>
     </div>
-    <p className="meta">
+    <div className="meta">
       <span>{d.platform_title}</span>
       <span className={"t-" + urgency(d.hours_left)}>Дедлайн {mskTime(d.kp_deadline)} МСК, осталось {countdown(d.hours_left)}</span>
       <ExtLink href={d.url} className="btn btn-s btn-ext">Открыть на площадке <ExtIcon /></ExtLink>
+      {!readOnly && <DismissDeal dealId={d.id} onDone={dismissed} />}
       {d.retro && <Chip kind="retro">ретро: прошедшая закупка, оценка на момент публикации</Chip>}
       {d.review_required && <Chip>нужна проверка менеджера</Chip>}
-    </p>
-    {!readOnly && <DismissDeal dealId={d.id} onDone={dismissed} />}
+    </div>
     {err && <div role="alert" className="error">{err}</div>}
     <Items d={d} drafts={drafts} setDrafts={editDrafts} onSave={save} canSave={!busy && edits.length > 0} readOnly={readOnly} />
     <div className="grid">

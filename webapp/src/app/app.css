@@ -34,7 +34,7 @@ h1 { font-size: var(--fs-xl); margin: 0; } h2 { font-size: var(--fs-l); margin: 
 .search { flex: 1; min-width: 200px; }
 .price { width: 110px; text-align: right; font-variant-numeric: tabular-nums; }
 .price.qty { width: 80px; }
-.price.vat { width: 100px; text-align: left; }
+.price.vat { width: auto; min-width: 9.5em; text-align: left; }
 .field { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-s); font-weight: 600; color: var(--c-muted); margin-bottom: var(--sp-3); max-width: 320px; }
 .field-row { flex-direction: row; align-items: center; justify-content: space-between; }
 .field-row input { width: 100px; }
@@ -160,3 +160,5 @@ h1 { font-size: var(--fs-xl); margin: 0; } h2 { font-size: var(--fs-l); margin: 
 /* deals list: the row action sits in its own last column */
 .table td.row-action { white-space: nowrap; text-align: right; vertical-align: top; }
 .reason-cat { color: var(--bad, #b4232f); font-weight: 600; overflow-wrap: anywhere; }
+.not-found { color: var(--bad, #b4232f); font-weight: 600; }
+.meta { align-items: center; }
