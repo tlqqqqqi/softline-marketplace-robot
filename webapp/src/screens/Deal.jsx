@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { api, ApiError } from "../app/api.js";
 import { UNKNOWN, countdown, money, mskTime, pct, prettyQuote, qty, sameText, urgency } from "../app/format.js";
 import { Chip, ExtLink, FitBadge, Loadable, Section, StateChip, useLoad } from "../app/ui.jsx";
-import { DealConditions } from "./DealConditions.jsx";
 import { DealDocs } from "./DealDocs.jsx";
 import { DismissDeal } from "./DismissDeal.jsx";
 import { Kp } from "./DealKp.jsx";
@@ -330,7 +329,6 @@ export function Deal({ pollMs = 3000, pollLimit = 40, readOnly = false, load = a
     <div className="grid">
       <div className="col">
         <Facts d={d} />
-        <DealConditions extra={d.extra_conditions} shown={FACTS.map(([k]) => d[k]).filter(Boolean)} />
         <DealDocs dealId={d.id} initial={d.docs_read} links={d.docs} onDone={state.reload} readOnly={readOnly} />
       </div>
       <div className="col">
