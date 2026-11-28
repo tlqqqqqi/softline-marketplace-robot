@@ -31,14 +31,15 @@ class _LazySessionFactory:
 
 def create_app(settings=None, session_factory=None, quote_reviser=None, spa_dir: Path | None = None) -> FastAPI:
     settings = settings or get_settings()
-    app = FastAPI(title="mprobot", version=VERSION, docs_url="/api/docs", openapi_url="/api/openapi.json")
+    # no public API schema or docs: everything but health and login needs a session
+    app = FastAPI(title="mprobot", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.session_factory = session_factory or _LazySessionFactory(settings.database_url)
     app.state.quote_reviser = quote_reviser or api.default_reviser
 
     @app.get("/api/health", response_model=Health)
     async def health() -> Health:
-        return Health(status="ok", version=VERSION)
+        return Health(ok=True)
 
     app.include_router(api.public)
     app.include_router(api.private)

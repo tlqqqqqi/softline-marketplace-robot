@@ -204,12 +204,15 @@ def _file_ref(f: Any) -> DocRef | None:
     return DocRef(name=name, url=url)
 
 
-def _items(goods: list[dict] | None, need: dict) -> tuple[list[LotItem], list[dict]]:
+def _items(goods: list[dict] | None, need: dict) -> tuple[list[LotItem], list[dict], int]:
+    """(items, goods notes, rows skipped for want of a name: the list is then not the whole purchase)."""
     items: list[LotItem] = []
     notes: list[dict] = []
+    nameless = 0
     for g in goods or []:
         name = _s(g.get("c_description")) or _s(g.get("c_comment"))
         if not name:
+            nameless += 1
             continue
         with_vat = _positive(g.get("c_priceWithTax"))
         items.append(LotItem(name=name, qty=_positive(g.get("c_count")), unit=_s(g.get("c_unitName")),
@@ -224,18 +227,17 @@ def _items(goods: list[dict] | None, need: dict) -> tuple[list[LotItem], list[di
         name = _s(nc.get("comment")) or _s(need.get("name"))
         if name and nc.get("total_count") is not None:
             items.append(LotItem(name=name, qty=_positive(nc.get("total_count"))))
-    return items, notes
+    return items, notes, nameless
 
 
 def card_conditions(nc: dict) -> dict[str, dict]:
-    """The «Дополнительные условия» chips the need card states (`mprobot.core.deal_flags`): delivery by the supplier
-    (delivery_type delivery / pickup), customer terms only (allowed_customer_condition_only) and additional
-    requirements (has_additional_requirements + its text). A flag the card does not carry is left out."""
+    """The «Дополнительные условия» chips the need card states (`mprobot.core.deal_flags`): pickup means no
+    delivery in the price (delivery_type pickup; «delivery» only says the supplier delivers, not who pays: left to
+    the documents), customer terms only (allowed_customer_condition_only) and additional requirements
+    (has_additional_requirements + its text). A flag the card does not carry is left out."""
     out: dict[str, dict] = {}
-    kind = _s(nc.get("delivery_type"))
-    if kind in ("delivery", "pickup"):
-        out["delivery_included"] = {"value": kind == "delivery", "quote": "способ получения: " + (
-            "доставка поставщиком" if kind == "delivery" else "самовывоз")}
+    if _s(nc.get("delivery_type")) == "pickup":
+        out["delivery_included"] = {"value": False, "quote": "способ получения: самовывоз"}
     only = nc.get("allowed_customer_condition_only")
     if isinstance(only, bool):
         out["no_counter_terms"] = {"value": only, "quote": "только условия заказчика" if only
@@ -284,7 +286,7 @@ def lot_from_need(need: dict, goods: list[dict] | None, *, platform: str) -> Lot
     extra = _s(nc.get("additional_requirements"))
     requirements_text = join_unique((_s(nc.get("comment")), extra), "; ")
     docs = [d for f in [*_list(nc.get("attachments_files")), *interaction_files] if (d := _file_ref(f))]
-    items, goods_notes = _items(goods, need)
+    items, goods_notes, nameless = _items(goods, need)
     deadline = _dt(need.get("send_kp_until_at"))
     pay_type, pay_days = parse_payment(payment)
     auction = need.get("is_auction") is True or bool(need.get("auction"))
@@ -321,6 +323,10 @@ def lot_from_need(need: dict, goods: list[dict] | None, *, platform: str) -> Lot
         "need_condition_id": nc.get("id"), "categories": categories, "goods": goods_notes,
         "card_facts": facts, "card_conditions": card_conditions(nc),
     }
+    if nameless:  # a row we cannot name is still a row of the purchase: scoring sends the lot to the manager
+        raw["goods_incomplete"] = True
+        evidence["goods_incomplete"] = Evidence(
+            quote=f"Позиции прочитаны не полностью: {nameless} поз. без наименования", source="card", url=url)
     msp_only = card_msp_only(need)
     if msp_only is not None:
         raw["is_smp"] = msp_only

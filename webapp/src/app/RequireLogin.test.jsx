@@ -47,6 +47,28 @@ describe("Вход обязателен", () => {
     expect(await screen.findByRole("heading", { level: 1, name: /Робот маркетплейсов ПО/ })).toBeInTheDocument();
   });
 
+  it("a server error on the session check shows a retry instead of the login", async () => {
+    let up = false;
+    mockFetch({
+      "GET /api/me": () => (up ? { body: { login: "jury" } } : { status: 502, body: { detail: "bad gateway" } }),
+      "GET /api/public/deals": { body: EMPTY },
+    });
+    const user = userEvent.setup();
+    at("/ideal");
+    expect(await screen.findByText("Не удалось связаться с сервером")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Вход" })).not.toBeInTheDocument();
+    up = true;
+    await user.click(screen.getByRole("button", { name: "Повторить" }));
+    expect(await screen.findByText(/пока нет/)).toBeInTheDocument();
+  });
+
+  it("a network failure on the session check shows a retry, not the login", async () => {
+    globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+    at("/ideal");
+    expect(await screen.findByText("Не удалось связаться с сервером")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Вход" })).not.toBeInTheDocument();
+  });
+
   it("a signed-in visitor sees the showcase straight away", async () => {
     mockFetch({ "GET /api/me": { body: { login: "jury" } }, "GET /api/public/deals": { body: EMPTY } });
     at("/ideal");

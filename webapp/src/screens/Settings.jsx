@@ -98,12 +98,13 @@ function Vendors({ initial, onSaved }) {
   const s = useSave(onSaved);
   const clean = (d) => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, normPct(v)]));
   // add and remove are saved at once; the row changes only after the server accepts it
-  async function persist(next) {
+  // `changed`: the row just written (an added vendor, possibly one already listed): it shows the saved value
+  async function persist(next, changed) {
     const ok = await s.run({ vendor_discounts: next });
     if (ok) {
       setSaved(next);
       // keep unsaved edits of the other rows
-      setDisc(Object.fromEntries(Object.keys(next).map((k) => [k, k in disc ? disc[k] : next[k]])));
+      setDisc(Object.fromEntries(Object.keys(next).map((k) => [k, k !== changed && k in disc ? disc[k] : next[k]])));
     }
     return ok;
   }
@@ -111,7 +112,7 @@ function Vendors({ initial, onSaved }) {
     const name = newName.trim();
     if (!name) return;
     if (!validPct(newPct)) { s.setMsg("Скидка должна быть от 0 до 100%"); return; }
-    if (await persist({ ...saved, [name]: normPct(newPct) })) { setNewName(""); setNewPct(""); }
+    if (await persist({ ...saved, [name]: normPct(newPct) }, name)) { setNewName(""); setNewPct(""); }
   }
   function remove(vendor) {
     const next = { ...saved };

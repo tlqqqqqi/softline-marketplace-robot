@@ -83,3 +83,27 @@ def test_all_tz_flags_false_after_a_read_is_no():
     assert _by(derive({}, _read(facts=facts)))["extra_requirements"].state == NO
     # the same facts without a successful read are not a «нет»
     assert _by(derive({}, _read(facts=facts, status="failed")))["extra_requirements"].state == UNKNOWN
+
+
+@pytest.mark.parametrize(("quotes", "state"), [
+    (("Монтаж не требуется",), NO),
+    (("Пусконаладочные работы не предусмотрены",), NO),
+    (("Поставка без монтажа",), NO),
+    (("Обучение персонала не нужно",), NO),
+    (("Монтаж не требуется", "Наличие сертификата ФСТЭК России на поставляемое ПО"), YES),
+    (("Монтаж оборудования силами поставщика",), YES),
+])
+def test_negated_extra_requirements_are_no(quotes, state):
+    assert _by(derive({}, _read(*quotes)))["extra_requirements"].state == state
+
+
+@pytest.mark.parametrize("quote", ["Доставка не требуется", "Поставка без доставки"])
+def test_negated_delivery_is_no(quote):
+    assert _by(derive({}, _read(quote)))["delivery_included"].state == NO
+
+
+def test_supplier_delivery_on_the_card_says_nothing_about_the_price():
+    """A stored СберB2B card «доставка поставщиком» is the delivery method, not «included in the price»."""
+    raw = {"card_conditions": {"delivery_included": {"value": True, "quote": "способ получения: доставка поставщиком"}}}
+    assert _by(derive(raw, None))["delivery_included"].state == UNKNOWN
+    assert _by(derive(raw, _read("Цена договора включает стоимость доставки")))["delivery_included"].state == YES

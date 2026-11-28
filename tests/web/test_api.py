@@ -371,3 +371,12 @@ async def test_retro_lots_stay_out_of_the_working_list_and_excel(ctx):
     assert sd.top_deal not in [d.id for d in body.items]
     wb = load_workbook(io.BytesIO((await client.get("/api/export.xlsx")).content))
     assert wb["Все подходящие"].max_row == 2  # header + the one live deal
+
+
+async def test_retro_excluded_lots_stay_out_of_the_mailed_workbook(ctx):
+    client, _, sd, sf = ctx
+    async with sf() as s, s.begin():
+        lot = await s.get(Lot, sd.excluded_lot)
+        lot.raw = {**(lot.raw or {}), "retro": True}
+    wb = load_workbook(io.BytesIO((await client.get("/api/export.xlsx")).content))
+    assert wb["Исключённые"].max_row == 1  # the header only: the replayed lot is not mailed

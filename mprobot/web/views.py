@@ -241,10 +241,13 @@ async def deal_detail(session: AsyncSession, deal_id: int) -> S.DealDetail | Non
     )
 
 
-async def excluded(session: AsyncSession, category: str | None = None) -> S.ExcludedList:
-    """Excluded lots by category (archive order), newest first within one; counts are over all of them."""
-    lots = (await session.scalars(
-        select(Lot).where(Lot.stage == "excluded").order_by(Lot.stage_updated_at.desc(), Lot.id.desc()))).all()
+async def excluded(session: AsyncSession, category: str | None = None, *, live_only: bool = False) -> S.ExcludedList:
+    """Excluded lots by category (archive order), newest first within one; counts are over all of them.
+    `live_only` leaves retro replays out (the Excel workbook, which is mailed)."""
+    query = select(Lot).where(Lot.stage == "excluded")
+    if live_only:
+        query = query.where(NOT_RETRO)
+    lots = (await session.scalars(query.order_by(Lot.stage_updated_at.desc(), Lot.id.desc()))).all()
     order = {c.key: i for i, c in enumerate(exclusion.CATEGORIES)}
     titles = dict((await session.execute(select(Platform.name, Platform.title))).all())
     items = []

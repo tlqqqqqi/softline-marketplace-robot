@@ -460,8 +460,7 @@ class LoginOut(_Model):
 
 
 class Health(_Model):
-    status: Literal["ok"]
-    version: str
+    ok: Literal[True]
 
 
 PriceEdit.model_rebuild()

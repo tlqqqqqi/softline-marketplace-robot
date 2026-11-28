@@ -46,11 +46,30 @@ describe("КП: чего не хватает и ход сборки", () => {
     await user.type(within(dlg).getByRole("textbox", { name: "Цена за единицу, ₽ без НДС, позиция 2" }), "1250,5");
     await user.click(build);
     expect(calls.filter((c) => c.method !== "GET").map((c) => [c.method, c.path, c.body])).toEqual([
-      ["PATCH", "/api/deals/1/prices", { lines: [{ position: 0, vat_rate: "exempt" }, { position: 1, unit_price: "1250.5" }], base_revision: draft.revision }],
-      ["POST", "/api/deals/1/kp", undefined]]);
+      // the PATCH queues the build itself: no second request
+      ["PATCH", "/api/deals/1/prices", { lines: [{ position: 0, vat_rate: "exempt" }, { position: 1, unit_price: "1250.5" }], base_revision: draft.revision }]]);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(await within(kp).findByRole("button", { name: "Пересобрать КП" })).toBeEnabled();
     expect(within(kp).queryByRole("button", { name: /Не хватает/ })).toBeNull();
+  });
+
+  it("keeps the dialog open with the typed values and shows the error when saving fails", async () => {
+    const PRICE_MISSING = { position: 0, field: "unit_price", label: "Позиция 1: укажите цену", editable: true };
+    const { calls } = mockFetch({
+      "GET /api/deals/1": { body: { ...notReady, kp_missing: [PRICE_MISSING] } },
+      "PATCH /api/deals/1/prices": { status: 409, body: { detail: "КП уже изменено" } },
+    });
+    const user = userEvent.setup();
+    mountFast();
+    const kp = await screen.findByRole("region", { name: "КП" });
+    await user.click(within(kp).getByRole("button", { name: "Не хватает 1 значения - заполнить" }));
+    const dlg = screen.getByRole("dialog", { name: "Данные для КП" });
+    await user.type(within(dlg).getByRole("textbox", { name: "Цена за единицу, ₽ без НДС, позиция 1" }), "99");
+    await user.click(within(dlg).getByRole("button", { name: "Сформировать КП" }));
+    const open = await screen.findByRole("dialog", { name: "Данные для КП" });
+    expect(await within(open).findByRole("alert")).toHaveTextContent(/КП уже изменено/);
+    expect(within(open).getByRole("textbox", { name: "Цена за единицу, ₽ без НДС, позиция 1" })).toHaveValue("99");
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
   });
 
   it("closes the dialog on Esc and does not accept a price that is not a number", async () => {

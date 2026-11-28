@@ -42,6 +42,7 @@ from mprobot.kp.quote import (
     QuoteError,
     auto_gate,
     auto_line_problems,
+    below_cost_problem,
     current_quote,
     delivery_terms_text,
     display_price,
@@ -259,6 +260,11 @@ async def _check_issuable(session: AsyncSession, quote: Quote, deal: Deal, lot: 
         problems += nmc_cap_problems(deal, lot, quote.total_ex_vat, quote.total_with_vat)
         if problems:
             raise QuoteError("автоматическое КП не выпущено: " + "; ".join(problems))
+    else:
+        overridden = any(ln.override_price is not None for ln in await quote_lines(session, quote.id))
+        below = below_cost_problem(deal, quote.total_ex_vat, overridden)
+        if below:
+            raise QuoteError(below)
 
 
 def kp_clock(lot: Lot, now: datetime) -> datetime:

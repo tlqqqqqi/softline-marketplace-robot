@@ -1,5 +1,5 @@
 import React from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { api } from "../app/api.js";
 import { countdown, money, urgency } from "../app/format.js";
 import { Chip, Loadable, useLoad } from "../app/ui.jsx";
@@ -16,6 +16,7 @@ function parseFit(raw) {
 
 export function Deals() {
   const [params, setParams] = useSearchParams();
+  const location = useLocation(); // state.flash: a confirmation from the deal page (archived)
   const fit = parseFit(params.get("fit"));
   const fitKey = fit.join(",");
   const toggle = (v) => {
@@ -43,6 +44,7 @@ export function Deals() {
     <p className="muted fit-legend">x/5 — сколько из 5 условий Softline выполнено: оплата, договор, ТЗ, время на КП, есть в каталоге. Нажмите на число, чтобы увидеть разбор.{" "}
       <button ref={moreRef} type="button" className="link-btn" onClick={() => setHowOpen(true)}>Подробнее</button></p>
     {howOpen && <HowWeScore onClose={closeHow} returnTo={moreRef} />}
+    {typeof location.state?.flash === "string" && <p role="status" className="state">{location.state.flash}</p>}
     <Loadable state={state}>{(data) => {
       const needle = q.trim().toLowerCase();
       const items = data.items.filter((d) => !needle || [d.title, d.customer_name, d.region, d.platform_title].join(" ").toLowerCase().includes(needle));
