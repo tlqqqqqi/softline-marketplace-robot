@@ -154,7 +154,7 @@ def test_attachments_become_doc_refs_on_trusted_hosts_only():
 def test_card_conditions_from_the_need_flags():
     lot = sb.lot_from_need(_need("need-43005583.html"), None, platform="utp_sbast")
     cc = lot.raw["card_conditions"]
-    assert cc["delivery_included"]["value"] is True  # delivery_type «delivery»: the supplier delivers
+    assert "delivery_included" not in cc  # delivery_type «delivery»: the supplier delivers, the price may not cover it
     assert cc["no_counter_terms"]["value"] is False  # allowed_customer_condition_only false
     assert cc["extra_requirements"]["value"] is False  # has_additional_requirements false
     assert all(v["quote"] for v in cc.values())

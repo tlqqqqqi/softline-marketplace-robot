@@ -32,6 +32,8 @@ def _rx(*parts: str) -> tuple[re.Pattern, ...]:
 
 _GAP = r"[^.;]{0,80}"
 _DELIVERY = r"(доставк|транспортн)"
+_NOT_NEEDED = r"не\s+(требу|предусмотр|нужн|производ|осуществля|выполня)"
+_EXTRA = r"(монтаж|пусконалад|обучени|выезд)"
 SPECS: tuple[Spec, ...] = (
     Spec("delivery_included", "Доставка включена",
          "Цена КП должна включать доставку до заказчика: заложите её в стоимость.",
@@ -40,7 +42,8 @@ SPECS: tuple[Spec, ...] = (
                  rf"|силами\s+(поставщика|исполнителя))"),
          no=_rx(rf"{_DELIVERY}{_GAP}(не\s+включ|не\s+входит|не\s+учтен|оплачива\w*\s+отдельно"
                 rf"|за\s+сч[её]т\s+(заказчика|покупателя))",
-                rf"(не\s+включ|не\s+входит|не\s+учтен){_GAP}{_DELIVERY}", r"самовывоз")),
+                rf"(не\s+включ|не\s+входит|не\s+учтен){_GAP}{_DELIVERY}", r"самовывоз",
+                rf"{_DELIVERY}{_GAP}{_NOT_NEEDED}", rf"без\s+{_DELIVERY}")),
     Spec("no_counter_terms", "Без встречных условий",
          "Заказчик принимает КП только на своих условиях: встречные условия поставщика не рассматриваются.",
          yes=_rx(rf"встречн{_GAP}(не\s+допуска|не\s+принима|не\s+рассматрива|запрещ)",
@@ -51,11 +54,13 @@ SPECS: tuple[Spec, ...] = (
          "Есть требования сверх перечня позиций: работы на месте, обучение, интеграция, доработка, сертификаты.",
          yes=_rx(r"сертификат\w*[^.;]{0,40}(фстэк|фсб)", r"(монтаж|пусконаладк|выезд\w*\s+специалист)",
                  r"обучени\w*\s+(персонала|сотрудников|пользователей)"),
-         no=()),
+         # a negated requirement («монтаж не требуется», «без монтажа») is «нет», never «да»
+         no=_rx(rf"{_EXTRA}\w*{_GAP}{_NOT_NEEDED}", rf"(без|{_NOT_NEEDED}\w*)\s+(\w+\s+){{0,2}}{_EXTRA}")),
 )
 # counter terms: «no» means the documents expressly allow them; checked only after the «yes» patterns
 _COUNTER_ALLOWED = _rx(rf"встречн{_GAP}(допуска|принима|рассматрива|вправе|могут)",
                        rf"(вправе|может|могут){_GAP}встречн")
+_SUPPLIER_DELIVERS = re.compile(r"способ получения: доставка поставщиком")
 TZ_FLAGS = ("onsite_work", "training", "integration", "custom_development", "extra_requirements_over_5_pages")
 
 
@@ -80,6 +85,8 @@ def _card(spec: Spec, raw: Mapping[str, Any]) -> Flag | None:
     entry = cc.get(spec.key) if isinstance(cc, dict) else None
     if not isinstance(entry, dict) or not isinstance(entry.get("value"), bool):
         return None
+    if spec.key == "delivery_included" and entry["value"] and _SUPPLIER_DELIVERS.match(_str(entry.get("quote")) or ""):
+        return None  # an older СберB2B card value: delivery by the supplier says nothing about the price
     return Flag(spec.key, spec.label, spec.hint, YES if entry["value"] else NO, "card", _str(entry.get("quote")))
 
 
@@ -112,7 +119,11 @@ def _tz(spec: Spec, result: Mapping[str, Any]) -> Flag | None:
 
 def _docs(spec: Spec, result: Mapping[str, Any]) -> Flag | None:
     conditions = _quoted(result)
-    found = _search(spec, conditions, spec.no, NO) or _search(spec, conditions, spec.yes, YES)
+    if spec.key == "extra_requirements":  # one real requirement outweighs another one negated
+        plain = [c for c in conditions if not any(p.search(c["quote"]) for p in spec.no)]
+        found = _search(spec, plain, spec.yes, YES) or _search(spec, conditions, spec.no, NO)
+    else:
+        found = _search(spec, conditions, spec.no, NO) or _search(spec, conditions, spec.yes, YES)
     if found is None and spec.key == "no_counter_terms":
         found = _search(spec, conditions, _COUNTER_ALLOWED, NO)
     if found is None and spec.key == "extra_requirements":
