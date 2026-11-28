@@ -92,6 +92,14 @@ async def finish_sent(sf: async_sessionmaker, c: Claim, **payload) -> None:
         row.payload = merged
 
 
+async def note(sf: async_sessionmaker, c: Claim, **payload) -> None:
+    """Record progress of an attempt in flight (part of a message already delivered) without changing its status:
+    a retry reads it from `Claim.payload` and skips what already went out. Committed at once."""
+    async with sf() as session, session.begin():
+        row = await session.get(Notification, c.row_id, with_for_update=True, populate_existing=True)
+        row.payload = {**(row.payload or {}), **payload}
+
+
 async def finish_failed(sf: async_sessionmaker, c: Claim, error: str) -> None:
     """`error` must already be sanitised (operation + code, never server-provided text or a token)."""
     async with sf() as session, session.begin():

@@ -10,7 +10,7 @@ from __future__ import annotations
 import html as html_lib
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Protocol
 
 import httpx
@@ -70,10 +70,13 @@ async def send_message(settings: Settings, text: str, *, html: bool = False,
 
 
 async def send_with_files(settings: Settings, html_text: str, files: Sequence[FileLike], *,
-                          client: httpx.AsyncClient | None = None) -> int:
+                          client: httpx.AsyncClient | None = None, text_sent: int | None = None,
+                          on_text: Callable[[int], Awaitable[None]] | None = None) -> int:
     """One block in the chat: the files as a document album with `html_text` as the caption of the last one (one file
     -> sendDocument, an album needs 2..10). No files -> a plain HTML message; a caption over the Telegram limit -> the
     message, then the files.
+    A retry after the separate text went out but the upload failed: pass `text_sent` (that message id) and the text is
+    not sent again; `on_text(message_id)` is awaited right after the text is sent, so the caller can record it.
     Returns the id of the first message sent."""
     files = list(files)[:MAX_GROUP]
     if not files:
@@ -81,7 +84,12 @@ async def send_with_files(settings: Settings, html_text: str, files: Sequence[Fi
     first = None
     caption = html_text
     if len(html_text) > MAX_CAPTION:
-        first = await send_message(settings, html_text, html=True, client=client)
+        if text_sent is not None:
+            first = text_sent
+        else:
+            first = await send_message(settings, html_text, html=True, client=client)
+            if on_text is not None:
+                await on_text(first)
         caption = ""
     if len(files) == 1:
         f = files[0]

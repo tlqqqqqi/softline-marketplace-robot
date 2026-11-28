@@ -150,8 +150,12 @@ async def _telegram(sf, settings: Settings, lot: Lot, deal: Deal, files) -> str:
         return WAIT
     if claim.outcome != deliver.GO:  # already sent, or given up earlier
         return DONE
+    async def text_sent(mid: int) -> None:  # a long text went out on its own: a retry sends only the files
+        await deliver.note(sf, claim, text_message_id=mid)
+
     try:
-        message_id = await telegram.send_with_files(settings, render(lot, deal, settings), await files())
+        message_id = await telegram.send_with_files(settings, render(lot, deal, settings), await files(),
+                                                    text_sent=claim.payload.get("text_message_id"), on_text=text_sent)
     except Exception as exc:  # noqa: BLE001 - recorded, retried next tick; never blocks the e-mail
         error = str(exc) if isinstance(exc, telegram.TelegramError) else f"build failed: {type(exc).__name__}"
         await deliver.finish_failed(sf, claim, error)

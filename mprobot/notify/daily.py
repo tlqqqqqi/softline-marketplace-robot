@@ -9,7 +9,9 @@ Notification settings (`prefs`): `email: false` or `report.email: false` sends n
 skipped before the claim (nothing recorded, its deals stay new for the next digest) unless urgent_always is on and a
 new deal's КП deadline is less than 24 h away, then the whole digest goes out.
 Attached: the Excel export (injectable `excel_builder(session, settings) -> bytes`) and the КП files (docx, pdf) of
-the latest quote revision of each new deal, within ATTACH_BUDGET bytes.
+the newest issued quote of each new deal built from the lot's current version (a stale or draft КП is never sent:
+the deal is listed with «КП обновляется»), within ATTACH_BUDGET bytes. A deal whose КП did not go out (updating, or
+over the budget) is not recorded as sent, so a later report carries it again.
 Retro lots (`raw.retro`, past purchases replayed by `mprobot.retro`) never reach any e-mail: not the list, not the
 КП attachments, not the workbook (the export's deal list excludes them, so does `fallback_excel`), not the test mail.
 Deals already listed in a cohort mail (`notify.cohort`) count as sent for the digest too, and vice versa.
@@ -142,19 +144,38 @@ def _safe(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", text)[:60]
 
 
+KP_UPDATING = "КП обновляется"
+
+
 async def kp_attachments(session: AsyncSession, settings: Settings, pairs) -> tuple[list[Attachment], list[str]]:
-    out, skipped, used = [], [], 0
+    out, skipped, _ = await kp_bundle(session, settings, pairs)
+    return out, skipped
+
+
+async def kp_bundle(session: AsyncSession, settings: Settings,
+                    pairs) -> tuple[list[Attachment], list[str], set[int]]:
+    """(attachments, skipped notes, ids of deals whose КП did not go out in full).
+
+    Only the deal's newest ISSUED quote built from the lot's current version (`lot_hash == content_hash`) is
+    attached; a stale, draft or superseded КП never is: the deal gets the note «КП обновляется» instead. A deal held
+    back (КП updating, or a file over the size budget) should not count as delivered by a report."""
+    out, skipped, held, used = [], [], set(), 0
     for lot, deal in pairs:
-        rev = (await session.execute(
-            select(func.max(Quote.revision)).where(Quote.deal_id == deal.id))).scalar_one_or_none()
-        if rev is None:
+        label, number = platform_label(lot)
+        quote = (await session.execute(
+            select(Quote).where(Quote.deal_id == deal.id).order_by(Quote.revision.desc()).limit(1)
+        )).scalar_one_or_none()
+        if quote is None:
             continue
+        if quote.status != "issued" or quote.lot_hash != lot.content_hash:
+            skipped.append(f"{label} № {number}: {KP_UPDATING}")
+            held.add(deal.id)
+            continue
+        rev = quote.revision
         files = (await session.execute(
-            select(KpFile).join(Quote, Quote.id == KpFile.quote_id)
-            .where(Quote.deal_id == deal.id, Quote.revision == rev).order_by(KpFile.kind)
+            select(KpFile).where(KpFile.quote_id == quote.id).order_by(KpFile.kind)
         )).scalars().all()
         for f in files:
-            label, number = platform_label(lot)
             name = f"KP-{re.sub(r'[^\w.-]+', '_', label)}-{_safe(number)}-r{rev}.{f.kind}"
             path = stored_file(settings, f.path)
             if path is None:
@@ -168,10 +189,11 @@ async def kp_attachments(session: AsyncSession, settings: Settings, pairs) -> tu
                 continue
             if used + len(content) > ATTACH_BUDGET:
                 skipped.append(f"{name} (превышен размер письма)")
+                held.add(deal.id)
                 continue
             used += len(content)
             out.append(Attachment(name, content, KP_MIME.get(f.kind, "application/octet-stream")))
-    return out, skipped
+    return out, skipped, held
 
 
 def render_body(settings: Settings, day, pairs, skipped: list[str]) -> str:
@@ -279,7 +301,7 @@ async def send_digest(sf: async_sessionmaker, settings: Settings, recipient: str
         async with sf() as session:
             pairs = await new_deals(session, settings, recipient, now, p.min_fit)
             excel = await builder(session, settings)
-            kp, skipped = await kp_attachments(session, settings, pairs)
+            kp, skipped, held = await kp_bundle(session, settings, pairs)
         attachments = [Attachment(f"sdelki-{now:%Y-%m-%d}.xlsx", excel, XLSX_MIME), *kp]
         text = subject.format(now=now, count=len(pairs))
         await send_mail(settings, [recipient], text, render_body(settings, now, pairs, skipped), attachments,
@@ -292,7 +314,7 @@ async def send_digest(sf: async_sessionmaker, settings: Settings, recipient: str
         await deliver.finish_failed(sf, claim, f"build failed: {type(exc).__name__}")
         logger.exception("%s mail to %s: building it failed (attempt %s)", event, recipient, claim.attempt)
         return FAILED
-    await deliver.finish_sent(sf, claim, until=now.isoformat(), deal_ids=[d.id for _, d in pairs],
+    await deliver.finish_sent(sf, claim, until=now.isoformat(), deal_ids=[d.id for _, d in pairs if d.id not in held],
                               attachments=[a.filename for a in attachments])
     return deliver.DONE
 
