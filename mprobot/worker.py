@@ -41,6 +41,7 @@ from mprobot.db.session import make_engine, make_session_factory
 from mprobot.kp import render as kp_render
 from mprobot.kp import stage as kp_stage
 from mprobot.notify import cohort, daily
+from mprobot.notify import stage as notify_stage
 from mprobot.sources.base import SourceDescriptor, TransportConfigError
 from mprobot.sources.http import build_client
 from mprobot.sources.registry import load_descriptors
@@ -309,6 +310,12 @@ class Worker:
                 logger.info("pending КП: %s", built)
         except Exception:  # noqa: BLE001 - a КП build problem never stops the tick
             logger.exception("pending КП job failed")
+        try:
+            announced = await notify_stage.sweep(self.sf, self.settings, now=self.clock())
+            if announced:
+                logger.info("instant messages for review / late deals: %s", announced)
+        except Exception:  # noqa: BLE001 - a delivery problem never stops the pipeline
+            logger.exception("instant sweep failed")
         try:
             sent = await cohort.run_mail(self.sf, self.settings, now=self.clock(), excel_builder=self.excel_builder)
             if sent:

@@ -23,6 +23,7 @@ logger = logging.getLogger("mprobot.notify.instant_mail")
 
 EVENT = "qualified_email"
 SUBJECT_TITLE = 150
+NO_KP = "КП пока не готово: нужна проверка менеджером."
 
 
 def key(recipient: str, deal_id: int) -> str:
@@ -44,12 +45,12 @@ def subject(lot: Lot, deal: Deal) -> str:
 
 def render_text(settings: Settings, lot: Lot, deal: Deal, files) -> str:
     lines = [f"Новая сделка {deal.met}/5", "", *daily.deal_text(settings, lot, deal)]
-    lines += ["", "КП во вложении." if files else "КП пока нет."]
+    lines += ["", "КП во вложении." if files else NO_KP]
     return "\n".join(lines)
 
 
 def render_html(settings: Settings, lot: Lot, deal: Deal, files) -> str:
-    head = "КП во вложении." if files else "КП пока нет."
+    head = "КП во вложении." if files else NO_KP
     return daily.html_page(f"Новая сделка {deal.met}/5", html_lib.escape(head),
                            daily.deal_card_html(settings, lot, deal), [])
 

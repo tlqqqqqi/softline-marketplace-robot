@@ -20,12 +20,12 @@ from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from urllib.parse import urlsplit
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mprobot.config import Settings
 from mprobot.core import stages
-from mprobot.db.models import Deal, Lot
+from mprobot.db.models import Deal, Lot, Notification
 from mprobot.notify import deliver, prefs, telegram
 from mprobot.notify.mail import Attachment
 
@@ -97,13 +97,19 @@ TITLE_LIMIT = 300
 VALUE_LIMIT = 1000
 
 
-def render(lot: Lot, deal: Deal, settings: Settings) -> str:
+NO_KP = "КП пока не готово: нужна проверка менеджером."
+
+
+def render(lot: Lot, deal: Deal, settings: Settings, *, no_kp: bool = False) -> str:
     """Telegram HTML: every value from the lot is truncated, then escaped, and the text is built to fit the message
-    limit (never cut afterwards): the reason goes first, then the links, when it would not fit."""
+    limit (never cut afterwards): the reason goes first, then the links, when it would not fit. `no_kp`: the deal has
+    no КП files yet (a lot in manager review), said in the text."""
     e = html.escape
     name, number = platform_label(lot)
     head = [f"<b>Новая сделка {deal.met}/5</b>", "", f"<b>{e(short(lot.title, TITLE_LIMIT))}</b>",
             f"{e(short(name, 100))}, № {e(short(number, 100))}", ""]
+    if no_kp:
+        head += [f"<i>{e(NO_KP)}</i>", ""]
     facts, reason = [], []
     for k, v, bold in deal_facts(lot, deal):
         v = e(short(v, VALUE_LIMIT))
@@ -154,7 +160,8 @@ async def _telegram(sf, settings: Settings, lot: Lot, deal: Deal, files) -> str:
         await deliver.note(sf, claim, text_message_id=mid)
 
     try:
-        message_id = await telegram.send_with_files(settings, render(lot, deal, settings), await files(),
+        kp = await files()
+        message_id = await telegram.send_with_files(settings, render(lot, deal, settings, no_kp=not kp), kp,
                                                     text_sent=claim.payload.get("text_message_id"), on_text=text_sent)
     except Exception as exc:  # noqa: BLE001 - recorded, retried next tick; never blocks the e-mail
         error = str(exc) if isinstance(exc, telegram.TelegramError) else f"build failed: {type(exc).__name__}"
@@ -197,3 +204,56 @@ async def handle(session: AsyncSession, lot: Lot, settings: Settings) -> None:
         outcomes.append(await instant_mail.send(sf, settings, rcpt, lot, deal, files))
     if all(o == DONE for o in outcomes):
         lot.stage = stages.NOTIFIED
+
+
+SWEEP_STAGES = (stages.REVIEW, stages.NOTIFIED)
+SWEEP_LIMIT = 10  # deals per tick, polite to Telegram
+
+
+async def sweep(sf, settings: Settings, *, now: datetime | None = None, limit: int = SWEEP_LIMIT) -> list[int]:
+    """Instant messages for qualifying deals that never had one: a lot in manager `review` (no automatic КП), or one
+    that passed `notify` before it qualified (the manager flow, a later re-score). Same channels and rules as
+    `handle` (min_fit, retro / dismissed / passed deadline never, quiet hours); a deal with a sent or exhausted
+    qualification row on any channel is skipped, and the per-channel claim keys are the same, so nothing goes out
+    twice. Returns the ids of the deals handled this tick."""
+    from mprobot.notify import instant_mail
+
+    now = now or datetime.now(UTC)
+    async with sf() as session:
+        settings = await prefs.with_chat(session, settings)
+        p = await prefs.notify_settings(session, settings)
+        tg = prefs.instant_telegram(p)
+        rcpts = await instant_mail.recipients(session, settings) if prefs.instant_email(p) else []
+        if not (tg or rcpts):
+            return []
+        settled = select(Notification.id).where(
+            Notification.deal_id == Deal.id, Notification.event.in_((EVENT_QUALIFIED, instant_mail.EVENT)),
+            or_(Notification.status == "sent", Notification.attempts >= MAX_ATTEMPTS),
+        ).exists()
+        rows = (await session.execute(
+            select(Lot, Deal).join(Deal, Deal.lot_id == Lot.id)
+            .where(Lot.stage.in_(SWEEP_STAGES), Deal.met >= p.min_fit, Deal.status != "dismissed",
+                   or_(Lot.kp_deadline.is_(None), Lot.kp_deadline > now), ~settled)
+            .order_by(Deal.id).limit(limit * 5)
+        )).all()
+        done: list[int] = []
+        for lot, deal in rows:
+            if len(done) >= limit:
+                break
+            if not should_announce(lot, deal, now, p.min_fit):
+                continue  # retro lots are filtered here (raw is JSON)
+            if not prefs.may_send(p, now, urgent=prefs.is_urgent(lot.kp_deadline, now)):
+                continue
+            cache: list = []
+
+            async def files(lot=lot, deal=deal, cache=cache) -> list:
+                if not cache:
+                    cache.append(await kp_files(session, settings, lot, deal))
+                return cache[0]
+
+            if tg:
+                await _telegram(sf, settings, lot, deal, files)
+            for rcpt in rcpts:
+                await instant_mail.send(sf, settings, rcpt, lot, deal, files)
+            done.append(deal.id)
+        return done
