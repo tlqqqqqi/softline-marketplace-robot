@@ -200,10 +200,10 @@ describe("Настройки", () => {
       await user.click(screen.getByLabelText("Срочные (КП < 24 ч) присылать всегда"));
       await user.click(screen.getByRole("button", { name: "Сохранить" }));
       // the e-mail column is now empty: its master switch goes off with it
-      expect(puts(calls)).toEqual([{ notify: { min_fit: 5, email: false, report: { telegram: false, email: false }, quiet_start: "22:00", quiet_end: "08:00", days_off: [5, 6], urgent_always: false } }]);
+      expect(puts(calls)).toEqual([{ notify: { min_fit: 5, email: false, report: { email: false }, quiet_start: "22:00", quiet_end: "08:00", days_off: [5, 6], urgent_always: false } }]);
     });
 
-    it("shows the channel matrix with today's routing and sends instant / report whole", async () => {
+    it("shows the channel matrix with today's routing and sends only the changed cells (a stale tab never rewrites a cell it did not touch)", async () => {
       const { calls } = mockFetch({ "GET /api/settings": { body: nBody }, "PUT /api/settings": echo(nBody) });
       const user = userEvent.setup();
       at("/settings/notify");
@@ -214,7 +214,7 @@ describe("Настройки", () => {
       await user.click(screen.getByLabelText(`${INSTANT}: Почта`));
       await user.click(screen.getByLabelText(`${REPORT}: Telegram`));
       await user.click(screen.getByRole("button", { name: "Сохранить" }));
-      expect(puts(calls)).toEqual([{ notify: { instant: { telegram: true, email: true }, report: { telegram: true, email: true } } }]);
+      expect(puts(calls)).toEqual([{ notify: { instant: { email: true }, report: { telegram: true } } }]);
     });
 
     it("turns a channel's master switch off when both its boxes are cleared, and on again", async () => {
@@ -223,7 +223,7 @@ describe("Настройки", () => {
       at("/settings/notify");
       await user.click(await screen.findByLabelText(`${INSTANT}: Telegram`));
       await user.click(screen.getByRole("button", { name: "Сохранить" }));
-      expect(puts(calls)).toEqual([{ notify: { telegram: false, instant: { telegram: false, email: false } } }]);
+      expect(puts(calls)).toEqual([{ notify: { telegram: false, instant: { telegram: false } } }]);
     });
 
     it("shows a box unchecked when the stored master switch is off", async () => {
@@ -233,7 +233,7 @@ describe("Настройки", () => {
       expect(await screen.findByLabelText(`${REPORT}: Почта`)).not.toBeChecked();
       await user.click(screen.getByLabelText(`${REPORT}: Почта`));
       await user.click(screen.getByRole("button", { name: "Сохранить" }));
-      expect(puts(calls)).toEqual([{ notify: { email: true, report: { telegram: false, email: true } } }]);
+      expect(puts(calls)).toEqual([{ notify: { email: true, report: { email: true } } }]);
     });
 
     it("sends nothing when nothing was edited", async () => {

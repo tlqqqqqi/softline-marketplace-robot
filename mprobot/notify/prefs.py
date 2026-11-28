@@ -11,8 +11,8 @@ anchored at MSK midnight; "times" mails at each "HH:MM" MSK of `times` (1..6 ent
 whole (sub-fields left out take their defaults).
 instant {telegram, email} / report {telegram, email}: which channel carries which kind of message. instant = a message
 per new qualifying deal with its КП files (default: Telegram only); report = the scheduled report with Excel + КП
-(default: e-mail only). `telegram` / `email` stay master switches: a channel off carries neither kind. A PUT replaces
-instant / report as a whole.
+(default: e-mail only). `telegram` / `email` stay master switches: a channel off carries neither kind. A PUT merges
+instant / report cell by cell (only the cells sent change).
 """
 
 from __future__ import annotations
@@ -36,6 +36,7 @@ KEY = "notify"
 MSK = timezone(timedelta(hours=3))
 URGENT = timedelta(hours=24)
 HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
+MATRIX = ("instant", "report")  # merged per cell on save (`merge`)
 
 
 class CohortSettings(BaseModel):
@@ -143,8 +144,13 @@ async def merge(session: AsyncSession, patch: NotifySettings) -> None:
     A missing or non-object row is replaced by the patch."""
     fields = patch.model_dump(mode="json", exclude_unset=True)
     stmt = insert(Setting).values(key=KEY, value=fields)
-    merged_value = case((func.jsonb_typeof(Setting.value) == "object", Setting.value.op("||")(stmt.excluded.value)),
-                        else_=stmt.excluded.value)
+    merged = Setting.value.op("||")(stmt.excluded.value)
+    for box in MATRIX:  # the channel matrix merges cell by cell: a stale tab never rewrites a cell it did not send
+        if box in fields:
+            old = case((func.jsonb_typeof(Setting.value[box]) == "object", Setting.value[box]),
+                       else_=func.jsonb_build_object())
+            merged = merged.op("||")(func.jsonb_build_object(box, old.op("||")(stmt.excluded.value[box])))
+    merged_value = case((func.jsonb_typeof(Setting.value) == "object", merged), else_=stmt.excluded.value)
     await session.execute(stmt.on_conflict_do_update(
         index_elements=[Setting.key], set_={"value": merged_value, "updated_at": func.now()}))
 
