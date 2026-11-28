@@ -16,7 +16,7 @@ describe("Настройки", () => {
     mockFetch({ "GET /api/settings": { body } });
     at("/settings");
     const menu = await screen.findByRole("navigation", { name: "Разделы настроек" });
-    for (const name of ["Отбор и оценка", "Скидки вендоров", "Почта", "Уведомления", "Аккаунт"]) {
+    for (const name of ["Отбор и оценка", "Скидки вендоров", "Почта", "Telegram", "Уведомления", "Аккаунт"]) {
       expect(within(menu).getByRole("link", { name })).toBeInTheDocument();
     }
     expect(within(menu).getByRole("link", { name: "Почта" })).toHaveAttribute("href", "/settings/mail");
@@ -331,5 +331,34 @@ describe("Настройки", () => {
     await user.click(screen.getByRole("button", { name: "Выйти" }));
     expect(calls.some((c) => c.method === "POST" && c.path === "/api/logout")).toBe(true);
     expect(await screen.findByText("login page")).toBeInTheDocument();
+  });
+});
+
+describe("Чат Telegram", () => {
+  const tg = { ...body, telegram_chat_id: "", telegram_configured: true, notify: {} };
+  it("saves the chat id and sends a test message", async () => {
+    const { calls } = mockFetch({ "GET /api/settings": { body: tg }, "PUT /api/settings": echo(tg),
+      "POST /api/telegram/test": { body: { chat_id: "-1001234567890" } } });
+    at("/settings/telegram");
+    const input = await screen.findByLabelText("ID чата или канала");
+    const user = userEvent.setup();
+    await user.type(input, "-1001234567890");
+    const form = input.closest("form");
+    await user.click(within(form).getByRole("button", { name: "Сохранить" }));
+    expect(await within(form).findByText("Сохранено")).toBeInTheDocument();
+    expect(puts(calls)).toEqual([{ telegram_chat_id: "-1001234567890" }]);
+    await user.click(within(form).getByRole("button", { name: "Отправить тестовое сообщение" }));
+    expect(await within(form).findByText("Тестовое сообщение отправлено в чат -1001234567890")).toBeInTheDocument();
+  });
+
+  it("rejects a malformed id without saving", async () => {
+    const { calls } = mockFetch({ "GET /api/settings": { body: tg }, "PUT /api/settings": echo(tg) });
+    at("/settings/telegram");
+    const input = await screen.findByLabelText("ID чата или канала");
+    const user = userEvent.setup();
+    await user.type(input, "abc");
+    await user.click(within(input.closest("form")).getByRole("button", { name: "Сохранить" }));
+    expect(await screen.findByText(/ID чата: число/)).toBeInTheDocument();
+    expect(puts(calls)).toEqual([]);
   });
 });

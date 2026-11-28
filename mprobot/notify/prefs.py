@@ -186,3 +186,16 @@ def may_send(p: NotifySettings, now: datetime, *, urgent: bool) -> bool:
     if urgent and p.urgent_always:
         return True
     return not is_day_off(p, now) and not in_quiet(p, now)
+
+
+CHAT_KEY = "telegram_chat_id"
+CHAT_RE = r"^(-?\d{5,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$"
+
+
+async def with_chat(session: AsyncSession, settings: Settings) -> Settings:
+    """Settings with the Telegram chat id edited in the web app (settings row `telegram_chat_id`) over env
+    TELEGRAM_CHAT_ID; an empty or missing row keeps the env value."""
+    row = await session.scalar(select(Setting.value).where(Setting.key == CHAT_KEY))
+    if isinstance(row, str) and row.strip():
+        return settings.model_copy(update={"telegram_chat_id": row.strip()})
+    return settings

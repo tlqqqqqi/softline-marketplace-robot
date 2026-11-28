@@ -336,6 +336,31 @@ async def put_settings(body: S.SettingsIn, request: Request,
 MAIL_TEST_INTERVAL = 30.0  # seconds between two test e-mails (per app process)
 
 
+@private.post("/telegram/test", response_model=S.TelegramTestOut)
+async def telegram_test(request: Request, session: AsyncSession = Depends(get_session)) -> S.TelegramTestOut:
+    """Send one test message to the effective chat (the id saved in Settings, else env TELEGRAM_CHAT_ID)."""
+    from mprobot.notify import prefs, telegram
+
+    settings = await prefs.with_chat(session, request.app.state.settings)
+    if not settings.telegram_bot_token.get_secret_value():
+        raise HTTPException(status_code=400, detail="Telegram не настроен: на сервере нет токена бота")
+    if not settings.telegram_chat_id:
+        raise HTTPException(status_code=400, detail="Не задан ID чата Telegram")
+    now = time.monotonic()
+    last = getattr(request.app.state, "tg_test_at", None)
+    if last is not None and now - last < MAIL_TEST_INTERVAL:
+        raise HTTPException(status_code=429, detail="Тестовое сообщение можно отправлять не чаще раза в 30 секунд")
+    request.app.state.tg_test_at = now
+    try:
+        text = "<b>Робот маркетплейсов ПО</b>\nТестовое сообщение: бот пишет в этот чат."
+        await telegram.send_message(settings, text, html=True)
+    except telegram.TelegramError as exc:
+        logger.warning("telegram test failed: %s", exc)
+        raise HTTPException(status_code=502, detail="Telegram не принял сообщение: проверьте ID чата и что бот "
+                                                    "добавлен в чат") from None
+    return S.TelegramTestOut(chat_id=settings.telegram_chat_id)
+
+
 @private.post("/mail/test", response_model=S.MailTestOut)
 async def mail_test(request: Request, session: AsyncSession = Depends(get_session)) -> S.MailTestOut:
     """Send one test e-mail now to the effective recipients (Excel + КП of up to 3 latest deals). No digest row."""

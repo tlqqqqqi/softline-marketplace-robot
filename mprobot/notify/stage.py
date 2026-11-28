@@ -173,6 +173,7 @@ async def handle(session: AsyncSession, lot: Lot, settings: Settings) -> None:
 
     deal = (await session.execute(select(Deal).where(Deal.lot_id == lot.id))).scalar_one_or_none()
     now = datetime.now(UTC)
+    settings = await prefs.with_chat(session, settings)  # the chat id edited in Settings wins over env
     p = await prefs.notify_settings(session, settings)  # Telegram is off when the bot is not configured
     tg = prefs.instant_telegram(p)
     rcpts = await instant_mail.recipients(session, settings) if prefs.instant_email(p) else []

@@ -27,7 +27,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
-from mprobot.notify.prefs import NotifySettings
+from mprobot.notify.prefs import CHAT_RE, NotifySettings
 
 CheckState = Literal["pass", "fail", "unknown"]
 KpStatus = Literal["none", "pending", "ready", "stale", "failed"]
@@ -408,7 +408,8 @@ class SettingsOut(_Model):
     mail_from: str  # read-only: the sender address ("" when not set)
     mail_configured: bool  # read-only: SMTP key and sender present (or the local catcher)
     notify: NotifySettings  # notification settings as stored (defaults filled in)
-    telegram_configured: bool  # read-only: bot token and chat id present on the server; the token is never exposed
+    telegram_configured: bool  # read-only: bot token and chat id present; the token is never exposed
+    telegram_chat_id: str = ""  # the chat the bot writes to: edited here, else env TELEGRAM_CHAT_ID
 
 
 MAX_RECIPIENTS = 10
@@ -439,6 +440,17 @@ class SettingsIn(_Model):
     weights: WeightsOut | None = None
     mail_recipients: list[str] | None = Field(default=None, max_length=50)
     notify: NotifySettings | None = None  # a patch: only the fields sent change, null clears a quiet bound
+    telegram_chat_id: str | None = Field(default=None, max_length=40)  # "" = back to env TELEGRAM_CHAT_ID
+
+    @field_validator("telegram_chat_id")
+    @classmethod
+    def _chat(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = v.strip()
+        if v and not re.fullmatch(CHAT_RE, v):
+            raise ValueError("ID чата: число (например -1001234567890) или @имя_канала")
+        return v
 
     @field_validator("mail_recipients")
     @classmethod
@@ -448,6 +460,10 @@ class SettingsIn(_Model):
 
 class MailTestOut(_Model):
     sent_to: list[str]
+
+
+class TelegramTestOut(_Model):
+    chat_id: str
 
 
 class LoginIn(_Model):

@@ -5,7 +5,7 @@ weights ({criteria, margin, urgency}: str decimals; spec default 0.5 / 0.35 / 0.
 mail_recipients ([e-mail]; when the row exists it replaces env RECIPIENT, [] = e-mail off).
 mail_from / mail_configured are read-only views of the SMTP config; the SMTP key is never exposed.
 notify (see `mprobot.notify.prefs`) is merged field by field in the database on save (`prefs.merge`);
-telegram_configured is read-only.
+telegram_chat_id (str) overrides env TELEGRAM_CHAT_ID ("" = back to env); telegram_configured is read-only.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from mprobot.notify.mail import sender, transport_ready
 from mprobot.web.schemas import SettingsIn, SettingsOut, WeightsOut
 
 DEFAULT_WEIGHTS = {"criteria": "0.5", "margin": "0.35", "urgency": "0.15"}
-KEYS = ("fit_threshold", "default_discount_pct", "vendor_discounts", "weights", recipients.KEY)
+KEYS = ("fit_threshold", "default_discount_pct", "vendor_discounts", "weights", recipients.KEY, prefs.CHAT_KEY)
 
 
 async def load(session: AsyncSession, config) -> SettingsOut:
@@ -37,7 +37,8 @@ async def load(session: AsyncSession, config) -> SettingsOut:
         mail_from=sender(config) if transport_ready(config) else config.mail_from,
         mail_configured=transport_ready(config),
         notify=await prefs.stored(session),
-        telegram_configured=config.telegram_enabled,
+        telegram_configured=(await prefs.with_chat(session, config)).telegram_enabled,
+        telegram_chat_id=(await prefs.with_chat(session, config)).telegram_chat_id,
     )
 
 

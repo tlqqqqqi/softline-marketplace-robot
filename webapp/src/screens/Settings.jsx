@@ -6,9 +6,9 @@ import { Chip, Loadable, Section, useLoad } from "../app/ui.jsx";
 // Settings: a section menu on the left, one panel on the right; the section lives in the URL (/settings/mail).
 // Each panel saves only its own fields.
 const SECTIONS = [
-  ["selection", "Отбор и оценка"], ["vendors", "Скидки вендоров"], ["mail", "Почта"], ["notify", "Уведомления"], ["account", "Аккаунт"],
+  ["selection", "Отбор и оценка"], ["vendors", "Скидки вендоров"], ["mail", "Почта"], ["telegram", "Telegram"], ["notify", "Уведомления"], ["account", "Аккаунт"],
 ];
-const PANELS = { selection: Selection, vendors: Vendors, mail: Mail, notify: Notify, account: Account };
+const PANELS = { selection: Selection, vendors: Vendors, mail: Mail, telegram: TelegramChat, notify: Notify, account: Account };
 
 export function Settings() {
   const { section } = useParams();
@@ -196,6 +196,59 @@ function Mail({ initial, onSaved }) {
       <div className="actions">
         <button type="button" className="btn" onClick={sendTest} disabled={testing || mailDirty || !initial.mail_configured || savedMail.length === 0}>Отправить тестовое письмо</button>
         {mailDirty && <span className="muted">Сохраните получателей, чтобы отправить тест</span>}
+        {testMsg && <span role="status">{testMsg}</span>}
+      </div>
+    </Section>
+    <SaveBar s={s} />
+  </form>;
+}
+
+// The Telegram chat the bot writes to: saved here, it wins over the server's TELEGRAM_CHAT_ID; empty = the server's.
+const CHAT_ID = /^(-?\d{5,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$/;
+function TelegramChat({ initial, onSaved }) {
+  const [saved, setSaved] = React.useState(initial.telegram_chat_id || "");
+  const [chat, setChat] = React.useState(saved);
+  const [testMsg, setTestMsg] = React.useState(null);
+  const [testing, setTesting] = React.useState(false);
+  const s = useSave(onSaved);
+  const dirty = chat.trim() !== saved;
+  function submit(e) {
+    e.preventDefault();
+    const v = chat.trim();
+    if (v && !CHAT_ID.test(v)) return s.run("ID чата: число (например -1001234567890) или @имя_канала");
+    return s.run(dirty ? { telegram_chat_id: v } : null, (out) => {
+      const stored = (out && out.telegram_chat_id) || v;
+      setSaved(stored); setChat(stored);
+    });
+  }
+  async function sendTest() {
+    setTestMsg(null);
+    setTesting(true);
+    try {
+      const out = await api.testTelegram();
+      setTestMsg("Тестовое сообщение отправлено в чат " + out.chat_id);
+    } catch (err) {
+      setTestMsg(err && err.body && typeof err.body.detail === "string" ? err.body.detail : "Не удалось отправить тестовое сообщение");
+    } finally { setTesting(false); }
+  }
+  return <form onSubmit={submit}>
+    <Section title="Чат Telegram">
+      <label className="field">ID чата или канала
+        <input value={chat} placeholder="-1001234567890" onChange={(e) => setChat(e.target.value)} />
+      </label>
+      <div className="muted hint">
+        <p>Как подключить группу:</p>
+        <ol>
+          <li>Создайте группу в Telegram и добавьте в неё бота робота (того, что уже присылает уведомления).</li>
+          <li>Напишите в группе любое сообщение.</li>
+          <li>Узнайте ID группы: откройте группу в web.telegram.org, число в адресе после «#» и есть ID (у групп оно начинается с -100), или перешлите сообщение из группы боту @getidsbot.</li>
+          <li>Вставьте ID сюда, нажмите «Сохранить», затем «Отправить тестовое сообщение».</li>
+        </ol>
+        <p>Пустое поле - бот пишет в чат из настроек сервера.</p>
+      </div>
+      <div className="actions">
+        <button type="button" className="btn" onClick={sendTest} disabled={testing || dirty}>Отправить тестовое сообщение</button>
+        {dirty && <span className="muted">Сохраните ID, чтобы отправить тест</span>}
         {testMsg && <span role="status">{testMsg}</span>}
       </div>
     </Section>

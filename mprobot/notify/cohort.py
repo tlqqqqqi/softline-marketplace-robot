@@ -72,6 +72,7 @@ async def run_mail(sf: async_sessionmaker, settings: Settings, now: datetime | N
     "telegram:<chat>" when the Telegram report went out on this call."""
     now = (now or datetime.now(UTC)).astimezone(MSK)
     async with sf() as session:
+        settings = await prefs.with_chat(session, settings)  # the chat id edited in Settings wins over env
         p = await prefs.notify_settings(session, settings)
     sent = []
     try:
