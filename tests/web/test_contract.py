@@ -41,4 +41,10 @@ def test_unknown_fields_are_rejected():
 def test_health():
     client = TestClient(create_app())
     resp = client.get("/api/health")
-    assert resp.status_code == 200 and resp.json()["status"] == "ok"
+    assert resp.status_code == 200 and resp.json() == {"ok": True}  # no version for anonymous callers
+
+
+def test_api_schema_and_docs_are_not_served():
+    client = TestClient(create_app())
+    for path in ("/api/docs", "/api/redoc", "/api/openapi.json"):
+        assert client.get(path).status_code == 404, path
