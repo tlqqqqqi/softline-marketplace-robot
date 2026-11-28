@@ -10,26 +10,31 @@ const mount = () => renderAt("/deals/1", "/deals/:id", <Deal />);
 const mountFast = () => renderAt("/deals/1", "/deals/:id", <Deal pollMs={5} />);
 
 describe("Сделка", () => {
-  it("shows facts with evidence quotes, source link and «не раскрыто» for nulls", async () => {
+  it("shows facts without source lines, «не раскрыто» for nulls and one platform link in the header", async () => {
     mockFetch({ "GET /api/deals/1": { body: detail } });
     mount();
     expect(await screen.findByRole("heading", { name: /Kaspersky Endpoint Security/ })).toBeInTheDocument();
     const facts = screen.getByRole("region", { name: "Условия" });
     expect(within(facts).getByText("Требования")).toBeInTheDocument();
     expect(within(facts).getAllByText("не раскрыто").length).toBeGreaterThan(0);
-    // the quote restates the value: shown once, with only its source line under it
     expect(within(facts).getAllByText(/Оплата в течение 7 рабочих дней/)).toHaveLength(1);
-    expect(within(facts).getAllByText(/карточка в списке, /).length).toBeGreaterThan(0);
+    expect(within(facts).queryByText(/карточка в списке|карточка лота/)).toBeNull();
+    expect(within(facts).queryByRole("link")).toBeNull();
+    expect(facts.querySelector("blockquote")).toBeNull();
     expect(screen.getByRole("link", { name: /Открыть на площадке/ })).toHaveAttribute("href", "https://fixture.example/lots/FX-1001");
   });
 
-  it("shows a differing quote with raw numbers formatted", async () => {
+  it("puts a quote that adds to the value into the value's tooltip, numbers formatted", async () => {
     const ev = { ...detail.evidence.nmc, quote: "Начальная цена: 389700.0 руб., с НДС 22%" };
     mockFetch({ "GET /api/deals/1": { body: { ...detail, evidence: { ...detail.evidence, nmc: ev } } } });
     mount();
     const facts = await screen.findByRole("region", { name: "Условия" });
-    expect(within(facts).getByText("Начальная цена: 389 700 руб., с НДС 22%")).toBeInTheDocument();
-    expect(within(facts).queryByText(/389700\.0/)).toBeNull();
+    expect(within(facts).queryByText(/Начальная цена/)).toBeNull();
+    const nmc = within(facts).getByText("НМЦ").nextElementSibling;
+    expect(nmc).toHaveAttribute("title", "Начальная цена: 389 700 руб., с НДС 22%");
+    // a quote restating the value adds nothing: no tooltip
+    const pay = within(facts).getByText("Оплата").nextElementSibling;
+    expect(pay).not.toHaveAttribute("title");
   });
 
   it("marks a retro deal on its page", async () => {
@@ -262,5 +267,68 @@ describe("Сделка", () => {
     await user.click(screen.getByRole("button", { name: "Вернуть в сделки" }));
     expect(await screen.findByRole("button", { name: "Убрать в архив" })).toBeInTheDocument();
     expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual(["/api/deals/1/dismiss", "/api/lots/" + detail.lot_id + "/restore"]);
+  });
+
+  it("puts Критерии under Маржа in the right column, without source lines", async () => {
+    mockFetch({ "GET /api/deals/1": { body: detail } });
+    mount();
+    const crit = await screen.findByRole("region", { name: "Критерии 5/5" });
+    const margin = screen.getByRole("region", { name: "Маржа" });
+    expect(margin.parentElement).toBe(crit.parentElement);
+    expect(margin.compareDocumentPosition(crit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(crit.querySelector("blockquote")).toBeNull();
+    expect(within(crit).queryByRole("link")).toBeNull();
+  });
+
+  it("collapses the hard filters into one line with a «Подробнее» toggle", async () => {
+    mockFetch({ "GET /api/deals/1": { body: detail } });
+    const user = userEvent.setup();
+    mount();
+    const hard = await screen.findByRole("region", { name: "Жёсткие фильтры" });
+    expect(hard).toHaveTextContent("Фильтры: 5 из 5 пройдены");
+    expect(within(hard).queryByText("H1")).toBeNull();
+    const more = within(hard).getByRole("button", { name: "Подробнее" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    await user.click(more);
+    expect(within(hard).getByText("H1")).toBeInTheDocument();
+    expect(within(hard).getByRole("button", { name: "Свернуть" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("names the failed hard filter in the summary line", async () => {
+    const d = { ...detail, hard_checks: detail.hard_checks.map((c) => c.code === "H4" ? { ...c, state: "fail" } : c.code === "H5" ? { ...c, state: "unknown" } : c) };
+    mockFetch({ "GET /api/deals/1": { body: d } });
+    mount();
+    const hard = await screen.findByRole("region", { name: "Жёсткие фильтры" });
+    expect(hard).toHaveTextContent("Фильтры: 3 из 5 пройдены; не пройден: H4 Не только для МСП; не раскрыто: H5");
+  });
+
+  it("has a back arrow to the list, a platform button and no reason line under the header", async () => {
+    mockFetch({ "GET /api/deals/1": { body: { ...detail, reason: "4/5: нет в каталоге: 1 поз." } } });
+    mount();
+    const back = await screen.findByRole("link", { name: "Назад: Сделки" });
+    expect(back).toHaveTextContent("← Сделки");
+    expect(back).toHaveAttribute("href", "/deals");
+    const ext = screen.getByRole("link", { name: /Открыть на площадке/ });
+    expect(ext).toHaveClass("btn");
+    expect(ext.querySelector("svg")).not.toBeNull();
+    expect(screen.queryByText("4/5: нет в каталоге: 1 поз.")).toBeNull();
+  });
+
+  it("the back arrow keeps the list filters it came from", async () => {
+    mockFetch({ "GET /api/deals/1": { body: detail } });
+    const { render } = await import("@testing-library/react");
+    const { MemoryRouter, Route, Routes } = await import("react-router");
+    render(<MemoryRouter initialEntries={[{ pathname: "/deals/1", state: { from: "?fit=5,4" } }]}>
+      <Routes><Route path="/deals/:id" element={<Deal />} /></Routes></MemoryRouter>);
+    expect(await screen.findByRole("link", { name: "Назад: Сделки" })).toHaveAttribute("href", "/deals?fit=5,4");
+  });
+
+  it("puts «Сохранить цены» under the positions table", async () => {
+    mockFetch({ "GET /api/deals/1": { body: detail } });
+    mount();
+    const items = await screen.findByRole("region", { name: "Позиции" });
+    const table = within(items).getByRole("table");
+    const save = within(items).getByRole("button", { name: "Сохранить цены" });
+    expect(table.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

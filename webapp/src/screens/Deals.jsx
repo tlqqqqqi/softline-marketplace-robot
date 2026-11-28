@@ -52,7 +52,7 @@ export function Deals() {
         <tbody>{items.map((d) => <tr key={d.id}>
           <td data-label="Соотв."><FitPopover met={d.met} criteria={d.criteria} /></td>
           <td data-label="Сделка">
-            <Link to={"/deals/" + d.id} className="title">{d.title}</Link>
+            <Link to={"/deals/" + d.id} state={{ from: "?" + params.toString() }} className="title">{d.title}</Link>
             <div className="muted"><span>{d.customer_name ?? "не раскрыто"}</span>{d.region && <span> · {d.region}</span>}</div>
             {d.retro && <Chip kind="retro">ретро</Chip>}
             {d.review_required && <Chip>проверить</Chip>}

@@ -128,6 +128,18 @@ describe("Сделки", () => {
     expect(screen.getByText(/Dr.Web/)).toBeInTheDocument();
   });
 
+  it("opens a deal with the list filters for the way back", async () => {
+    mockFetch({ "GET /api/deals": { body: deals } });
+    const user = userEvent.setup();
+    const { MemoryRouter, Route, Routes, useLocation } = await import("react-router");
+    const { render } = await import("@testing-library/react");
+    function Probe() { const l = useLocation(); return <div>from {l.state?.from}</div>; }
+    render(<MemoryRouter initialEntries={["/deals?fit=5,4"]}><Routes>
+      <Route path="/deals" element={<Deals />} /><Route path="/deals/:id" element={<Probe />} /></Routes></MemoryRouter>);
+    await user.click(await screen.findByRole("link", { name: /Kaspersky Endpoint Security/ }));
+    expect(await screen.findByText("from ?fit=5%2C4")).toBeInTheDocument();
+  });
+
   it("removes a deal from the list with «Убрать в архив»", async () => {
     const { calls } = mockFetch({ "GET /api/deals": { body: deals },
       "POST /api/deals/1/dismiss": { body: { lot_id: 1, deal_id: 1, dismissed: true } } });

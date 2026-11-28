@@ -1,5 +1,5 @@
 import React from "react";
-import { Link, useParams } from "react-router";
+import { Link, useLocation, useParams } from "react-router";
 import { api, ApiError } from "../app/api.js";
 import { UNKNOWN, countdown, money, mskTime, pct, prettyQuote, qty, sameText, urgency } from "../app/format.js";
 import { Chip, ExtLink, FitBadge, Loadable, Section, StateChip, useLoad } from "../app/ui.jsx";
@@ -7,6 +7,13 @@ import { DealConditions } from "./DealConditions.jsx";
 import { DealDocs } from "./DealDocs.jsx";
 import { DismissDeal, RestoreDeal } from "./DismissDeal.jsx";
 import { Kp } from "./DealKp.jsx";
+
+// the external-link icon of «Открыть на площадке»
+function ExtIcon() {
+  return <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" style={{ marginLeft: "var(--sp-1)" }}>
+    <path d="M7 1h4v4M11 1 5.5 6.5M9.5 7v3.5h-8v-8H5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>;
+}
 
 // a price-on-request family has a placeholder article, not one to show
 const shownSku = (sku) => (sku && !sku.startsWith("ON-REQUEST-") ? sku : null);
@@ -24,6 +31,11 @@ export function Evidence({ ev, value }) {
   </blockquote>;
 }
 
+// «Условия» show no source lines (the header links the platform once): a quote that adds to the value is its tooltip.
+function quoteTip(ev, value) {
+  return ev && ev.quote && !sameText(ev.quote, value) ? prettyQuote(ev.quote) : undefined;
+}
+
 const FACTS = [
   ["customer_name", "Заказчик"], ["customer_inn", "ИНН"], ["region", "Регион"], ["procedure_type", "Процедура"],
   ["nmc", "НМЦ"], ["payment_text", "Оплата"], ["contract_text", "Договор"], ["requirements_text", "Требования"],
@@ -37,7 +49,7 @@ function Facts({ d }) {
       if (k === "nmc") v = d.nmc === null ? null : money(d.nmc, d.currency) + (d.nmc_with_vat === true ? " с НДС" : d.nmc_with_vat === false ? " без НДС" : "");
       return <React.Fragment key={k}>
         <dt>{label}</dt>
-        <dd>{v ?? <span className="muted">{UNKNOWN}</span>}<Evidence ev={d.evidence[k]} value={v} /></dd>
+        <dd title={quoteTip(d.evidence[k], v)}>{v ?? <span className="muted">{UNKNOWN}</span>}</dd>
       </React.Fragment>;
     })}
       <dt>Только МСП</dt><dd>{d.msp_only === null ? <span className="muted">{UNKNOWN}</span> : d.msp_only ? "да" : "нет"}</dd>
@@ -45,15 +57,38 @@ function Facts({ d }) {
   </Section>;
 }
 
+function CheckList({ list, evidence = false }) {
+  return <ul className="checks">{list.map((c) => <li key={c.code}>
+    <span className="code">{c.code}</span>
+    <span className="check-title">{c.title}</span>
+    <StateChip state={c.state} />
+    <span className="why">{c.why}</span>
+    {evidence && <Evidence ev={c.evidence} value={c.why} />}
+  </li>)}</ul>;
+}
+
+// Criteria C1-C5: code, title, one-line why and the chip; no source lines.
 function Checks({ title, list }) {
-  return <Section title={title}>
-    <ul className="checks">{list.map((c) => <li key={c.code}>
-      <span className="code">{c.code}</span>
-      <span className="check-title">{c.title}</span>
-      <StateChip state={c.state} />
-      <span className="why">{c.why}</span>
-      <Evidence ev={c.evidence} value={c.why} />
-    </li>)}</ul>
+  return <Section title={title}><CheckList list={list} /></Section>;
+}
+
+// «Фильтры: 5 из 5 пройдены» (or which failed / are unknown); «Подробнее» opens the H1-H5 list.
+export function hardSummary(list) {
+  const passed = list.filter((c) => c.state === "pass").length;
+  const failed = list.filter((c) => c.state === "fail").map((c) => c.code + " " + c.title);
+  const unknown = list.filter((c) => c.state !== "pass" && c.state !== "fail").map((c) => c.code);
+  return [`Фильтры: ${passed} из ${list.length} пройдены`,
+    failed.length ? "не пройден: " + failed.join(", ") : null,
+    unknown.length ? "не раскрыто: " + unknown.join(", ") : null].filter(Boolean).join("; ");
+}
+
+function HardChecks({ list }) {
+  const [open, setOpen] = React.useState(false);
+  const id = React.useId();
+  return <Section title="Жёсткие фильтры">
+    <p style={{ margin: 0 }}>{hardSummary(list)}{" "}
+      <button type="button" className="link-btn" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>{open ? "Свернуть" : "Подробнее"}</button></p>
+    <div id={id} hidden={!open}>{open && <CheckList list={list} evidence />}</div>
   </Section>;
 }
 
@@ -101,7 +136,7 @@ function Items({ d, drafts, setDrafts, onSave, canSave, readOnly = false }) {
     line, n, draft: drafts[line.position] || {},
     setDraft: (patch) => setDrafts({ ...drafts, [line.position]: { ...(drafts[line.position] || {}), ...patch } }),
   });
-  return <Section title="Позиции" aside={!readOnly && d.quote && <button className="btn btn-primary btn-s" onClick={onSave} disabled={!canSave}>Сохранить цены</button>}>
+  return <Section title="Позиции">
     <table className="table stack">
       <thead><tr><th>#</th><th>Запрошено</th><th className="num">Кол-во</th><th>Предложение магазина</th><th className="num">Уверенность</th><th className="num">Цена за ед. без НДС</th><th>НДС</th></tr></thead>
       <tbody>{d.items.map((it) => {
@@ -136,6 +171,9 @@ function Items({ d, drafts, setDrafts, onSave, canSave, readOnly = false }) {
         </tr>;
       })}</tbody>
     </table>
+    {!readOnly && d.quote && <div className="actions">
+      <button className="btn btn-primary btn-s" onClick={onSave} disabled={!canSave}>Сохранить цены</button>
+    </div>}
   </Section>;
 }
 
@@ -246,6 +284,12 @@ export function Deal({ pollMs = 3000, pollLimit = 40, readOnly = false, load = a
     setDrafts({});
     setBase(null);
   });
+  const saveMissing = (lines) => act(async () => {
+    const quote = await api.editPrices(id, lines, state.data?.quote?.revision);
+    state.setData({ ...state.data, quote, kp_status: "pending" });
+  });
+  const location = useLocation();
+  const backTo = back[0] === "/deals" && location.state?.from ? "/deals" + location.state.from : back[0];
   const build = () => act(async () => {
     const res = await api.buildKp(id);
     setProgress(null);
@@ -253,7 +297,7 @@ export function Deal({ pollMs = 3000, pollLimit = 40, readOnly = false, load = a
   });
 
   return <Loadable state={state} notFound={notFound}>{(d) => <>
-    <p><Link to={back[0]}>{back[1]}</Link></p>
+    <p><Link to={backTo} className="back-link" aria-label={"Назад: " + back[1]}><span aria-hidden="true">← </span>{back[1]}</Link></p>
     <div className="page-head deal-head">
       <FitBadge met={d.met} />
       <h1>{d.title}</h1>
@@ -261,28 +305,27 @@ export function Deal({ pollMs = 3000, pollLimit = 40, readOnly = false, load = a
     <p className="meta">
       <span>{d.platform_title}</span>
       <span className={"t-" + urgency(d.hours_left)}>Дедлайн {mskTime(d.kp_deadline)} МСК, осталось {countdown(d.hours_left)}</span>
-      <ExtLink href={d.url}>Открыть на площадке</ExtLink>
+      <ExtLink href={d.url} className="btn btn-s btn-ext">Открыть на площадке <ExtIcon /></ExtLink>
       {d.retro && <Chip kind="retro">ретро: прошедшая закупка, оценка на момент публикации</Chip>}
       {d.review_required && <Chip>нужна проверка менеджера</Chip>}
     </p>
-    {d.reason && <p className="reason">{d.reason}</p>}
     {!readOnly && (d.stage === "excluded"
       ? <RestoreDeal lotId={d.lot_id} onDone={state.reload} />
       : <DismissDeal dealId={d.id} onDone={state.reload} />)}
     {err && <div role="alert" className="error">{err}</div>}
+    <Items d={d} drafts={drafts} setDrafts={editDrafts} onSave={save} canSave={!busy && edits.length > 0} readOnly={readOnly} />
     <div className="grid">
       <div className="col">
         <Facts d={d} />
-        <DealConditions extra={d.extra_conditions} />
+        <DealConditions extra={d.extra_conditions} shown={FACTS.map(([k]) => d[k]).filter(Boolean)} />
         <DealDocs dealId={d.id} initial={d.docs_read} links={d.docs} onDone={state.reload} readOnly={readOnly} />
-        <Checks title={d.met != null ? `Критерии ${d.met}/5` : "Критерии"} list={d.criteria} />
-        <Checks title="Жёсткие фильтры" list={d.hard_checks} />
       </div>
       <div className="col">
-        <Kp d={d} progress={progress ?? d.kp_progress} busy={busy} onBuild={build} readOnly={readOnly} />
+        <Kp d={d} progress={progress ?? d.kp_progress} busy={busy} onBuild={build} onSaveMissing={saveMissing} readOnly={readOnly} />
         {!readOnly && <Margin m={d.margin_detail} />}
+        <Checks title={d.met != null ? `Критерии ${d.met}/5` : "Критерии"} list={d.criteria} />
+        <HardChecks list={d.hard_checks} />
       </div>
     </div>
-    <Items d={d} drafts={drafts} setDrafts={editDrafts} onSave={save} canSave={!busy && edits.length > 0} readOnly={readOnly} />
   </>}</Loadable>;
 }

@@ -45,7 +45,7 @@ export function Section({ title, children, aside }) {
 }
 
 // A link to an outside page; an unsafe or missing URL renders as plain text.
-export function ExtLink({ href, children }) {
+export function ExtLink({ href, children, className }) {
   const safe = safeHref(href);
-  return safe ? <a href={safe} target="_blank" rel="noreferrer noopener">{children}</a> : <span>{children}</span>;
+  return safe ? <a href={safe} className={className} target="_blank" rel="noreferrer noopener">{children}</a> : <span>{children}</span>;
 }
