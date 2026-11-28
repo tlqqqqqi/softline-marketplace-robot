@@ -67,6 +67,7 @@ services:
     volumes:
       - kpdata:/data
     mem_limit: 300m
+    networks: [default, edge]  # edge: EGRESS_PROXY_URL for the Telegram test message and bot name
     depends_on:
       migrate: {condition: service_completed_successfully}
 
