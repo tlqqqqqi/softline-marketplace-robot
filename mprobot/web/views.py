@@ -267,17 +267,19 @@ SOFTWARE_STAGES = ("classified", "docs_read", "matched", "scored", "kp_ready", "
 
 async def stats(session: AsyncSession, fit_threshold: int, days: int = 30) -> S.Stats:
     since = datetime.now(UTC) - timedelta(days=days)
-    scanned = await session.scalar(select(func.count(Lot.id)))
+    # the funnel counts what the robot found live: retro replays (showcase only) stay out, as in the deal list
+    scanned = await session.scalar(select(func.count(Lot.id)).where(NOT_RETRO))
     software = await session.scalar(select(func.count(Lot.id)).where(
-        or_(Lot.stage.in_(SOFTWARE_STAGES), Lot.id.in_(select(Deal.lot_id)))))
-    live = select(Deal).join(Lot, Lot.id == Deal.lot_id).where(Lot.stage != "excluded").subquery()
+        NOT_RETRO, or_(Lot.stage.in_(SOFTWARE_STAGES), Lot.id.in_(select(Deal.lot_id)))))
+    live = select(Deal).join(Lot, Lot.id == Deal.lot_id).where(Lot.stage != "excluded", NOT_RETRO).subquery()
     qualified = await session.scalar(select(func.count()).select_from(live))
     five = await session.scalar(select(func.count()).select_from(live).where(live.c.met == 5))
     kp = await session.scalar(
-        select(func.count(func.distinct(Quote.deal_id))).join(KpFile, KpFile.quote_id == Quote.id))
+        select(func.count(func.distinct(Quote.deal_id))).join(KpFile, KpFile.quote_id == Quote.id)
+        .join(Deal, Deal.id == Quote.deal_id).join(Lot, Lot.id == Deal.lot_id).where(NOT_RETRO))
     pipeline = (await session.execute(
         select(Lot.nmc, Lot.nmc_with_vat, Deal.margin).join(Lot, Lot.id == Deal.lot_id)
-        .where(Lot.stage != "excluded", func.coalesce(Deal.met, 0) >= fit_threshold))).all()
+        .where(Lot.stage != "excluded", NOT_RETRO, func.coalesce(Deal.met, 0) >= fit_threshold))).all()
     value_nmc = sum((v for nmc, vat, _ in pipeline if (v := nmc_ex_vat(nmc, vat)) is not None), Decimal(0))
     vat_unknown = sum(1 for nmc, vat, _ in pipeline if nmc is not None and vat is None)
     value_margin = sum((m for *_, m in pipeline if m is not None), Decimal(0))
@@ -288,7 +290,7 @@ async def stats(session: AsyncSession, fit_threshold: int, days: int = 30) -> S.
         .where(Run.started_at >= since).group_by(Run.platform))).all()}
     deals_per = dict((await session.execute(
         select(Lot.platform, func.count(Deal.id)).join(Deal, Deal.lot_id == Lot.id)
-        .where(Lot.stage != "excluded").group_by(Lot.platform))).all())
+        .where(Lot.stage != "excluded", NOT_RETRO).group_by(Lot.platform))).all())
     platforms = (await session.scalars(select(Platform).order_by(Platform.name))).all()
     per = []
     for p in platforms:

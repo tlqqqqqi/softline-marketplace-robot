@@ -231,6 +231,17 @@ async def test_stats(ctx):
     assert st.value_margin == Decimal("23625.00") and st.llm_calls == 1
 
 
+async def test_stats_leave_retro_replays_out(ctx):
+    client, _, _, sf = ctx
+    async with sf() as s:
+        deal = (await s.scalars(select(Deal).where(Deal.met == 5))).first()
+        lot = await s.get(Lot, deal.lot_id)
+        lot.raw = {**(lot.raw or {}), "retro": True}
+        await s.commit()
+    st = Stats.model_validate((await client.get("/api/stats")).json())
+    assert st.funnel.scanned == 3 and st.funnel.five_of_five == 0 and st.funnel.qualified == 1
+
+
 async def test_platforms(ctx):
     client, *_ = ctx
     rows = [PlatformOut.model_validate(p) for p in (await client.get("/api/platforms")).json()]
