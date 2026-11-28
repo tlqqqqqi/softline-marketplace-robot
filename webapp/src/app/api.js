@@ -37,6 +37,7 @@ export const api = {
     body: baseRevision == null ? { lines } : { lines, base_revision: baseRevision },
   }),
   buildKp: (id) => request("POST", "/api/deals/" + id + "/kp"),
+  createDraft: (id) => request("POST", "/api/deals/" + id + "/kp/draft"),
   excluded: (category) => request("GET", "/api/excluded" + (category ? "?category=" + encodeURIComponent(category) : "")),
   restoreLot: (lotId) => request("POST", "/api/lots/" + lotId + "/restore"),
   // body: { reason: "not_ours" | "no_time" | "unprofitable" | "other", note? } -> «Убрано вручную» in the archive

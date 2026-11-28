@@ -380,6 +380,13 @@ class LinePriceEdit(_LineEdit):
     base_revision: int | None = Field(None, ge=1)
 
 
+class KpDraftOut(_Model):
+    """POST /api/deals/{id}/kp/draft: a manager draft created now, to fill in its missing values."""
+
+    deal_id: int
+    revision: int
+
+
 class KpRequestOut(_Model):
     """POST /api/deals/{id}/kp: the build is queued for the worker."""
 

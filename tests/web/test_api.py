@@ -162,6 +162,17 @@ async def test_request_kp_marks_pending(ctx):
         assert (await s.get(Deal, sd.mid_deal)).kp_status == "pending"
 
 
+async def test_draft_is_created_now_for_the_kp_dialog(ctx):
+    client, anon, sd, _ = ctx
+    assert (await anon.post(f"/api/deals/{sd.mid_deal}/kp/draft")).status_code == 401
+    assert (await client.post("/api/deals/999999/kp/draft")).status_code == 404
+    r = await client.post(f"/api/deals/{sd.mid_deal}/kp/draft")
+    assert r.status_code == 201, r.text
+    d = (await client.get(f"/api/deals/{sd.mid_deal}")).json()
+    assert d["quote"]["revision"] == r.json()["revision"] and d["quote"]["source"] == "manager"
+    assert d["quote"]["lines"]
+
+
 async def test_file_download(ctx):
     client, _, sd, _ = ctx
     r = await client.get(f"/api/files/{sd.pdf_file}")

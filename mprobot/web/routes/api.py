@@ -205,6 +205,22 @@ async def request_kp(deal_id: int, session: AsyncSession = Depends(get_session))
     return S.KpRequestOut(deal_id=deal_id, kp_status="pending")
 
 
+@private.post("/deals/{deal_id}/kp/draft", response_model=S.KpDraftOut, status_code=201)
+async def create_kp_draft(deal_id: int, request: Request, user: str = Depends(auth.require_user),
+                          session: AsyncSession = Depends(get_session)) -> S.KpDraftOut:
+    """A manager draft right now (whatever is missing), so the «Данные для КП» dialog has lines to fill in."""
+    from mprobot.kp.quote import QuoteError, create_quote
+
+    if await lock_lot_chain(session, deal_id=deal_id) is None:
+        raise HTTPException(status_code=404, detail="сделка не найдена")
+    try:
+        quote = await create_quote(session, deal_id, request.app.state.settings, source="manager", created_by=user)
+    except QuoteError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    await session.commit()
+    return S.KpDraftOut(deal_id=deal_id, revision=quote.revision)
+
+
 async def _deal_lot(session: AsyncSession, deal_id: int) -> Lot:
     lot = await session.scalar(select(Lot).join(Deal, Deal.lot_id == Lot.id).where(Deal.id == deal_id))
     if lot is None:

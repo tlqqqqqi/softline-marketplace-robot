@@ -200,14 +200,15 @@ export function kpAction({ quote, missing, ready, pending, busy }) {
   if (ready) return { label: again, enabled: true, hint: null };
   // the values are filled in on a draft's lines: with none yet, the button builds one to fill in
   const needDraft = missing.length > 0 && missing.every((m) => LINE_FIELDS.has(m.field) && !m.editable);
-  if (needDraft) return { label: "Создать черновик КП", enabled: true, hint: "Будет создан черновик: в нём можно указать недостающие значения" };
+  if (needDraft) return { label: "Заполнить данные для КП", enabled: true, needDraft: true, hint: "Откроется окно: укажите недостающие значения, и КП будет сформировано" };
   // every missing value can be typed in: the button opens «Данные для КП»
   if (missing.length > 0 && missing.every(fillable)) return { label: again, enabled: true, hint: null, dialog: true };
   return { label: again, enabled: false, hint: "КП сейчас не сформировать: см. список ниже" };
 }
 
-export function Kp({ d, progress, busy, onBuild, onSaveAndBuild, readOnly = false }) {
+export function Kp({ d, progress, busy, onBuild, onCreateDraft, onSaveAndBuild, readOnly = false }) {
   const [dialog, setDialog] = React.useState(false);
+  const [wantDialog, setWantDialog] = React.useState(false);
   const opener = React.useRef(null);
   const close = React.useCallback(() => setDialog(false), []);
   const quote = d.quote;
@@ -218,7 +219,14 @@ export function Kp({ d, progress, busy, onBuild, onSaveAndBuild, readOnly = fals
   const showProgress = !readOnly && (pending || progress?.state === "queued" || progress?.state === "building");
   const canFill = Boolean(onSaveAndBuild) && missing.some(fillable);
   const open = (e) => { opener.current = e?.currentTarget ?? null; setDialog(true); };
-  return <Section title="КП" aside={!readOnly && <button className="btn btn-s" onClick={act.dialog && canFill ? open : onBuild} disabled={!act.enabled}
+  // no draft yet: create it now, then open the dialog as soon as its lines can be filled in
+  React.useEffect(() => { if (wantDialog && canFill) { setWantDialog(false); setDialog(true); } }, [wantDialog, canFill]);
+  const startDraft = async (e) => {
+    opener.current = e?.currentTarget ?? null;
+    if (onCreateDraft) { const fail = await onCreateDraft(); if (!fail) setWantDialog(true); } else onBuild();
+  };
+  const onClick = act.needDraft ? startDraft : act.dialog && canFill ? open : onBuild;
+  return <Section title="КП" aside={!readOnly && <button className="btn btn-s" onClick={onClick} disabled={!act.enabled}
     title={act.hint || undefined}>{act.label}</button>}>
     {showProgress && <div role="status">
       <Chip kind="unknown">КП формируется</Chip>

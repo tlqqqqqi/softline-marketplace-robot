@@ -94,9 +94,24 @@ describe("КП: чего не хватает и ход сборки", () => {
     mockFetch({ "GET /api/deals/1": { body: d } });
     mountFast();
     const kp = await screen.findByRole("region", { name: "КП" });
-    expect(within(kp).getByRole("button", { name: "Создать черновик КП" })).toBeEnabled();
+    expect(within(kp).getByRole("button", { name: "Заполнить данные для КП" })).toBeEnabled();
     expect(within(kp).queryByRole("link", { name: /Позиция 1/ })).toBeNull();
     expect(within(kp).getByText("Позиция 1: укажите НДС (22% / без НДС)")).toBeInTheDocument();
+  });
+
+  it("creates the draft at once and opens «Данные для КП» with the inputs", async () => {
+    const before = { ...detail, quote: null, kp_status: "none", kp_ready: false, kp_missing: [{ ...VAT_MISSING, editable: false }] };
+    let created = false;
+    const { calls } = mockFetch({
+      "GET /api/deals/1": () => ({ body: created ? { ...detail, kp_ready: false, kp_missing: [VAT_MISSING] } : before }),
+      "POST /api/deals/1/kp/draft": () => { created = true; return { status: 201, body: { deal_id: 1, revision: 1 } }; },
+    });
+    mountFast();
+    const kp = await screen.findByRole("region", { name: "КП" });
+    await userEvent.setup().click(within(kp).getByRole("button", { name: "Заполнить данные для КП" }));
+    const dialog = await screen.findByRole("dialog", { name: "Данные для КП" });
+    expect(within(dialog).getByLabelText("НДС, позиция 1")).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST" && c.path.endsWith("/kp/draft"))).toBe(true);
   });
 
   it("shows a price-tier note without blocking the КП, and flags the line", async () => {

@@ -304,6 +304,11 @@ export function Deal({ pollMs = 3000, pollLimit = 40, readOnly = false, load = a
   const navigate = useNavigate();
   // an archived deal has no detail page (the API answers 404): back to the list, its filters kept, with a note
   const dismissed = () => navigate(backTo, { state: { flash: "«" + (state.data?.title || "Сделка") + "» убрана в архив. Вернуть её можно из «Исключённых»." } });
+  // «Создать черновик КП»: the draft is created right away, so the «Данные для КП» dialog has lines to fill in
+  const createDraft = () => act(async () => {
+    await api.createDraft(id);
+    state.setData(await load(id));
+  });
   const build = () => act(async () => {
     const res = await api.buildKp(id);
     setProgress(null);
@@ -332,7 +337,7 @@ export function Deal({ pollMs = 3000, pollLimit = 40, readOnly = false, load = a
         <DealDocs dealId={d.id} initial={d.docs_read} links={d.docs} onDone={state.reload} readOnly={readOnly} />
       </div>
       <div className="col">
-        <Kp d={d} progress={progress ?? d.kp_progress} busy={busy} onBuild={build} onSaveAndBuild={saveAndBuild} readOnly={readOnly} />
+        <Kp d={d} progress={progress ?? d.kp_progress} busy={busy} onBuild={build} onCreateDraft={createDraft} onSaveAndBuild={saveAndBuild} readOnly={readOnly} />
         {!readOnly && <Margin m={d.margin_detail} />}
         <Checks title={d.met != null ? `Критерии ${d.met}/5` : "Критерии"} list={d.criteria} />
         <HardChecks list={d.hard_checks} />
