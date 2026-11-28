@@ -55,7 +55,7 @@ export function Excluded() {
     <Loadable state={state}>{(data) => !data.items.length
       ? <div className="state">{category ? "В этой категории исключённых лотов нет." : "Исключённых лотов нет: все собранные лоты прошли жёсткие фильтры."}</div>
       : <table className="table stack">
-        <thead><tr><th>Лот</th><th>Причина</th><th className="num">НМЦ</th><th>Дедлайн</th><th>Площадка</th><th></th></tr></thead>
+        <thead><tr><th>Лот</th><th>Причина</th><th className="num">НМЦ</th><th>Дедлайн</th><th>Площадка</th><th><span className="visually-hidden">Действие</span></th></tr></thead>
         <tbody>{data.items.map((x) => <tr key={x.lot_id}>
           <td data-label="Лот"><ExtLink href={x.url}>{x.title}</ExtLink></td>
           <td data-label="Причина"><div className="reason-cat"><Chip kind="bad">{x.category_label}</Chip></div>

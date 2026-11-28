@@ -11,9 +11,9 @@
 .start-path-title { font-size: var(--fs-xl); font-weight: 700; }
 .start-path-text { color: var(--c-ink-2); flex: 1; }
 .start-path-foot { font-size: var(--fs-s); font-weight: 600; color: var(--c-brand); }
-.start-path-main { background: var(--c-brand); border-color: var(--c-brand); color: #fff; }
-.start-path-main:hover { background: var(--c-brand-hover); border-color: var(--c-brand-hover); color: #fff; }
-.start-path-main .start-path-text, .start-path-main .start-path-foot { color: #fff; }
+.start-path-main { background: var(--c-brand-fill); border-color: var(--c-brand-fill); color: var(--c-on-brand); }
+.start-path-main:hover { background: var(--c-brand-fill-hover); border-color: var(--c-brand-fill-hover); color: var(--c-on-brand); }
+.start-path-main .start-path-text, .start-path-main .start-path-foot { color: var(--c-on-brand); }
 .showcase-note { margin: 0 0 var(--sp-4); padding: var(--sp-3) var(--sp-4); background: var(--c-surface);
   border-left: 3px solid var(--c-brand); border-radius: var(--r-s); color: var(--c-ink-2); }
 .showcase-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: var(--sp-4); }

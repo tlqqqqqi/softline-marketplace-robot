@@ -11,7 +11,7 @@ export function Start() {
     publicApi.me().then(() => live && setSignedIn(true), () => {});
     return () => { live = false; };
   }, []);
-  return <div className="start">
+  return <main className="start">
     <div className="start-inner">
       <h1 className="start-title">Робот маркетплейсов ПО</h1>
       <p className="start-lead">
@@ -35,5 +35,5 @@ export function Start() {
         </Link>
       </div>
     </div>
-  </div>;
+  </main>;
 }

@@ -17,7 +17,7 @@ export function Login() {
     catch (x) { setErr(x instanceof ApiError && (x.status === 401 || x.status === 403) ? "Неверный логин или пароль" : "Не удалось войти. Попробуйте ещё раз"); }
     finally { setBusy(false); }
   }
-  return <div className="login">
+  return <main className="login">
     <form className="card login-card" onSubmit={submit}>
       <div className="wordmark">Робот маркетплейсов ПО</div>
       <h1>Вход</h1>
@@ -26,5 +26,5 @@ export function Login() {
       {err && <div role="alert" className="error">{err}</div>}
       <button className="btn btn-primary" type="submit" disabled={busy}>Войти</button>
     </form>
-  </div>;
+  </main>;
 }

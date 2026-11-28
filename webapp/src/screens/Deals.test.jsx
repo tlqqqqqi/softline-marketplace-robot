@@ -136,4 +136,9 @@ describe("Сделки", () => {
     render(<MemoryRouter initialEntries={["/deals"]}><App /></MemoryRouter>);
     expect(await screen.findByRole("button", { name: "Войти" })).toBeInTheDocument();
   });
+  it("gives the search field an accessible name", async () => {
+    mockFetch({ "GET /api/deals": { body: deals } });
+    mount();
+    expect(await screen.findByRole("searchbox", { name: "Поиск по названию, заказчику" })).toBeInTheDocument();
+  });
 });

@@ -37,7 +37,7 @@ export function Deals() {
           return <button key={v} type="button" className={active ? "active" : ""} aria-pressed={active} onClick={() => toggle(v)}>{v}/5</button>;
         })}
       </div>
-      <input type="search" className="search" placeholder="Поиск по названию, заказчику" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input type="search" className="search" aria-label="Поиск по названию, заказчику" placeholder="Поиск по названию, заказчику" value={q} onChange={(e) => setQ(e.target.value)} />
     </div>
     <p className="muted fit-legend">x/5 — сколько из 5 условий Softline выполнено: оплата, договор, ТЗ, время на КП, есть в каталоге. Нажмите на число, чтобы увидеть разбор.{" "}
       <button ref={moreRef} type="button" className="link-btn" onClick={() => setHowOpen(true)}>Подробнее</button></p>
