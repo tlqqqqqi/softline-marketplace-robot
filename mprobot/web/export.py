@@ -179,7 +179,7 @@ async def build_workbook(session: AsyncSession, threshold: int, base_url: str, *
 
 
 async def _excluded_sheet(session: AsyncSession, wb: Workbook) -> None:
-    ex = (await views.excluded(session)).items
+    ex = (await views.excluded(session, live_only=True)).items  # the workbook is mailed: no retro lots
     _sheet(wb, "Исключённые", ["Площадка", "Наименование", "НМЦ", "Срок подачи КП (UTC)", "Причина", "Исключён (UTC)",
                                "Ссылка"],
            [[x.platform, x.title, _num(x.nmc), _dt(x.kp_deadline), x.reason, _dt(x.excluded_at), "открыть"]
