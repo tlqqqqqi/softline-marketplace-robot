@@ -1,7 +1,7 @@
 import React from "react";
 import { api } from "../app/api.js";
 import { money, mskTime, sameText } from "../app/format.js";
-import { Chip, ExtLink, Loadable, useLoad } from "../app/ui.jsx";
+import { ExtLink, Loadable, useLoad } from "../app/ui.jsx";
 
 // «Вернуть в сделки» with the confirm step inline in the row (no window.confirm).
 function RestoreButton({ lot, onRestored }) {
@@ -61,7 +61,7 @@ export function Excluded() {
           <td data-label="Причина"><span className="reason-cat" tabIndex={0}
             title={x.reason && !sameText(x.reason, x.category_label) ? x.reason : undefined}
             aria-label={x.reason ? `${x.category_label}: ${x.reason}` : x.category_label}>
-            <Chip kind="bad">{x.category_label}</Chip></span></td>
+            {x.category_label}</span></td>
           <td data-label="НМЦ" className="num">{money(x.nmc)}</td>
           <td data-label="Дедлайн">{mskTime(x.kp_deadline)}</td>
           <td data-label="Площадка">{x.platform_title || x.platform}</td>

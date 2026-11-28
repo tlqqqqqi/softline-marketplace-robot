@@ -159,3 +159,4 @@ h1 { font-size: var(--fs-xl); margin: 0; } h2 { font-size: var(--fs-l); margin: 
 
 /* deals list: the row action sits in its own last column */
 .table td.row-action { white-space: nowrap; text-align: right; vertical-align: top; }
+.reason-cat { color: var(--bad, #b4232f); font-weight: 600; overflow-wrap: anywhere; }

@@ -29,7 +29,7 @@ describe("Исключённые", () => {
   it("drops a reason that only restates the category", async () => {
     mockFetch({ "GET /api/excluded": { body: { ...body, items: [{ ...mspLot, reason: "Только МСП." }] } } });
     renderAt("/excluded", "/excluded", <Excluded />);
-    const cell = (await screen.findByText("Только МСП", { selector: ".chip" })).closest("td");
+    const cell = (await screen.findByText("Только МСП", { selector: ".reason-cat" })).closest("td");
     expect(within(cell).getAllByText(/Только МСП/i)).toHaveLength(1);
   });
 
