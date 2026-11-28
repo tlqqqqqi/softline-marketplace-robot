@@ -232,6 +232,7 @@ class DealDetail(DealListItem):
 class ExcludedItem(_Model):
     lot_id: int
     platform: str
+    platform_title: str = ""  # the platform's display name; falls back to the id
     title: str
     url: str
     nmc: Decimal | None

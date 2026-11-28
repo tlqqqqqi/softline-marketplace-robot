@@ -58,11 +58,13 @@ export function Excluded() {
         <thead><tr><th>Лот</th><th>Причина</th><th className="num">НМЦ</th><th>Дедлайн</th><th>Площадка</th><th><span className="visually-hidden">Действие</span></th></tr></thead>
         <tbody>{data.items.map((x) => <tr key={x.lot_id}>
           <td data-label="Лот"><ExtLink href={x.url}>{x.title}</ExtLink></td>
-          <td data-label="Причина"><div className="reason-cat"><Chip kind="bad">{x.category_label}</Chip></div>
-            {x.reason && !sameText(x.reason, x.category_label) && <div className="reason">{x.reason}</div>}</td>
+          <td data-label="Причина"><span className="reason-cat" tabIndex={0}
+            title={x.reason && !sameText(x.reason, x.category_label) ? x.reason : undefined}
+            aria-label={x.reason ? `${x.category_label}: ${x.reason}` : x.category_label}>
+            <Chip kind="bad">{x.category_label}</Chip></span></td>
           <td data-label="НМЦ" className="num">{money(x.nmc)}</td>
           <td data-label="Дедлайн">{mskTime(x.kp_deadline)}</td>
-          <td data-label="Площадка">{x.platform}</td>
+          <td data-label="Площадка">{x.platform_title || x.platform}</td>
           <td data-label=""><RestoreButton lot={x} onRestored={onRestored} /></td>
         </tr>)}</tbody>
       </table>}</Loadable>

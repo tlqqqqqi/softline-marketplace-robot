@@ -20,7 +20,9 @@ describe("Исключённые", () => {
     mockFetch({ "GET /api/excluded": { body } });
     renderAt("/excluded", "/excluded", <Excluded />);
     expect(await screen.findByText("Поставка серверов")).toBeInTheDocument();
-    expect(screen.getByText("НМЦ 2 500 000 ₽ выше лимита 1 000 000 ₽")).toBeInTheDocument();
+    // only the category chip is shown; the full reason is its tooltip
+    expect(screen.queryByText("НМЦ 2 500 000 ₽ выше лимита 1 000 000 ₽")).not.toBeInTheDocument();
+    expect(screen.getByTitle("НМЦ 2 500 000 ₽ выше лимита 1 000 000 ₽")).toBeInTheDocument();
     expect(screen.getByText("2 500 000 ₽")).toBeInTheDocument();
   });
 

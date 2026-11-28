@@ -246,11 +246,13 @@ async def excluded(session: AsyncSession, category: str | None = None) -> S.Excl
     lots = (await session.scalars(
         select(Lot).where(Lot.stage == "excluded").order_by(Lot.stage_updated_at.desc(), Lot.id.desc()))).all()
     order = {c.key: i for i, c in enumerate(exclusion.CATEGORIES)}
+    titles = dict((await session.execute(select(Platform.name, Platform.title))).all())
     items = []
     for x in lots:
         cat = exclusion.category(x.excluded_reason, x.hard_checks)
         items.append(S.ExcludedItem(
-            lot_id=x.id, platform=x.platform, title=x.title, url=x.url, nmc=x.nmc, kp_deadline=x.kp_deadline,
+            lot_id=x.id, platform=x.platform, platform_title=titles.get(x.platform) or x.platform,
+            title=x.title, url=x.url, nmc=x.nmc, kp_deadline=x.kp_deadline,
             reason=x.excluded_reason or "", excluded_at=x.stage_updated_at, category=cat,
             category_label=exclusion.CATEGORY_BY_KEY[cat].label))
     items.sort(key=lambda it: order[it.category])  # stable: the date order holds inside a category
