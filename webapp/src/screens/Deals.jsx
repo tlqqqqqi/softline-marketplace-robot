@@ -48,7 +48,7 @@ export function Deals() {
       const items = data.items.filter((d) => !needle || [d.title, d.customer_name, d.region, d.platform_title].join(" ").toLowerCase().includes(needle));
       if (!items.length) return <div className="state">{needle ? "Ничего не найдено. Измените запрос." : (fitKey ? "Подходящих сделок нет. Отметьте другие оценки соответствия." : "Отметьте хотя бы одну оценку соответствия.")}</div>;
       return <table className="table stack">
-        <thead><tr><th>Соотв.</th><th>Сделка</th><th className="num">НМЦ</th><th>До дедлайна</th><th>Причина</th><th>Площадка</th><th className="num">Маржа</th></tr></thead>
+        <thead><tr><th>Соотв.</th><th>Сделка</th><th className="num">НМЦ</th><th>До дедлайна</th><th>Причина</th><th>Площадка</th><th className="num">Маржа</th><th><span className="visually-hidden">Действие</span></th></tr></thead>
         <tbody>{items.map((d) => <tr key={d.id}>
           <td data-label="Соотв."><FitPopover met={d.met} criteria={d.criteria} /></td>
           <td data-label="Сделка">
@@ -56,13 +56,15 @@ export function Deals() {
             <div className="muted"><span>{d.customer_name ?? "не раскрыто"}</span>{d.region && <span> · {d.region}</span>}</div>
             {d.retro && <Chip kind="retro">ретро</Chip>}
             {d.review_required && <Chip>проверить</Chip>}
-            <DismissDeal dealId={d.id} onDone={() => state.setData({ ...data, items: data.items.filter((x) => x.id !== d.id), total: data.total - 1 })} />
           </td>
           <td data-label="НМЦ" className="num">{money(d.nmc, d.currency)}</td>
           <td data-label="До дедлайна" className={"t-" + urgency(d.hours_left)}>{countdown(d.hours_left)}</td>
           <td data-label="Причина" className="reason">{d.reason ?? "не раскрыто"}</td>
           <td data-label="Площадка">{d.platform_title}</td>
           <td data-label="Маржа" className="num">{money(d.margin)}</td>
+          <td data-label="" className="row-action">
+            <DismissDeal dealId={d.id} onDone={() => state.setData({ ...data, items: data.items.filter((x) => x.id !== d.id), total: data.total - 1 })} />
+          </td>
         </tr>)}</tbody>
       </table>;
     }}</Loadable>
