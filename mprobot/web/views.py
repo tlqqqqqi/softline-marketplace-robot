@@ -321,7 +321,8 @@ async def platforms(session: AsyncSession) -> list[S.PlatformOut]:
         last[r.platform] = S.LastRunOut(status=r.status, started_at=r.started_at, found=r.found, new=r.new,
                                         changed=r.changed, errors=r.errors, duration_ms=r.duration_ms)
     out = []
-    for p in (await session.scalars(select(Platform).order_by(Platform.name))).all():
+    # only the sources the robot collects from: disabled ones (login-only, test fixture) stay out of the UI and Excel
+    for p in (await session.scalars(select(Platform).where(Platform.enabled).order_by(Platform.name))).all():
         total, recent = totals.get(p.name, (0, 0))
         out.append(S.PlatformOut(name=p.name, title=p.title, transport=p.transport, enabled=p.enabled,
                                  last_run_at=p.last_run_at, last_ok_at=p.last_ok_at, last_error=p.last_error,
